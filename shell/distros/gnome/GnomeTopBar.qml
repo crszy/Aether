@@ -8,6 +8,7 @@ import qs.services as Cae
 import qs.utils as CaeUtils
 import Caelestia.State as CaeState
 import qs.components.effects
+import qs.components.misc
 
 // GNOME Shell's top bar (Debian 13 / GNOME 48): workspace dots on the left (they open the overview), the date
 // and time in the middle (calendar + notifications menu), the system status icons on the right (quick settings).
@@ -134,6 +135,16 @@ PanelWindow {
     // ---- right, before the status area: app tray icons, like Debian's "AppIndicator and KStatusNotifierItem
     // Support" extension (one panel button per app). Using SystemTray here also starts Aether's tray window -
     // without Explorer nothing else owns Shell_TrayWnd, so apps' icons would have nowhere to go.
+    TrayMenuPopup {
+        id: trayMenu
+
+        background: Adw.popover
+        foreground: Adw.text
+        hover: Adw.cardHover
+        outline: Adw.border
+        radius: 12
+        fontFamily: Adw.font
+    }
     Row {
         id: tray
         anchors.right: statusButton.left
@@ -149,7 +160,7 @@ PanelWindow {
                 implicitWidth: Adw.barHeight + 4
                 acceptRight: true
                 onClicked: modelData.activate()
-                onRightClicked: modelData.secondaryActivate()
+                onRightClicked: trayMenu.openFor(modelData, trayButton)
                 Image {
                     anchors.centerIn: parent
                     width: 16
