@@ -43,9 +43,11 @@ import qs.noctalia.Services.UI
 Scope {
   id: shellRoot
 
-  property bool i18nLoaded: false
-  property bool settingsLoaded: false
-  property bool shellStateLoaded: false
+  // Windows: this shell is made again each time a part of it is picked, and the singletons it waits for have
+  // loaded by then: they signal that only once, so start from what they already are
+  property bool i18nLoaded: I18n.isLoaded
+  property bool settingsLoaded: Settings.isLoaded
+  property bool shellStateLoaded: ShellState.isLoaded
 
   Component.onCompleted: {
     Logger.i("Shell", "---------------------------");
