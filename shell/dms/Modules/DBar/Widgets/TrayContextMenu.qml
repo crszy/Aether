@@ -35,6 +35,11 @@ DContextMenu {
     onBackdropRightClicked: root.hide()
 
     function openFor(item, targetX, targetY, screen, edgeOrBottom) {
+        // Windows: asks the app for its menu; false when the app shows its own
+        if (!item?.openMenu()) {
+            root.hide();
+            return;
+        }
         let edge = "top";
         if (typeof edgeOrBottom === "string")
             edge = edgeOrBottom;
@@ -73,6 +78,16 @@ DContextMenu {
         root.originX = targetX;
         root.originY = targetY;
         customContentItem?.clearState?.();
+    }
+
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: root.trayItem
+        ignoreUnknownSignals: true
+        function onHasMenuChanged() {
+            if (!root.trayItem?.menu)
+                root.hide();
+        }
     }
 
     Timer {

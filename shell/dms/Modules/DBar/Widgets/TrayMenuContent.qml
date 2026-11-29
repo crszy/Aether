@@ -48,7 +48,8 @@ Item {
         const h = entry.menu || entry;
         if (h && typeof h.updateLayout === "function")
             h.updateLayout();
-        if (root.anchorWindow) {
+        // Windows: a tray menu arrives with its submenus, there is nothing to hydrate
+        if (root.anchorWindow && !root.trayItem?.openMenu) {
             submenuHydrator.menu = h;
             submenuHydrator.open();
             Qt.callLater(() => submenuHydrator.close());

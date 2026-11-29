@@ -980,6 +980,16 @@ BasePill {
         }
     }
 
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: trayMenuState.trayItem
+        ignoreUnknownSignals: true
+        function onHasMenuChanged() {
+            if (!trayMenuState.trayItem?.menu)
+                trayMenuState.close();
+        }
+    }
+
     Timer {
         id: pendingActionCloseTimer
         interval: 80
@@ -1060,6 +1070,10 @@ BasePill {
         if (root.useOverflowPopup)
             root.menuOpen = false;
 
+        // Windows: asks the app for its menu; false when the app shows its own
+        if (!item.openMenu())
+            return;
+
         if (screen)
             TrayMenuManager.registerMenu(screen.name, trayMenuPopout);
 
@@ -1077,52 +1091,12 @@ BasePill {
         showForTrayItemAtGlobalPoint(item, globalPos.x, globalPos.y, triggerWidth, screen, atBottom, vertical, axisObj, byHover);
     }
 
-    function _trayLayoutRoot() {
-        const contentChildren = root.visualContent?.children;
-        if (!contentChildren || contentChildren.length === 0)
-            return null;
-        const contentRoot = contentChildren[0];
-        return contentRoot?.layoutLoader?.item || null;
-    }
-
-    function _trayHitAtGlobalPoint(gx, gy) {
-        if (!root.visible || root.width <= 0 || root.height <= 0)
-            return null;
-        const local = root.mapFromItem(null, gx, gy);
-        if (local.x < 0 || local.y < 0 || local.x > root.width || local.y > root.height)
-            return null;
-        const layout = _trayLayoutRoot();
-        if (!layout)
-            return null;
-        const layoutLocal = layout.mapFromItem(null, gx, gy);
-        const children = layout.children || [];
-        for (let i = 0; i < children.length; i++) {
-            const child = children[i];
-            if (!child.visible || child.width <= 0 || child.height <= 0)
-                continue;
-            if (layoutLocal.x < child.x || layoutLocal.x >= child.x + child.width)
-                continue;
-            if (layoutLocal.y < child.y || layoutLocal.y >= child.y + child.height)
-                continue;
-            if (child.trayItem)
-                return child;
-        }
-        return null;
-    }
-
+    // Windows: reading a tray menu right clicks the app, so only a click opens one, never hovering
     function hoverTriggerAtGlobalPoint(gx, gy) {
-        const hit = _trayHitAtGlobalPoint(gx, gy);
-        if (!hit?.trayItem?.hasMenu)
-            return "";
-        return "tray-" + (hit.trayItem.id || hit.itemKey || "");
+        return "";
     }
 
     function openHoverAtGlobalPoint(gx, gy) {
-        const hit = _trayHitAtGlobalPoint(gx, gy);
-        if (!hit?.trayItem?.hasMenu)
-            return false;
-        const anchor = hit.children?.length > 0 ? hit.children[0] : hit;
-        showForTrayItem(hit.trayItem, anchor, parentScreen, isAtBottom, isVerticalOrientation, axis, true);
-        return true;
+        return false;
     }
 }
