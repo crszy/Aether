@@ -20,6 +20,13 @@ Item {
     function show(it, x) { item = it; ax = x; stack = []; open = true }
     function close() { open = false }
 
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: tmu.item
+        ignoreUnknownSignals: true
+        function onHasMenuChanged() { if (tmu.item && !tmu.item.menu) tmu.close() }
+    }
+
     // the menu it shows: the app's menu, or the submenu you went into
     property var stack: []
     readonly property var cur: stack.length > 0 ? stack[stack.length - 1] : (item ? item.menu : null)

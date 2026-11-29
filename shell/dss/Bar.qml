@@ -607,7 +607,12 @@ PanelWindow {
                             if (m.button === Qt.RightButton || modelData.onlyMenu) {
                                 const p = ti.mapToItem(body, ti.width / 2, 0)
                                 if (trayMenu.open && trayMenu.item === modelData) trayMenu.close()
-                                else { barPop.close(); trayMenu.show(modelData, p.x) }
+                                else {
+                                    barPop.close()
+                                    // Windows: asks the app for its menu; false when the app shows its own
+                                    if (modelData.openMenu()) trayMenu.show(modelData, p.x)
+                                    else trayMenu.close()
+                                }
                             } else if (m.button === Qt.MiddleButton) modelData.secondaryActivate()
                             else modelData.activate()
                         }
