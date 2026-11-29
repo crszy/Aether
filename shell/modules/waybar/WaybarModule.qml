@@ -14,6 +14,7 @@ import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
 import qs.components
+import qs.components.misc
 import qs.services
 import qs.utils
 
@@ -357,6 +358,16 @@ Item {
         }
     }
 
+    TrayMenuPopup {
+        id: trayMenu
+
+        readonly property string barEdge: root.barWindow.position
+        background: Colours.palette.m3surfaceContainer
+        foreground: root.barWindow.textColor
+        radius: 8
+        edges: barEdge === "bottom" ? Edges.Top : barEdge === "left" ? Edges.Right : barEdge === "right" ? Edges.Left : Edges.Bottom
+    }
+
     // tray: the notification-area icons; left click activates, right click opens the app's menu
     Component {
         id: trayComp
@@ -385,10 +396,7 @@ Item {
                         onClicked: e => {
                             if (e.button === Qt.LeftButton) ti.modelData.activate();
                             else if (e.button === Qt.MiddleButton) ti.modelData.secondaryActivate();
-                            else if (ti.modelData.hasMenu) {
-                                const p = ti.mapToItem(null, e.x, e.y);
-                                ti.modelData.display(root.barWindow, p.x, p.y);
-                            }
+                            else trayMenu.openFor(ti.modelData, ti);
                         }
                     }
                 }
