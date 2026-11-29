@@ -231,6 +231,16 @@ PanelWindow {
         menu: trayMenuWindow.activeMenuHandle
     }
 
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: trayMenuWindow.activeItem
+        ignoreUnknownSignals: true
+        function onHasMenuChanged() {
+            if (trayMenuWindow.activeItem && !trayMenuWindow.activeItem.menu)
+                trayMenuWindow.closeMenu();
+        }
+    }
+
     property real menuWidth: s(200)
     property real itemHeight: s(32)
     property real separatorHeight: s(9)

@@ -174,6 +174,18 @@ Item {
                 Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
 
+                readonly property string menuKey: (modelData && modelData.id !== undefined && modelData.id !== null && String(modelData.id).length > 0) ? String(modelData.id) : String(index)
+                readonly property bool menuOpen: TrayMenuController.isVisible && TrayMenuController.activeItemId === menuKey
+
+                // Windows: asks the app for its menu; false when the app shows its own
+                function toggleAppMenu() {
+                    if (!menuOpen && !modelData.openMenu()) {
+                        TrayMenuController.hide();
+                        return;
+                    }
+                    openMenu("toggle");
+                }
+
                 function openMenu(action) {
                     TrayMenuController.cancelHide();
                     let pt = trayIcon.mapToItem(null, 0, 0);
@@ -199,8 +211,11 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
+                    // Windows: reading a tray menu right clicks the app, so hovering never opens one; over the
+                    // icon whose menu is open it only keeps it open
                     onEntered: {
-                        trayIcon.openMenu("show");
+                        if (trayIcon.menuOpen)
+                            trayIcon.openMenu("show");
                     }
 
                     onExited: {
@@ -210,7 +225,7 @@ Item {
                     onClicked: mouse => {
                         if (mouse.button === Qt.LeftButton) {
                             if (modelData.isMenuOnly || modelData.onlyMenu) {
-                                trayIcon.openMenu("toggle");
+                                trayIcon.toggleAppMenu();
                             } else if (typeof modelData.activate === "function") {
                                 modelData.activate();
                             }
@@ -219,13 +234,7 @@ Item {
                                 modelData.secondaryActivate();
                             }
                         } else if (mouse.button === Qt.RightButton) {
-                            if (modelData.menu) {
-                                trayIcon.openMenu("toggle");
-                            } else if (typeof modelData.contextMenu === "function") {
-                                modelData.contextMenu(mouse.x, mouse.y);
-                            } else if (typeof modelData.activate === "function") {
-                                modelData.activate();
-                            }
+                            trayIcon.toggleAppMenu();
                         }
                     }
                 }
