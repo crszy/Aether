@@ -48,6 +48,12 @@ PopupWindow {
             return;
         }
 
+        // Windows: asks the app for its menu; false when the app shows its own
+        if (typeof item.openMenu === "function" && !item.openMenu()) {
+            root.visible = false;
+            return;
+        }
+
         root.menuHandle = handle;
         root.currentItem = item;
         root.anchor.window = visualParent.QsWindow.window;
@@ -63,6 +69,16 @@ PopupWindow {
 
     function closeAll() {
         root.visible = false;
+    }
+
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: root.currentItem
+        ignoreUnknownSignals: true
+        function onHasMenuChanged() {
+            if (root.currentItem && !root.currentItem.menu)
+                root.closeAll();
+        }
     }
 
     Rectangle {

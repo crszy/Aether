@@ -46,19 +46,10 @@ MouseArea {
                 console.warn("Tray activate error:", e);
             }
         } else if (mouse.button === Qt.RightButton) {
-            if (root.item.hasMenu && menuRef) {
+            if (menuRef)
                 menuRef.openFor(root.item, root);
-            } else {
-                try {
-                    if (typeof root.item.contextMenu === "function") {
-                        root.item.contextMenu(0, 0);
-                    } else if (typeof root.item.secondaryActivate === "function") {
-                        root.item.secondaryActivate();
-                    }
-                } catch (e) {
-                    console.warn("Tray contextMenu error:", e);
-                }
-            }
+            else
+                root.item.display(null, 0, 0); // no menu to draw into: the app's own
         } else if (mouse.button === Qt.MiddleButton) {
             try {
                 if (typeof root.item.secondaryActivate === "function") {
