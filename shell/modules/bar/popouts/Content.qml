@@ -148,6 +148,16 @@ Item {
                     target: root.popouts
                 }
 
+                // Windows: the app's menu turned out to be one only the app can show
+                Connections {
+                    function onHasMenuChanged(): void {
+                        if (!trayMenu.modelData.menu && trayMenu.shouldBeActive)
+                            root.popouts.hasCurrent = false;
+                    }
+
+                    target: trayMenu.modelData
+                }
+
                 Component {
                     id: trayMenuComp
 

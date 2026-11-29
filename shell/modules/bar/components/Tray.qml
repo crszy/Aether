@@ -19,6 +19,8 @@ StyledRect {
 
     property bool expanded
 
+    signal menuRequested(index: int)
+
     readonly property real nonAnimHeight: {
         if (!Config.bar.tray.compact)
             return layout.implicitHeight + padding * 2;
@@ -74,7 +76,9 @@ StyledRect {
                 values: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
             }
 
-            TrayItem {}
+            TrayItem {
+                onMenuRequested: root.menuRequested(index)
+            }
         }
 
         Behavior on opacity {

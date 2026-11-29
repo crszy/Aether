@@ -30,6 +30,23 @@ ColumnLayout {
         }
     }
 
+    // Windows: reading a tray menu right clicks the app, so it opens on right click, never on hover
+    function showTrayMenu(tray: Tray, index: int): void {
+        const trayItem = tray.items.itemAt(index) as TrayItem;
+        if (!trayItem)
+            return;
+
+        // false: the app shows its own menu
+        if (!trayItem.modelData.openMenu()) {
+            popouts.hasCurrent = false;
+            return;
+        }
+
+        popouts.currentName = `traymenu${index}`;
+        popouts.currentCenter = Qt.binding(() => trayItem.mapToItem(root, 0, trayItem.implicitHeight / 2).y);
+        popouts.hasCurrent = true;
+    }
+
     function checkPopout(y: real): void {
         const ch = childAt(width / 2, y) as EntryWrapper;
 
@@ -42,7 +59,6 @@ ColumnLayout {
         }
 
         const id = ch.entryId;
-        const top = ch.y;
 
         if (id === "statusIcons" && Config.bar.popouts.statusIcons) {
             const items = (ch.item as StatusIcons).items;
@@ -54,19 +70,11 @@ ColumnLayout {
             }
         } else if (id === "tray" && Config.bar.popouts.tray) {
             const tray = ch.item as Tray;
-            if (!Config.bar.tray.compact || (tray.expanded && !tray.expandIcon.contains(mapToItem(tray.expandIcon, tray.implicitWidth / 2, y)))) {
-                const index = Math.floor(((y - top - tray.padding * 2 + tray.spacing) / tray.layout.implicitHeight) * tray.items.count);
-                const trayItem = tray.items.itemAt(index);
-                if (trayItem) {
-                    popouts.currentName = `traymenu${index}`;
-                    popouts.currentCenter = Qt.binding(() => trayItem.mapToItem(root, 0, trayItem.implicitHeight / 2).y);
-                    popouts.hasCurrent = true;
-                } else {
-                    popouts.hasCurrent = false;
-                }
-            } else {
+            if (Config.bar.tray.compact && !(tray.expanded && !tray.expandIcon.contains(mapToItem(tray.expandIcon, tray.implicitWidth / 2, y)))) {
                 popouts.hasCurrent = false;
                 tray.expanded = true;
+            } else if (!popouts.currentName.startsWith("traymenu")) {
+                popouts.hasCurrent = false;
             }
         } else if (id === "activeWindow" && Config.bar.popouts.activeWindow && Config.bar.activeWindow.showOnHover) {
             popouts.currentName = id.toLowerCase();
@@ -160,6 +168,7 @@ ColumnLayout {
                 delegate: EntryWrapper {
                     Tray {
                         objectName: "taskbarTray"
+                        onMenuRequested: index => root.showTrayMenu(this, index)
                     }
                 }
             }
