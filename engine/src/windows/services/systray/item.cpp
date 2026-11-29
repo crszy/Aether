@@ -37,6 +37,8 @@ constexpr ULONGLONG PENDING_MAX_MS = 4000;
 constexpr int REPLAY_DELAY_MS = 150;
 // time for the shell to close its menu before the app's opens again
 constexpr int SELECT_DELAY_MS = 100;
+// the same for a popup that closes with an animation
+constexpr int RESHOW_DELAY_MS = 350;
 // while an app's menu is read it takes the foreground, which mustn't close the shell's popups
 constexpr DWORD CAPTURE_GRAB_GRACE_MS = 1500;
 constexpr DWORD RESTORE_GRAB_GRACE_MS = 250;
@@ -314,6 +316,8 @@ void SystemTrayItem::captureMenuEntries() {
 				    qCInfo(logTrayItem) << "Tray icon" << self->bId.value() << "shows a menu of its own";
 				    self->menuUnreadable = true;
 				    emit self->hasMenuChanged();
+				    // closing the shell's popup dismisses the menu the app had shown, so ask for it again
+				    QTimer::singleShot(RESHOW_DELAY_MS, self, [self] { self->display(nullptr, 0, 0); });
 				    return;
 			    }
 
