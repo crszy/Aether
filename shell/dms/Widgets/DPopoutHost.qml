@@ -1596,7 +1596,8 @@ Item {
         }
 
         implicitWidth: root.connected ? 0 : root._surfaceW
-        implicitHeight: root.connected || root.fullHeightSurface ? 0 : root._surfaceH
+        // Windows: a 0x0 panel is never shown
+        implicitHeight: root.connected || root.fullHeightSurface ? root.screenHeight : root._surfaceH
 
         mask: contentInputMask
 

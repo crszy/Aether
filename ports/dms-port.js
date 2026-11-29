@@ -201,6 +201,19 @@ $1`);
     // itself a moment later
     t = t.replace(/\n([ \t]*)Connections \{\n\s*target: [\w.]+\.Window\.window\n\s*enabled: ([^\n]+)\n(?:\s*\n)?\s*function onFrameSwapped\(\) \{\n\s*([^\n;]*(?:_surfaceFrameReady|surfaceReady|present\(\)|mapped) ?[^\n;]*;)\n\s*\}\n\s*\}/g,
         (m, ind, cond, stmt) => `${m}\n${ind}Timer { // Windows: the first frame's signal may not come\n${ind}    running: ${cond}\n${ind}    interval: 80\n${ind}    onTriggered: { ${stmt} }\n${ind}}`);
+    // the engine never shows a panel that asks for an implicit size of 0x0 (it takes it for one that only reserves
+    // space): the full-screen hosts ask for the screen's height instead, which their anchors ignore
+    const fullScreen = {
+        "Modals/Common/DModalHost.qml": "root.useSingleWindow",
+        "Modals/DLauncherV2/DLauncherV2ModalHost.qml": "root.useSingleWindow || root.spotlight",
+        "Widgets/DPopoutHost.qml": "root.connected || root.fullHeightSurface",
+    }[rel];
+    if (fullScreen) {
+        const zero = `implicitHeight: ${fullScreen} ? 0 : `;
+        if (!t.includes(zero))
+            throw new Error(`dms-port: ${rel} changed upstream - update the full-screen height transform`);
+        t = t.replace(zero, `// Windows: a 0x0 panel is never shown\n        implicitHeight: ${fullScreen} ? root.screenHeight : `);
+    }
     // the dock only loads when Mix & match picked DMS's dock, so it starts switched on (DMS can still turn it off)
     if (rel === "Common/settings/DockConfig.js")
         t = t.replace(/^(\s*)enabled: false,/m, "$1enabled: true, // Windows: Mix & match decides");
