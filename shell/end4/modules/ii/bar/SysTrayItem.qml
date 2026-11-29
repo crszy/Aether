@@ -27,17 +27,26 @@ MouseArea {
             item.activate();
             break;
         case Qt.RightButton:
-            if (item.hasMenu)
-                if (menu.active && menu.item && typeof menu.item.close === "function")
-                    menu.item.close();
-                else 
-                    menu.open();
+            if (menu.active && menu.item && typeof menu.item.close === "function")
+                menu.item.close();
+            // Windows: asks the app for its menu; false when the app shows its own
+            else if (item.openMenu())
+                menu.open();
             break;
         }
         event.accepted = true;
     }
     onEntered: {
         tooltip.text = TrayService.getTooltipForItem(root.item);
+    }
+
+    // Windows: the app's menu turned out to be one only the app can show
+    Connections {
+        target: root.item
+        function onHasMenuChanged() {
+            if (!root.item.menu && menu.active && menu.item)
+                menu.item.close();
+        }
     }
 
     Loader {
