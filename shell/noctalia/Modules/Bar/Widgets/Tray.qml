@@ -512,7 +512,11 @@ Item {
                            PanelService.openedPanel.close();
                          }
 
-                         if (modelData.hasMenu && modelData.menu && trayMenu && trayMenu.item) {
+                         if (trayMenu && trayMenu.item) {
+                           // Windows: asks the app for its menu; false when the app shows its own
+                           if (!modelData.openMenu())
+                             return;
+
                            // Calculate menu position after ensuring menu is loaded
                            const calculateAndShow = () => {
                              // Position menu based on bar position, using tooltipAnchor for proper positioning

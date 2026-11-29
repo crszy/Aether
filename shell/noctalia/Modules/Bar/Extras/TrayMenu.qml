@@ -169,7 +169,9 @@ PopupWindow {
       return;
     }
 
-    if (!opener.children || opener.children.values.length === 0) {
+    // Windows: a tray menu's entries arrive after the app has been asked; the menu grows into place
+    const filling = !isSubMenu && !!trayItem;
+    if (!filling && (!opener.children || opener.children.values.length === 0)) {
       //Logger.w("TrayMenu", "Menu not ready, delaying show")
       Qt.callLater(() => showAt(item, x, y));
       return;
@@ -210,6 +212,16 @@ PopupWindow {
   QsMenuOpener {
     id: opener
     menu: root.menu
+  }
+
+  // Windows: the app's menu turned out to be one only the app can show
+  Connections {
+    target: root.isSubMenu ? null : root.trayItem
+    ignoreUnknownSignals: true
+    function onHasMenuChanged() {
+      if (root.trayItem && !root.trayItem.menu)
+        PanelService.closeTrayMenu(root.screen);
+    }
   }
 
   Rectangle {

@@ -239,7 +239,11 @@ SmartPanel {
                                return;
                              }
 
-                             if (modelData.hasMenu && modelData.menu && panelContent.trayMenu && panelContent.trayMenu.item) {
+                             if (panelContent.trayMenu && panelContent.trayMenu.item) {
+                               // Windows: asks the app for its menu; false when the app shows its own
+                               if (!modelData.openMenu())
+                                 return;
+
                                const barPosition = Settings.getBarPositionForScreen(root.screen?.name);
                                // Increased spacing for better alignment with other context menus
                                let menuX, menuY;
@@ -274,7 +278,8 @@ SmartPanel {
                        }
 
               onEntered: {
-                if (panelContent.popupMenuWindow) {
+                // Windows: reading the app's menu makes the pointer enter its icon again, which keeps that menu
+                if (panelContent.popupMenuWindow && panelContent.trayMenu?.item?.trayItem !== modelData) {
                   panelContent.popupMenuWindow.close();
                 }
                 TooltipService.show(trayIcon, modelData.tooltipTitle || modelData.name || modelData.id || "Tray Item", BarService.getTooltipDirection(root.screen?.name));
