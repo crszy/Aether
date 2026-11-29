@@ -438,7 +438,7 @@ Loader {
                                         modelData.secondaryActivate();
                                     else {
                                         trayFly.visible = false;
-                                        modelData.secondaryActivate();
+                                        modelData.display(trayFly, m.x, m.y);
                                     }
                                 }
                                 Rectangle {
@@ -491,7 +491,7 @@ Loader {
                         width: parent.width - 12
                         Repeater {
                             model: trayMenu.item ? [
-                                { icon: "menu", label: "App menu", run: () => trayMenu.item.secondaryActivate() },
+                                { icon: "menu", label: "App menu", run: () => trayMenu.item.display(trayMenu, 0, 0) },
                                 { icon: AetherBarConfig.isTrayHidden(trayMenu.item.id) ? "visibility" : "visibility_off",
                                   label: AetherBarConfig.isTrayHidden(trayMenu.item.id) ? "Show on the bar" : "Hide behind the arrow",
                                   run: () => AetherBarConfig.toggleTrayHidden(trayMenu.item.id) },
