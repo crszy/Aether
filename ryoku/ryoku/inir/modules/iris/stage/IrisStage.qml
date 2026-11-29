@@ -912,7 +912,7 @@ Item {
                     GlobalStates.irisEditSelection = GlobalStates.irisEditSelection === bubble.owner ? "" : bubble.owner
                     return
                 }
-                if (bubble.trayItem?.onlyMenu && bubble.trayItem?.hasMenu) { trayMenu.open(); return }
+                if (bubble.trayItem?.onlyMenu) { if (bubble.trayItem.openMenu()) trayMenu.open(); return }
                 root.activate(bubble.slot, bubble.kind, bubble.rect)
             }
         }
@@ -963,8 +963,8 @@ Item {
                     bubble.trayItem?.secondaryActivate()
                     return
                 }
-                if (bubble.kind === "trayApp" && bubble.trayItem?.hasMenu) {
-                    trayMenu.open()
+                if (bubble.kind === "trayApp" && bubble.trayItem) {
+                    if (bubble.trayItem.openMenu()) trayMenu.open()
                     return
                 }
                 pieceMenu.model = root.pieceMenu(bubble.slot, bubble.kind, bubble.rect)
@@ -997,7 +997,7 @@ Item {
                 if (want.length === 0 || root.screenName !== (GlobalStates.focusedScreen?.name ?? "")) return
                 if (want !== bubble.kind && want !== bubble.slot) return
                 GlobalStates.irisBubbleMenuRequest = ""
-                if (bubble.kind === "trayApp" && bubble.trayItem?.hasMenu) { trayMenu.open(); return }
+                if (bubble.kind === "trayApp" && bubble.trayItem) { if (bubble.trayItem.openMenu()) trayMenu.open(); return }
                 pieceMenu.model = root.pieceMenu(bubble.slot, bubble.kind, bubble.rect)
                 pieceMenu.requestOpen()
             }

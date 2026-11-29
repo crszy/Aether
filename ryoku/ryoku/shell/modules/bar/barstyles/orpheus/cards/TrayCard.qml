@@ -336,7 +336,7 @@ K.Sheet {
                         id: overflowPress
                         radius: K.Style.radius
                         onClicked: mouse => root.activateTrayItem(overflowRow.modelData)
-                        onRightClicked: root.openMenu(overflowRow.modelData)
+                        onRightClicked: Tray.withMenu(overflowRow.modelData.service, frame => root.openMenu(frame))
                     }
                 }
             }

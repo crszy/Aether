@@ -239,10 +239,11 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (e) => {
-                            if (e.button === Qt.RightButton && trayIcon.modelData.menu)
-                                flyout.openMenu(trayIcon.modelData.service);
+                            const service = trayIcon.modelData.service;
+                            if (e.button === Qt.RightButton)
+                                Tray.withMenu(service, () => flyout.openMenu(service));
                             else
-                                Tray.activate(trayIcon.modelData.service);
+                                Tray.activate(service);
                         }
                     }
                 }

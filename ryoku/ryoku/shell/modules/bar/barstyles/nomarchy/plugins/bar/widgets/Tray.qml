@@ -115,11 +115,8 @@ BarWidget {
   }
 
   function openTrayMenu(item, anchorItem, mouse) {
-    if (!item || !item.menu) {
-      var point = anchorItem.QsWindow.contentItem.mapFromItem(anchorItem, mouse.x, mouse.y)
-      item.display(anchorItem.QsWindow.window, point.x, point.y)
-      return
-    }
+    // Windows: asks the app for its menu; false when the app shows its own
+    if (!item || !item.openMenu()) return
 
     // Reset before switching items: trayMenuOpener.menu binds to
     // activeTrayItem.menu, so assigning a new item invalidates the old root's
@@ -510,6 +507,15 @@ BarWidget {
           }
         }
       }
+    }
+  }
+
+  // Windows: the app's menu turned out to be one only the app can show
+  Connections {
+    target: root.activeTrayItem
+    ignoreUnknownSignals: true
+    function onHasMenuChanged() {
+      if (root.activeTrayItem && !root.activeTrayItem.menu) root.close()
     }
   }
 

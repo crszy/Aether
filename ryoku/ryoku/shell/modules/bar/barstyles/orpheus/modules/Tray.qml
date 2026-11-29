@@ -100,8 +100,8 @@ Item {
                     id: itemPress
                     radius: K.Style.radius
                     onClicked: mouse => root.activate(trayItem.modelData, trayItem)
-                    onRightClicked: root.scene.toggleCard("tray", trayItem,
-                        { item: trayItem.modelData.service })
+                    onRightClicked: Tray.withMenu(trayItem.modelData.service, () => root.scene.toggleCard("tray", trayItem,
+                        { item: trayItem.modelData.service }))
                     onMiddleClicked: root.secondaryActivate(trayItem.modelData, trayItem)
                 }
 

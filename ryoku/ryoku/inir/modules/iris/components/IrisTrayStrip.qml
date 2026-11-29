@@ -34,7 +34,7 @@ Grid {
             function primary(): void {
                 const item = cell.modelData
                 if (!item) return
-                if (item.onlyMenu && item.hasMenu) menu.open()
+                if (item.onlyMenu) { if (item.openMenu()) menu.open() }
                 else if (!TrayService.smartToggle(item)) item.activate()
             }
 
@@ -76,7 +76,7 @@ Grid {
                     const item = cell.modelData
                     if (!item) return
                     if (event.button === Qt.MiddleButton) item.secondaryActivate()
-                    else if (event.button === Qt.RightButton) { if (item.hasMenu) menu.open() }
+                    else if (event.button === Qt.RightButton) { if (item.openMenu()) menu.open() }
                     else cell.primary()
                 }
             }

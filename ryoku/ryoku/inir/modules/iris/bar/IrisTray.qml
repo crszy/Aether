@@ -55,7 +55,7 @@ ColumnLayout {
                         const item = entry.modelData
                         if (!item) return
                         if (button === Qt.RightButton || (button === Qt.LeftButton && item.onlyMenu)) {
-                            if (item.hasMenu) menu.open()
+                            if (item.openMenu()) menu.open() // false: the app shows its own
                         } else if (button === Qt.MiddleButton) item.secondaryActivate()
                         else if (!TrayService.smartToggle(item)) item.activate()
                     }

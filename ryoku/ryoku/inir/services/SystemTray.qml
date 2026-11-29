@@ -35,10 +35,11 @@ Singleton {
             category: String(raw.category ?? ""),
             isMenu: raw.itemIsMenu === true,
             onlyMenu: raw.itemIsMenu === true,
-            hasMenu: raw.menu !== undefined && raw.menu !== null,
-            menu: raw.menu ?? null,
+            hasMenu: true,
+            menu: Ryoku.Tray.find(String(raw.service ?? ""))?.menu ?? null,
+            openMenu: function () { return Ryoku.Tray.find(self.service)?.openMenu() ?? false; },
             activate: function (x, y) { Ryoku.Tray.activate(self.service, x ?? 0, y ?? 0); },
-            secondaryActivate: function (x, y) { Ryoku.Tray.contextMenu(self.service, x ?? 0, y ?? 0); },
+            secondaryActivate: function (x, y) { Ryoku.Tray.secondaryActivate(self.service, x ?? 0, y ?? 0); },
             contextMenu: function (x, y) { Ryoku.Tray.contextMenu(self.service, x ?? 0, y ?? 0); },
             scroll: function (delta, horiz) {
                 Ryoku.Tray.scroll(self.service, delta, (horiz === true || String(horiz) === "horizontal")

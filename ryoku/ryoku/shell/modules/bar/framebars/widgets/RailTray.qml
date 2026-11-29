@@ -182,11 +182,8 @@ Item {
                     if (event.button === Qt.LeftButton) {
                         const g = cell.mapToGlobal(0, cell.height);
                         Tray.activate(it.service, Math.round(g.x), Math.round(g.y));
-                    } else if (it.menu) {
-                        trayMenu.openFor(it, cell);
                     } else {
-                        const g = cell.mapToGlobal(0, cell.height);
-                        Tray.contextMenu(it.service, Math.round(g.x), Math.round(g.y));
+                        Tray.withMenu(it.service, frame => trayMenu.openFor(frame, cell));
                     }
                 }
             }

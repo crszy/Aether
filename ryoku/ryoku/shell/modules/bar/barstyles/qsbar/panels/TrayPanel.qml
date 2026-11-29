@@ -172,7 +172,7 @@ PanelWindow {
                                     : appDescription
                                 readonly property int cellWidth: 96
                                 readonly property string iconSource: modelData.iconPath ? (/^[a-z]+:/i.test(String(modelData.iconPath)) ? modelData.iconPath : "file:///" + modelData.iconPath) : (modelData.iconName ? Icons.path(modelData.iconName, true) : "")
-                                readonly property bool hasMenu: modelData.menu != null
+                                readonly property bool hasMenu: true // Windows: read when asked for
 
                                 width: trayRows.width
                                 height: visible ? 28 : 0
@@ -181,9 +181,11 @@ PanelWindow {
                                 function openAppMenu() {
                                     if (!appRow.hasMenu) return
                                     var gp = menuButton.mapToItem(null, 0, 0)
-                                    root.openTrayMenu(modelData.service,
-                                                      gp.x + menuButton.width / 2 - 110,
-                                                      appName, appRow.iconSource)
+                                    var service = modelData.service
+                                    var x = gp.x + menuButton.width / 2 - 110
+                                    var title = appName
+                                    var icon = appRow.iconSource
+                                    Tray.withMenu(service, function() { root.openTrayMenu(service, x, title, icon) })
                                 }
 
                                 function activateApp() {

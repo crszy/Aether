@@ -188,8 +188,11 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
+                    // Windows: reading a tray menu right clicks the app, so hovering never opens one; over the
+                    // icon whose menu is open it only keeps it open
                     onEntered: {
-                        trayIcon.openMenu("show");
+                        if (TrayMenuController.isVisible && TrayMenuController.activeItemId === String(modelData.service))
+                            trayIcon.openMenu("show");
                     }
 
                     onExited: {
@@ -206,11 +209,11 @@ Item {
                         } else if (mouse.button === Qt.MiddleButton) {
                             Tray.send("tray.secondaryActivate", { service: modelData.service });
                         } else if (mouse.button === Qt.RightButton) {
-                            if (modelData.menu) {
+                            const service = String(modelData.service);
+                            if (TrayMenuController.isVisible && TrayMenuController.activeItemId === service)
                                 trayIcon.openMenu("toggle");
-                            } else {
-                                Tray.activate(modelData.service);
-                            }
+                            else
+                                Tray.withMenu(service, () => trayIcon.openMenu("toggle"));
                         }
                     }
                 }
