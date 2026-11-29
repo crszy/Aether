@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
+import qs.services
 import qs.modules.bar.popouts as BarPopouts
 
 Item {
@@ -43,7 +44,9 @@ Item {
             id: record
 
             Layout.fillWidth: true
-            active: Config.utilities.cards.recorder
+            // Recorder drives gpu-screen-recorder through `caelestia record`, which does not exist here;
+            // on Windows the card would be a dead button
+            active: Config.utilities.cards.recorder && Recorder.supported
             visible: active
             z: 1
 

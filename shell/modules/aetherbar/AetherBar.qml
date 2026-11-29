@@ -99,6 +99,10 @@ Variants {
                     source: Wallpapers.current ? "file:///" + Wallpapers.current.split("\\").join("/") : ""
                     screenSize: Qt.size(bar.modelData.width, bar.modelData.height)
                     windowOrigin: Qt.point(0, 0)
+                    // windows.json "barOpacity" has to be the thing you SEE. This layer used to cover the
+                    // island's tinted fill and only vary a capped tint (7-25%), so the slider looked dead:
+                    // now the glass itself fades with it, and the wallpaper comes through at low values.
+                    opacity: AetherBarConfig.barOpacity
                     tint: Qt.alpha(AetherStyle.surface, Math.min(0.55, AetherBarConfig.barOpacity * 0.45))
                 }
             }

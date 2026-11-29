@@ -1,6 +1,7 @@
 //@ pragma Env QS_CRASHREPORT_URL=https://github.com/caelestia-dots/shell/issues/new?template=crash.yml
 //@ pragma DefaultEnv QS_NO_RELOAD_POPUP=1
-//@ pragma DefaultEnv QS_DROP_EXPENSIVE_FONTS=1
+// QS_DROP_EXPENSIVE_FONTS=1 removed: quickshell-windows ignores DropExpensiveFonts and warned about it
+// on every launch (launch.cpp). It changed nothing on this port.
 //@ pragma DefaultEnv QSG_RENDER_LOOP=threaded
 //@ pragma DefaultEnv QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
@@ -10,6 +11,8 @@ import Caelestia.Config
 import qs.services
 import qs.modules.areapicker
 import qs.modules.aetherpicker
+import qs.modules.launcher   // LauncherPicker: Caelestia's launcher wallpaper gallery in a window of its own (whole-distro looks)
+import qs.modules.snip       // SnipTool: region screenshot for Windows (Pictures\Aether Snips + clipboard)
 import qs.modules.background
 import qs.modules.drawers
 import qs.modules.lock
@@ -41,6 +44,7 @@ ShellRoot {
         RyokuHost; // Windows: runs Ryoku (its own Quickshell instance) while Mix & match picks it
         ConfigParts;
         UserExt; // your own widgets, panels and launcher commands (~/.config/caelestia/user)
+        BarLayout; // the one merged bar layout: loaded here so it is authoritative even if Settings is never opened
         HyprConf;
         Players;
         Brightness;
@@ -65,6 +69,10 @@ ShellRoot {
         active: WinSettings.wallpaperLayer === "caelestia" // off while Wallpaper Engine runs
         Background {}
     }
+    LazyLoader {   // Wallpaper Engine draws on some screens only: keep Aether's wallpaper on the others
+        active: WinSettings.wallpaperLayer === "off" && WinSettings.weRectsKnown
+        WeGapWallpaper {}
+    }
     LazyLoader {   // Caelestia's frame, bar, launcher, notifications, OSD... - not in a whole-distro desktop
         active: !WinSettings.distroMode
         Drawers {}
@@ -86,11 +94,13 @@ ShellRoot {
         AetherDeskMenu {}
     }
     LazyLoader {   // the wallpaper picker (Super+W)
-        active: !WinSettings.distroMode && AetherBarConfig.pickerOpen
+        active: AetherBarConfig.pickerOpen
         AetherWallPicker {}
     }
     AreaPicker {}
     AetherPicker {}
+    LauncherPicker {}
+    SnipTool {}
     Lock {
         id: lock
     }

@@ -51,7 +51,9 @@ RippleButton {
                     anchors {
                         left: parent.left
                         leftMargin: root.elementSpacing
-                        verticalCenter: parent.verticalCenter
+                        // top, not verticalCenter: the Revealer sizes itself from childrenRect, so
+                        // centering against the parent's height closed a binding loop on implicitHeight
+                        top: parent.top
                     }
                     text: root.buttonText
                     color: Appearance.colors.colOnPrimaryContainer

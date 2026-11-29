@@ -29,7 +29,7 @@ PageBase {
         // e.g. "Quickshell 0.3.0 (revision ...)"
         Process {
             running: true
-            command: ["quickshell", "--version"]
+            command: [Qt.platform.os === "windows" ? "qs" : "quickshell", "--version"]   // Windows: qs.exe beside caelestia.exe
             stdout: StdioCollector {
                 onStreamFinished: root.quickshellVersion = text.trim().split(" ")[1] ?? ""
             }
@@ -39,11 +39,12 @@ PageBase {
         // warning when the (optional) CLI isn't installed
         Process {
             running: true
-            command: ["sh", "-c", "caelestia --version 2>/dev/null"]
+            // Windows has no sh; the bundled CLI is not a package, so it has no version to list
+            command: Qt.platform.os === "windows" ? ["caelestia", "--version"] : ["sh", "-c", "caelestia --version 2>/dev/null"]
             stdout: StdioCollector {
                 onStreamFinished: {
                     const m = text.match(/caelestia-cli\S*\s+(\d+(?:\.\d+)*)/);
-                    root.cliVersion = m ? m[1] : "";
+                    root.cliVersion = m ? m[1] : Qt.platform.os === "windows" ? "bundled" : "";
                 }
             }
         }

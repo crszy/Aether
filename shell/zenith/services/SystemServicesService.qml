@@ -45,6 +45,13 @@ QtObject {
     }
 
     function refresh() {
+        // services_manager.py drives systemctl; there are no systemd services to list on Windows, and
+        // running it only produced a JSON.parse error in the log
+        if (Qt.platform.os === "windows") {
+            services = [];
+            refreshing = false;
+            return;
+        }
         if (listProcess.running) return;
         refreshing = true;
         listProcess.running = true;
@@ -114,7 +121,8 @@ QtObject {
                         }
                     }
                 } catch (e) {
-                    console.log("Services list parse error:", e);
+                    if (Qt.platform.os !== "windows")
+                        console.log("Services list parse error:", e);
                 }
             }
         }

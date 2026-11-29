@@ -807,6 +807,13 @@ Item {
         }
     }
 
+    // Windows: frameSwapped from the window may never come, which kept the launcher invisible (0 opacity) forever.
+    // This lives outside the PanelWindow: a Timer inside it never ran.
+    Timer {
+        running: root.spotlightOpen && !root._surfaceFrameReady   // contentWindow.visible sends no change signal on Windows
+        interval: 80
+        onTriggered: root._surfaceFrameReady = true
+    }
     PanelWindow {
         id: contentWindow
         visible: false
@@ -854,11 +861,6 @@ Item {
             function onFrameSwapped() {
                 root._surfaceFrameReady = true;
             }
-        }
-        Timer { // Windows: the first frame's signal may not come
-            running: contentWindow.visible && !root._surfaceFrameReady
-            interval: 80
-            onTriggered: { root._surfaceFrameReady = true; }
         }
 
         Loader {

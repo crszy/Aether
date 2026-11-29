@@ -13,6 +13,10 @@ Item {
     property real close: 0
     property color arcColour: AetherStyle.primary
     property real t: 0
+    // live: keep animating; when false the mark plays until t reaches settle (seconds) and then holds that frame.
+    // A canvas repainted in JS every frame costs real CPU, so small always-on copies (the bar) use live: hovered.
+    property bool live: true
+    property real settle: 2
 
     // logo space: the mark spans ~1100 x 730 around (628, 598); the splash draws it at scale 0.193
     readonly property real s: size / 730
@@ -25,7 +29,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.visible && root.opacity > 0
+        running: root.visible && root.opacity > 0 && (root.live || root.t < root.settle)
         onTriggered: {
             root.t += Math.min(0.1, frameTime);
             canvas.requestPaint();

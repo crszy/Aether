@@ -124,6 +124,18 @@ Item {
             target: root.screenState
         }
 
+        // Aether: Super+W can be routed to Caelestia's own wallpaper list (Settings > Home > Wallpaper picker)
+        Connections {
+            function onLauncherQueryChanged(): void {
+                if (!ShellState.launcherQuery || ShellState.launcherQueryScreen !== root.screenState.modelData)
+                    return;
+                search.text = ShellState.launcherQuery;
+                ShellState.launcherQuery = "";
+            }
+
+            target: ShellState
+        }
+
         // Aether: the wallpaper picker key (Super+W / `aether walls`) while the launcher is up hands over to
         // Aether's own picker (same wallpaper folder, Paths.wallsdir): the launcher shrinks back into the middle
         // of the screen as the picker grows out of it, so the one panel seems to morph into the other.

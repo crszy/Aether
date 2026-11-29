@@ -9,6 +9,13 @@ Singleton {
     id: root
 
     property var current: null
+    // what the Helper page should answer when it opens (>aether <words>); the page clears it
+    property string pending: ""
+
+    function ask(text: string): void {
+        root.pending = text || "";
+        root.open("helper");
+    }
 
     function open(tab: string): void {
         if (root.current && !root.current.closing) {

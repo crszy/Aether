@@ -346,6 +346,7 @@ Item {
         id: matugenColorsWatcher
         path: root.matugenConfigPath
         watchChanges: true
+        printErrors: false   // written by matugen later; absent is normal, defaults stay
         onFileChanged: reload()
         onLoaded: {
             let txt = text().trim();
@@ -368,6 +369,7 @@ Item {
         id: themeWatcher
         path: root.configPath.startsWith("~") ? (((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) ?? "") + root.configPath.slice(1) : root.configPath
         watchChanges: false
+        printErrors: false   // user colour override file is optional
 
         onLoaded: {
             root._readInProgress = false;

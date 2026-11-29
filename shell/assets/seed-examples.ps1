@@ -9,7 +9,13 @@
 param([string]$From, [string]$To)
 $ErrorActionPreference = 'Stop'
 $base = Join-Path $To '.aether\examples'
-function Hash([string]$p) { if (Test-Path -LiteralPath $p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } else { '' } }
+# .NET, not Get-FileHash: that one is missing when PSModulePath comes from a PowerShell 7 session
+function Hash([string]$p) {
+    if (-not (Test-Path -LiteralPath $p)) { return '' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $f = [IO.File]::OpenRead((Resolve-Path -LiteralPath $p).ProviderPath)
+    try { return [BitConverter]::ToString($sha.ComputeHash($f)).Replace('-', '') } finally { $f.Dispose(); $sha.Dispose() }
+}
 function Put([string]$src, [string]$dst) {
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item -LiteralPath $src -Destination $dst -Force

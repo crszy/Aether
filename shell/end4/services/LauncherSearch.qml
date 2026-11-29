@@ -67,8 +67,9 @@ Singleton {
     property var searchActions: [
         {
             action: "aether", // Aether: opens Aether Settings, like every other shell
-            execute: () => {
-                Cae.WinSettings.ipc("aether", "settings", []);
+            execute: args => { // Aether: words after it go to the Helper (>aether bar noctalia)
+                const t = String(args || "").trim();
+                Cae.WinSettings.ipc("aether", t ? "helper" : "settings", t ? [t] : []);
             }
         },
         {

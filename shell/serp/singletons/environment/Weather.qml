@@ -326,6 +326,7 @@ Item {
     FileView {
         id: weatherWatcher
         path: Caching.cacheDir ? (Caching.getCacheDir("weather") + "/weather.json") : ""
+        printErrors: false   // cache written after the first successful fetch
         watchChanges: true
         onLoaded: root.parseJson(typeof weatherWatcher.text === "function" ? weatherWatcher.text() : weatherWatcher.text)
         onFileChanged: root.parseJson(typeof weatherWatcher.text === "function" ? weatherWatcher.text() : weatherWatcher.text)

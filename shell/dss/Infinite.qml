@@ -59,6 +59,7 @@ Singleton {
     }
     FileView {
         path: ((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/.config/rice/infinite.state"
+        printErrors: false   // written when the overview state changes; absent is normal
         watchChanges: true
         onFileChanged: reload()
         onLoaded: cv.parseState(text())
@@ -66,6 +67,7 @@ Singleton {
     }
     FileView {
         path: ((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/.config/rice/infinite.conf"
+        printErrors: false   // optional user config; defaults are applied by onLoadFailed
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {

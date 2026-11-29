@@ -126,7 +126,7 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
             readonly property int cols: root.taskView ? Math.min(4, root.windows.length) : Math.min(7, root.windows.length)
-            readonly property real cardW: Math.max(140, Math.min(root.taskView ? 420 : 280, (width - 200) / Math.max(1, cols) - Tokens.spacing.large))
+            readonly property real cardW: Math.max(140, Math.min(root.taskView ? 420 : 280, (width - 200) / Math.max(1, cols) - grid.columnSpacing)) // Tokens on the window itself has no screen and warns
             readonly property real cardH: cardW * 0.68
 
             Rectangle {

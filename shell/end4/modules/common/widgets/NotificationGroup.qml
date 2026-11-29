@@ -25,7 +25,7 @@ MouseArea { // Notification group area
     property real dismissOvershoot: 20 // Account for gaps and bouncy animations
     property var qmlParent: root?.parent?.parent // There's something between this and the parent ListView
     property var parentDragIndex: qmlParent?.dragIndex
-    property var parentDragDistance: qmlParent?.dragDistance
+    property var parentDragDistance: qmlParent?.dragDistance ?? 0 // undefined while torn down: xOffset is a real
     property var dragIndexDiff: Math.abs(parentDragIndex - index)
     property real xOffset: dragIndexDiff == 0 ? parentDragDistance : 
         Math.abs(parentDragDistance) > dragConfirmThreshold ? 0 :

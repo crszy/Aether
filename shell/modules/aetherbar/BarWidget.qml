@@ -68,6 +68,7 @@ Loader {
     Component {
         id: logoC
         Chip {
+            id: lc
             barH: w.barH
             pad: 9
             active: AetherBarConfig.dashOpen && AetherBarConfig.dashTab === "home"
@@ -75,6 +76,7 @@ Loader {
             Ae.AetherLogo {
                 size: 18
                 arcColour: AetherStyle.primary
+                live: lc.hovered        // plays its entrance, then holds still unless the mouse is on it
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -200,6 +202,10 @@ Loader {
         Chip {
             id: mc
             readonly property var p: Players.active
+            // the spin and the equaliser move on one shared 10 fps tick, so the bar redraws 10 times a second
+            // while music plays (it was a 20 fps spin plus three out-of-step equaliser timers, ~40 redraws a second per bar)
+            property real spin: 0
+            property var eq: [4, 4, 4]
             visible: !!p && (p.trackTitle || "") !== ""
             barH: w.barH
             pad: 6
@@ -222,12 +228,15 @@ Loader {
                     source: mc.p ? (mc.p.trackArtUrl || "") : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    // the slow spin, at 20 fps: smooth enough at this speed, a third of the redraws
-                    Timer {
-                        interval: 50
-                        repeat: true
-                        running: !!mc.p && mc.p.isPlaying && !WinSettings.gameStopVisualizer
-                        onTriggered: parent.rotation = (parent.rotation + 360 * 50 / 14000) % 360
+                    rotation: mc.spin
+                }
+                Timer {
+                    interval: 100
+                    repeat: true
+                    running: mc.visible && !!mc.p && mc.p.isPlaying && !WinSettings.gameStopVisualizer
+                    onTriggered: {
+                        mc.spin = (mc.spin + 360 * 100 / 14000) % 360;
+                        mc.eq = [3 + Math.random() * 9, 3 + Math.random() * 9, 3 + Math.random() * 9];
                     }
                 }
             }
@@ -248,14 +257,7 @@ Loader {
                         radius: 1.5
                         color: AetherStyle.primary
                         anchors.bottom: parent.bottom
-                        height: 4
-                        // the equaliser hops at 8 fps instead of animating every frame
-                        Timer {
-                            interval: 120 + index * 15
-                            repeat: true
-                            running: !!mc.p && mc.p.isPlaying && !WinSettings.gameStopVisualizer
-                            onTriggered: parent.height = 3 + Math.random() * 9
-                        }
+                        height: mc.eq[index]
                     }
                 }
             }

@@ -140,7 +140,7 @@ Scope {
         Background {}
       }
       LazyLoader {
-        active: Cae.WinSettings.mixDesktopWidgets === "noctalia"
+        active: Cae.WinSettings.widgetsOn("noctalia")
         DesktopWidgets {}
       }
       LazyLoader {

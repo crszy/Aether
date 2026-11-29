@@ -9,19 +9,20 @@ import "../../"
 Item {
     id: root
 
-    property string username: Quickshell.env("USER") ? Quickshell.env("USER") : (Quickshell.env("LOGNAME") ? Quickshell.env("LOGNAME") : "user")
+    // USER/LOGNAME are unset on Windows; USERNAME and COMPUTERNAME are the equivalents there
+    property string username: Quickshell.env("USER") || Quickshell.env("USERNAME") || Quickshell.env("LOGNAME") || "user"
     property string desktopEnv: Quickshell.env("XDG_CURRENT_DESKTOP") ? Quickshell.env("XDG_CURRENT_DESKTOP") : (Quickshell.env("DESKTOP_SESSION") ? Quickshell.env("DESKTOP_SESSION") : "Unknown")
     property string shell: Quickshell.env("SHELL") ? Quickshell.env("SHELL") : "Unknown"
 
-    property string hostname: ""
+    property string hostname: Quickshell.env("COMPUTERNAME") || ""
     property string avatarPath: ""
-    property string osName: ""
+    property string osName: Qt.platform.os === "windows" ? "Windows" : ""
     property string kernelVersion: ""
     property string uptime: ""
     property int uptimeSeconds: 0
 
-    property string cpuModel: ""
-    property int cpuCores: 0
+    property string cpuModel: Quickshell.env("PROCESSOR_IDENTIFIER") || ""
+    property int cpuCores: parseInt(Quickshell.env("NUMBER_OF_PROCESSORS")) || 0
     property real totalRamGb: 0.0
 
     property string gpuModel: ""
@@ -81,6 +82,7 @@ Item {
     FileView {
         id: chassisFile
         path: "/sys/class/dmi/id/chassis_type"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (txt) {
@@ -96,6 +98,7 @@ Item {
     FileView {
         id: osReleaseFile
         path: "/etc/os-release"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (!txt) return;
@@ -115,6 +118,7 @@ Item {
     FileView {
         id: kernelFile
         path: "/proc/sys/kernel/osrelease"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (txt) root.kernelVersion = txt.trim();
@@ -124,6 +128,7 @@ Item {
     FileView {
         id: hostnameFile
         path: "/etc/hostname"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (txt) root.hostname = txt.trim();
@@ -133,6 +138,7 @@ Item {
     FileView {
         id: cpuFile
         path: "/proc/cpuinfo"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (!txt) return;
@@ -157,6 +163,7 @@ Item {
     FileView {
         id: memFile
         path: "/proc/meminfo"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (!txt) return;
@@ -178,6 +185,7 @@ Item {
     FileView {
         id: uptimeFile
         path: "/proc/uptime"
+        printErrors: Qt.platform.os !== "windows"   // only quiet where the file cannot exist
         onLoaded: {
             let txt = text();
             if (!txt) return;

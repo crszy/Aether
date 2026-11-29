@@ -52,7 +52,7 @@ PageScroll {
     // ---- shared header ----
     SectionTitle {
         text: page.section === "bar" ? "DarkShadowShell bar" : page.section === "widgets" ? "DarkShadowShell desktop widgets" : "DarkShadowShell dock"
-        sub: (page.section === "bar" ? Cae.WinSettings.mixBar : page.section === "widgets" ? Cae.WinSettings.mixDesktopWidgets : Cae.WinSettings.mixDock) === "dss"
+        sub: (page.section === "bar" ? Cae.WinSettings.mixBar === "dss" : page.section === "widgets" ? Cae.WinSettings.widgetsOn("dss") : Cae.WinSettings.mixDock === "dss")
             ? "In use now (Mix & match). Changes show straight away."
             : "Not in use: pick DarkShadowShell for this part in Mix & match to see it. Settings are kept either way."
     }

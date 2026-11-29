@@ -606,11 +606,19 @@ Singleton {
     Process {
         id: nmMonitor
 
-        running: root.selectedProvider.length > 0
+        running: root.selectedProvider.length > 0 && Qt.platform.os !== "windows"
         command: ["nmcli", "monitor"]
         stdout: SplitParser {
             onRead: statusCheckTimer.restart()
         }
+    }
+
+    // Windows has no nmcli monitor to say when the network changed: poll the provider's status instead
+    Timer {
+        running: root.selectedProvider.length > 0 && Qt.platform.os === "windows"
+        interval: 5000
+        repeat: true
+        onTriggered: root.checkStatus()
     }
 
     Process {

@@ -31,6 +31,7 @@ Singleton {
     }
     FileView {
         path: ((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/.config/rice/screens.json"
+        printErrors: false   // optional; window placement defaults below when absent
         watchChanges: true
         onFileChanged: reload()
         onLoaded: { try { const j = JSON.parse(text()); mon.want = j.main || ""; mon.wantWidgets = j.widgets || ""; mon.everywhere = j.bar_all === true } catch (e) { mon.want = ""; mon.wantWidgets = ""; mon.everywhere = false } }

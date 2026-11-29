@@ -7,6 +7,7 @@ import qs.components
 import qs.components.effects
 import qs.services
 import qs.modules.launcher.services
+import "../aethersettings"
 
 Item {
     id: root
@@ -21,7 +22,7 @@ Item {
     Connections {
         target: root.screenState
         function onLauncherChanged(): void {
-            if (root.screenState.launcher && WinSettings.mixLauncher !== "caelestia") {
+            if (root.screenState.launcher && WinSettings.mixLauncher !== "caelestia" && !ShellState.launcherInPicker) {
                 root.screenState.launcher = false;
                 WinSettings.callPart("launcher", WinSettings.mixLauncher);
             }
@@ -50,8 +51,18 @@ Item {
     onShouldBeActiveChanged: {
         if (shouldBeActive)
             fullH = Qt.binding(() => content.implicitHeight);
-        else
+        else {
             fullH = fullH; // Break binding during close anim
+            unloadHold.restart();
+        }
+    }
+
+    // Opened and closed within one frame (offsetScale never left 1, so visible stayed false): the content Loader
+    // went inactive while AppList was still incubating its delegates and Qt logged "Cannot create delegate" +
+    // "destroyed during incubation". Keeping the content one more second lets that incubation finish first.
+    Timer {
+        id: unloadHold
+        interval: 1000
     }
 
     visible: offsetScale < 1
@@ -73,14 +84,14 @@ Item {
     // (ContentWindow.qml shrinks launcherBg to nothing in this case)
     Loader {
         anchors.fill: parent
-        active: root.centred && WinSettings.glass === "liquid" && !WinSettings.distroMode && root.visible
+        active: root.centred && (WinSettings.glass === "liquid" || Prefs.menuGlass) && !WinSettings.distroMode && root.visible
         sourceComponent: LiquidGlass {
             radius: Tokens.rounding.extraLarge
             bezel: 14
             refraction: 10
             source: Wallpapers.current ? "file:///" + Wallpapers.current.split("\\").join("/") : ""
             screenSize: Qt.size(root.screen.width, root.screen.height)
-            tint: Qt.alpha(Colours.palette.m3surface, 0.5)
+            tint: Qt.alpha(Colours.palette.m3surface, Prefs.menuTint)
         }
     }
 
@@ -92,7 +103,7 @@ Item {
         anchors.centerIn: root.centred ? parent : undefined
         scale: root.centred ? 0.82 + 0.18 * root.morph : 1
 
-        active: root.shouldBeActive || root.visible
+        active: root.shouldBeActive || root.visible || unloadHold.running
 
         sourceComponent: Content {
             screenState: root.screenState

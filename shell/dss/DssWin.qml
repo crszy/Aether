@@ -11,6 +11,7 @@ import Quickshell.Io
 import Quickshell.Windows as WinFs
 import Caelestia.State
 import qs.services as Cae
+import qs.utils as CaeU
 import qs.modules.aethersettings as AS
 
 Singleton {
@@ -469,6 +470,24 @@ Singleton {
 
     // ---- the programs -----------------------------------------------------------------------------------------
 
+    // Aether: "rice-walls list" for the wallpaper picker and the desktop menu - the wallpapers in the one folder every
+    // shell shares (Aether Settings > Wallpaper), read by Aether's wallpaper service. The picture is its own preview.
+    function wallsJson(): string {
+        const walls = [];
+        const src = Cae.Wallpapers.list || [];
+        for (let i = 0; i < src.length; i++) {
+            const p = String(src[i].path || "").split(String.fromCharCode(92)).join("/");
+            if (!p.length)
+                continue;
+            const file = p.slice(p.lastIndexOf("/") + 1);
+            const dot = file.lastIndexOf(".");
+            walls.push({ path: p, name: dot > 0 ? file.slice(0, dot) : file, thumb: p,
+                         live: /\.(mp4|webm|mkv|mov|avi|gif)$/i.test(file) });
+        }
+        return JSON.stringify({ walls: walls, current: String(Cae.Wallpapers.actualCurrent || "").split(String.fromCharCode(92)).join("/"),
+                                dirs: [String(CaeU.Paths.wallsdir)] });
+    }
+
     function ok(out: var): var {
         return { out: out === undefined || out === null ? "" : String(out), status: 0 };
     }
@@ -657,6 +676,8 @@ Singleton {
         case "rice-dashboard":
             return root.dashboard(x);
         case "rice-walls":
+            if (x[0] === "list")
+                return root.ok(root.wallsJson());
             if (x[0] === "next")
                 Cae.Wallpapers.nextWallpaper();
             else if (x[0] === "random")
@@ -1321,6 +1342,9 @@ Singleton {
         if (p === "/dev/null" || p === "")
             return;
         WinFs.FsUtils.makePath(p.slice(0, p.lastIndexOf("/")));
+        // FileView skips a write whose text equals the last one it wrote, even if the file changed since
+        // (desktop.json "editing" flipped by another writer stayed true after Done/Exit): start fresh each time
+        writer.path = "";
         writer.path = p;
         writer.setText(text);
     }

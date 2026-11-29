@@ -28,9 +28,11 @@ Region {
     }
 
     R {
+        // Aether bar: the launcher floats in the middle (Wrapper.centred), so the mouse region follows the panel
+        // itself; at the bottom edge it only covered the border strip and the mouse fell through to the windows behind
         panel: root.panels.launcher
-        y: root.win.height - height
-        height: panel.height * (1 - root.panels.launcher.offsetScale) + root.borderThickness
+        y: root.panels.launcher.centred ? panel.y + root.borderThickness : root.win.height - height
+        height: root.panels.launcher.centred ? panel.height : panel.height * (1 - root.panels.launcher.offsetScale) + root.borderThickness
     }
 
     R {

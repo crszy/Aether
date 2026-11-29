@@ -19,7 +19,7 @@ Scope {
     Main {}
     LazyLoader { active: Cae.WinSettings.mixBar === "serp"; Bar {} }
     LazyLoader { active: Cae.WinSettings.mixLock === "serp"; Lock {} }
-    LazyLoader { active: Cae.WinSettings.mixDesktopWidgets === "serp"; WidgetRedactor {} }
+    LazyLoader { active: Cae.WinSettings.widgetsOn("serp"); WidgetRedactor {} }
     LazyLoader { active: Cae.WinSettings.mixLock === "serp"; LockRedactor {} }
 
     LazyLoader { active: Cae.WinSettings.mixLauncher === "serp"; Launcher {} }

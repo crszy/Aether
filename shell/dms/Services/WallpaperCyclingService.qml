@@ -8,6 +8,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.dms.Common
 import qs.dms.Services
+import qs.utils as CaeU
 import "../Common/WallpaperFormats.js" as WallpaperFormats
 
 Singleton {
@@ -172,6 +173,13 @@ Singleton {
         });
     }
 
+    // Aether: with no cycling folder of its own, DMS cycles through the one wallpaper folder every shell shares
+    // (Aether Settings > Wallpaper); without that, the current wallpaper's folder as before.
+    function fallbackDir(currentWallpaper) {
+        const shared = String(CaeU.Paths.wallsdir || "");
+        return shared.length ? shared : currentWallpaper.substring(0, currentWallpaper.lastIndexOf('/'));
+    }
+
     function cycle(screenName, wallpaperPath, goToPrevious) {
         const currentWallpaper = wallpaperPath || (screenName ? SessionData.getMonitorWallpaper(screenName) : SessionData.wallpaperPath);
         if (!currentWallpaper || currentWallpaper.startsWith("#"))
@@ -185,7 +193,7 @@ Singleton {
             if (monitorSettings.folderPath && currentWallpaper.startsWith(monitorSettings.folderPath + "/")) {
                 wallpaperDir = monitorSettings.folderPath;
             } else {
-                wallpaperDir = currentWallpaper.substring(0, currentWallpaper.lastIndexOf('/'));
+                wallpaperDir = root.fallbackDir(currentWallpaper);
                 if (recursive && wallpaperDir)
                     SessionData.setMonitorCyclingFolderPath(screenName, wallpaperDir);
             }
@@ -194,7 +202,7 @@ Singleton {
             if (SessionData.wallpaperCyclingFolderPath && currentWallpaper.startsWith(SessionData.wallpaperCyclingFolderPath + "/")) {
                 wallpaperDir = SessionData.wallpaperCyclingFolderPath;
             } else {
-                wallpaperDir = currentWallpaper.substring(0, currentWallpaper.lastIndexOf('/'));
+                wallpaperDir = root.fallbackDir(currentWallpaper);
                 if (recursive && wallpaperDir) {
                     SessionData.wallpaperCyclingFolderPath = wallpaperDir;
                     SessionData.saveSettings();

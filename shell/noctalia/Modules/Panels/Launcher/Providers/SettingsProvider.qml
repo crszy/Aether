@@ -19,7 +19,7 @@ Item {
 
   // Check if this provider handles the command
   function handleCommand(searchText) {
-    return searchText.startsWith(">settings");
+    return searchText.startsWith(">settings") || /^>aether\s+\S/i.test(searchText); // Aether: >aether <words> asks the Helper
   }
 
   // Return available commands when user types ">"
@@ -52,6 +52,21 @@ Item {
   }
 
   function getResults(query) {
+    if (query && /^>aether\s+\S/i.test(query.trim())) {
+      var ask = query.trim().replace(/^>aether\s+/i, "");
+      return [{
+          "name": "Ask Aether",
+          "description": ask,
+          "icon": iconMode === "tabler" ? "adjustments" : "preferences-system",
+          "isTablerIcon": true,
+          "isImage": false,
+          "onActivate": function () {
+            if (launcher && launcher.close)
+              launcher.close();
+            Cae.WinSettings.ipc("aether", "helper", [ask]);
+          }
+        }];
+    }
     if (!query || SettingsSearchService.searchIndex.length === 0)
       return [];
 

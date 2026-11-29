@@ -172,7 +172,9 @@ Item {
 
                         IconImage {
                             asynchronous: true
-                            source: Quickshell.iconPath(action.modelData.identifier)
+                            // an action with no icon identifier made iconPath("") request
+                            // "?fallback=image-missing" at 30px, which is not an icon either
+                            source: action.modelData.identifier ? Quickshell.iconPath(action.modelData.identifier, "application-x-executable") : ""
                         }
                     }
 

@@ -18,7 +18,8 @@ Item {
     property bool _notifiedLimit: false
 
     function start() {
-        xkbXmlBase.running = true;
+        if (Qt.platform.os !== "windows") // no xmllint or /usr/share/X11 on Windows: codes show without names
+            xkbXmlBase.running = true;
         getKbLayoutOpt.running = true;
     }
 

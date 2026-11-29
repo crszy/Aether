@@ -54,20 +54,38 @@ QtObject {
     property bool hasActionIcons
     property list<var> actions
 
-    readonly property bool hasFullscreen: {
-        const monitor = Hypr.focusedMonitor;
-        // every step can be missing on Windows (no Hyprland IPC objects yet): a throw here made the binding undefined
-        const full = ws => (ws?.toplevels?.values ?? []).some(t => (t?.lastIpcObject?.fullscreen ?? 0) > 1);
-        const specialName = monitor?.lastIpcObject?.specialWorkspace?.name;
-        if (specialName)
-            return full((Hypr.workspaces?.values ?? []).find(ws => ws.name === specialName));
-        return full(monitor?.activeWorkspace);
+    // A plain value, refreshed when it is needed: as a live binding on Hypr it re-ran while the old
+    // generation was torn down after every reload and logged "Unable to assign [undefined] to bool"
+    // once per stored notification.
+    property bool hasFullscreen: false
+
+    function refreshFullscreen(): void {
+        hasFullscreen = computeFullscreen() === true;
+    }
+
+    function computeFullscreen(): bool {
+        // Every step can be missing while Aether's Hyprland stand-in is still filling in: a throw made the
+        // binding undefined and warned for every notification (37 lines). Array.from covers QML lists that
+        // have no .some/.find, and the catch keeps the property a bool no matter what is ready.
+        const asArray = v => Array.isArray(v) ? v : (v ? Array.from(v) : []);
+
+        try {
+            const monitor = Hypr.focusedMonitor;
+            const full = ws => asArray(ws?.toplevels?.values).some(t => (t?.lastIpcObject?.fullscreen ?? 0) > 1);
+            const specialName = monitor?.lastIpcObject?.specialWorkspace?.name;
+            if (specialName)
+                return full(asArray(Hypr.workspaces?.values).find(ws => ws.name === specialName));
+            return full(monitor?.activeWorkspace);
+        } catch (e) {
+            return false;
+        }
     }
 
     readonly property Timer timer: Timer {
         running: true
         interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
         onTriggered: {
+            notif.refreshFullscreen();
             // Always expire if the active workspace has a fullscreen window
             if (GlobalConfig.notifs.expire || notif.hasFullscreen)
                 notif.popup = false;
@@ -226,6 +244,7 @@ QtObject {
     }
 
     Component.onCompleted: {
+        refreshFullscreen();
         if (!notification)
             return;
 

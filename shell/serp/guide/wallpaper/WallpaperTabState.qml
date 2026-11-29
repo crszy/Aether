@@ -5,14 +5,18 @@ import Quickshell
 import Quickshell.Io
 import "../"
 import "../../"
+import qs.utils as CaeU
+import Caelestia.Config as CaeCfg
 
+// Aether: one wallpaper folder for every shell (Aether Settings > Wallpaper). Serpantinum's folder picker follows it,
+// and picking a folder here changes it for every shell.
 GuideTab {
     id: wallpaperTabRoot
     subTabIndex: 1
 
     property alias wallpaperDirScanner: wallpaperDirScanner
 
-    property string currentWallpaperDir: Config.getSetting("wallpaperDir", "") || Config.getSetting("wallpaper_dir", "") || Quickshell.env("WALLPAPER_DIR") || (((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/Pictures/Wallpapers")
+    property string currentWallpaperDir: String(CaeU.Paths.wallsdir) || Config.getSetting("wallpaperDir", "") || Config.getSetting("wallpaper_dir", "") || Quickshell.env("WALLPAPER_DIR") || (((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/Pictures/Wallpapers")
     property var availableWallpaperDirs: []
 
     property alias currentWallpaperPath: currentWallpaper.path
@@ -75,13 +79,25 @@ GuideTab {
 
     function updateWallpaperDirSetting() {
         Config.setSetting("wallpaperDir", wallpaperTabRoot.currentWallpaperDir);
+        const dir = String(wallpaperTabRoot.currentWallpaperDir || "");
+        if (dir.length && dir !== String(CaeU.Paths.wallsdir))
+            CaeCfg.GlobalConfig.paths.wallpaperDir = dir;
+    }
+
+    Connections {
+        target: CaeU.Paths
+        function onWallsdirChanged() {
+            const dir = String(CaeU.Paths.wallsdir);
+            if (dir.length && dir !== wallpaperTabRoot.currentWallpaperDir)
+                wallpaperTabRoot.currentWallpaperDir = dir;
+        }
     }
 
     Connections {
         target: Config
         function onSettingsLoaded() {
             wallpaperTabRoot.transition = Wallpaper.transitionSettings();
-            let wpDir = Config.getSetting("wallpaperDir", "") || Config.getSetting("wallpaper_dir", "");
+            let wpDir = String(CaeU.Paths.wallsdir) || Config.getSetting("wallpaperDir", "") || Config.getSetting("wallpaper_dir", "");
             if (wpDir && wpDir !== "") {
                 wallpaperTabRoot.currentWallpaperDir = wpDir;
             }

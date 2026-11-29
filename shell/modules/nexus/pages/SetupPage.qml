@@ -23,7 +23,7 @@ PageBase {
     // ---- the whole look: one shell for every part (Settings > Mix & match mixes them) ----
     readonly property var looks: [
         { id: "aether", name: "Aether", sub: Tr.tr("A piece of every shell in one colour scheme, with Aether's own lock and pop-up"),
-          mix: { mixBar: "caelestia", mixLauncher: "dms", mixNotifs: "end4", mixOsd: "user:AetherPill", mixLock: "user:AetherLock", mixWallpaper: "caelestia", mixDock: "dms", mixDesktopWidgets: "off" }, also: { splashStyle: "aether", splashEnabled: true, titleBars: "themed" }, scheme: "aether" },
+          mix: { mixBar: "aether", mixLauncher: "dms", mixNotifs: "end4", mixOsd: "user:AetherPill", mixLock: "user:AetherLock", mixWallpaper: "caelestia", mixDock: "aether", mixDesktopWidgets: "off" }, also: { aetherColours: "scheme", splashStyle: "aether", splashEnabled: true, titleBars: "themed" }, scheme: "dynamic" },
         { id: "caelestia", name: "Caelestia", sub: Tr.tr("Side bar, drawers that grow out of it, dashboard"),
           mix: { mixBar: "caelestia", mixLauncher: "caelestia", mixNotifs: "caelestia", mixOsd: "caelestia", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" } },
         { id: "end4", name: "end-4 · illogical-impulse", sub: Tr.tr("Top bar, sidebars, overview"),
@@ -37,14 +37,20 @@ PageBase {
         { id: "ryoku", name: "Ryoku", sub: Tr.tr("Top bar, Stage desktop, dock, control sidebar"),
           mix: { mixBar: "ryoku", mixLauncher: "ryoku", mixNotifs: "ryoku", mixOsd: "ryoku", mixLock: "ryoku", mixWallpaper: "ryoku", mixDock: "ryoku", mixDesktopWidgets: "ryoku" } },
         { id: "serp", name: "serpantinum", sub: Tr.tr("Widget bar, floating panels, its own guide"),
-          mix: { mixBar: "serp", mixLauncher: "serp", mixNotifs: "serp", mixOsd: "serp", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" } }
+          mix: { mixBar: "serp", mixLauncher: "serp", mixNotifs: "serp", mixOsd: "serp", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" } },
+        { id: "dss", name: "DarkShadowShell", sub: Tr.tr("Dynamic island bar, its own menus, desktop widgets and dock"),
+          mix: { mixBar: "dss", mixLauncher: "dss", mixNotifs: "dss", mixOsd: "dss", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "dss", mixDesktopWidgets: "dss" } },
+        { id: "debian", name: "Debian (GNOME)", sub: Tr.tr("A whole Debian 13 GNOME desktop: black top bar, calendar, quick settings"), distro: "debian", mix: {} }
     ]
 
     function lookActive(l: var): bool {
-        return Object.keys(l.mix).every(k => WinSettings[k] === l.mix[k]);
+        if (l.distro)
+            return WinSettings.distro === l.distro;
+        return !WinSettings.distroMode && Object.keys(l.mix).every(k => WinSettings[k] === l.mix[k]);
     }
 
     function applyLook(l: var): void {
+        WinSettings.distro = l.distro ?? "";   // a distro look takes the whole desktop; any other look leaves it
         for (const k of Object.keys(l.mix))
             WinSettings[k] = l.mix[k];
         for (const k of Object.keys(l.also ?? {}))

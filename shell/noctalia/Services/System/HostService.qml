@@ -9,18 +9,18 @@ Singleton {
   id: root
 
   // Public properties
-  property string osPretty: ""
+  property string osPretty: Qt.platform.os === "windows" ? "Windows" : ""
   property string osLogo: ""
   property bool isNixOS: false
   property bool isReady: false
 
   // User info
-  readonly property string username: (Quickshell.env("USER") || "")
+  readonly property string username: (Quickshell.env("USER") || Quickshell.env("USERNAME") || "")
   readonly property string envRealName: (Quickshell.env("NOCTALIA_REALNAME") || "")
   property string realName: ""
 
   // Machine info
-  property string hostName: ""
+  property string hostName: Quickshell.env("COMPUTERNAME") || ""
 
   // Internal: pending logo name for fallback after probe fails
   property string pendingLogoName: ""
@@ -128,6 +128,7 @@ Singleton {
   FileView {
     id: osInfo
     path: "/etc/os-release"
+    printErrors: Qt.platform.os !== "windows"   // Linux-only reader
     onLoaded: {
       try {
         const lines = text().split("\n");
@@ -178,7 +179,7 @@ Singleton {
   Process {
     id: realNameProcess
     command: ["sh", "-c", "getent passwd \"$USER\" | cut -d: -f5 | cut -d, -f1"]
-    running: true
+    running: Qt.platform.os !== "windows"   // getent/$USER are Linux-only
 
     stdout: StdioCollector {
       onStreamFinished: {
@@ -196,9 +197,9 @@ Singleton {
   // Prefer /etc/hostname, fallback to Gentoo's /etc/conf.d/hostname.
   Process {
     id: hostNameProcess
+    running: Qt.platform.os !== "windows"   // /etc/hostname is Linux-only; Windows uses COMPUTERNAME
     command: ["sh", "-c",
       "if [ -r /etc/hostname ]; then sed -n '1p' /etc/hostname; exit 0; fi; if [ -r /etc/conf.d/hostname ]; then v=$(sed -n -E 's/^[[:space:]]*[Hh][Oo][Ss][Tt][Nn][Aa][Mm][Ee][[:space:]]*=[[:space:]]*//p' /etc/conf.d/hostname | sed -n '1p'); v=$(printf '%s' \"$v\" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^\"//; s/\"$//; s/^\x27//; s/\x27$//'); printf '%s\n' \"$v\"; exit 0; fi; exit 0"]
-    running: true
 
     stdout: StdioCollector {
       onStreamFinished: {
