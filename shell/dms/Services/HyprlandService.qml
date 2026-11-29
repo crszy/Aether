@@ -999,9 +999,7 @@ hl.layer_rule({
     }
 
     function focusWorkspace(workspace) {
-        if (!luaConfigActive)
-            return;
-        Hyprland.dispatch(`hl.dsp.focus({ workspace = ${luaValue(workspace)} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.focus({ workspace = ${luaValue(workspace)} })` : `workspace ${workspace}`);
     }
 
     function luaString(value) {
@@ -1026,54 +1024,40 @@ hl.layer_rule({
     }
 
     function focusWindow(windowAddress) {
-        if (!luaConfigActive)
-            return;
         const selector = windowSelector(windowAddress);
         if (!selector)
             return;
-        Hyprland.dispatch(`hl.dsp.focus({ window = ${luaString(selector)} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.focus({ window = ${luaString(selector)} })` : `focuswindow ${selector}`);
     }
 
     function closeWindow(windowAddress) {
-        if (!luaConfigActive)
-            return;
         const selector = windowSelector(windowAddress);
         if (!selector)
             return;
-        Hyprland.dispatch(`hl.dsp.window.close({ window = ${luaString(selector)} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.window.close({ window = ${luaString(selector)} })` : `closewindow ${selector}`);
     }
 
     function moveToWorkspace(workspace, windowAddress, follow = true) {
-        if (!luaConfigActive)
-            return;
         const selector = windowSelector(windowAddress);
         if (!selector)
             return;
-        Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${luaValue(workspace)}, window = ${luaString(selector)}, follow = ${follow ? "true" : "false"} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.window.move({ workspace = ${luaValue(workspace)}, window = ${luaString(selector)}, follow = ${follow ? "true" : "false"} })` : `movetoworkspace${follow ? "" : "silent"} ${workspace},${selector}`);
     }
 
     function cycleWindow(forward) {
-        if (!luaConfigActive)
-            return;
-        Hyprland.dispatch(`hl.dsp.window.cycle_next({ next = ${forward ? "true" : "false"} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.window.cycle_next({ next = ${forward ? "true" : "false"} })` : forward ? "cyclenext" : "cyclenext prev");
     }
 
     function focusMonitor(monitor) {
-        if (!luaConfigActive)
-            return;
-        Hyprland.dispatch(`hl.dsp.focus({ monitor = ${luaString(monitor)} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.focus({ monitor = ${luaString(monitor)} })` : `focusmonitor ${monitor}`);
     }
 
     function moveWorkspaceToMonitor(workspace, monitor) {
-        if (!luaConfigActive)
-            return;
-        Hyprland.dispatch(`hl.dsp.workspace.move({ workspace = ${luaValue(workspace)}, monitor = ${luaString(monitor)} })`);
+        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.workspace.move({ workspace = ${luaValue(workspace)}, monitor = ${luaString(monitor)} })` : `moveworkspacetomonitor ${workspace} ${monitor}`);
     }
 
     function toggleSpecial(specialName) {
-        if (!luaConfigActive)
-            return;
-        Hyprland.dispatch(specialName ? `hl.dsp.workspace.toggle_special(${luaString(specialName)})` : "hl.dsp.workspace.toggle_special()");
+        Hyprland.dispatch(Hyprland.usingLua ? specialName ? `hl.dsp.workspace.toggle_special(${luaString(specialName)})` : "hl.dsp.workspace.toggle_special()" : `togglespecialworkspace ${specialName}`);
     }
 
     function exit() {
