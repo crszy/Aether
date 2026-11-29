@@ -14,6 +14,7 @@ import Caelestia.Config
 import Caelestia.Services
 import Caelestia.State
 import qs.components
+import qs.components.misc
 import qs.services
 import qs.utils
 import qs.modules.aether as Ae
@@ -357,11 +358,8 @@ Loader {
                             modelData.activate();
                         else if (m.button === Qt.MiddleButton)
                             modelData.secondaryActivate();
-                        else {
-                            trayMenu.item = modelData;
-                            trayMenu.at = ti;
-                            trayMenu.visible = true;
-                        }
+                        else
+                            trayMenu.openFor(modelData, ti);
                     }
                     IconImage {
                         anchors.fill: parent
@@ -438,7 +436,7 @@ Loader {
                                         modelData.secondaryActivate();
                                     else {
                                         trayFly.visible = false;
-                                        modelData.display(trayFly, m.x, m.y);
+                                        trayMenu.openFor(modelData, arrow);
                                     }
                                 }
                                 Rectangle {
@@ -467,77 +465,21 @@ Loader {
                 }
             }
 
-            PopupWindow {
+            TrayMenuPopup {
                 id: trayMenu
-                property var item: null
-                property Item at: arrow
-                anchor.item: at
-                anchor.rect.y: at ? at.height + 10 : 0
-                anchor.rect.x: at ? at.width / 2 - implicitWidth / 2 : 0
-                implicitWidth: 230
-                implicitHeight: tmCol.height + 12
-                color: "transparent"
-                visible: false
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 16
-                    color: AetherStyle.surface
-                    border.width: 1
-                    border.color: Qt.alpha(AetherStyle.outlineVar, 0.6)
-                    Column {
-                        id: tmCol
-                        x: 6
-                        y: 6
-                        width: parent.width - 12
-                        Repeater {
-                            model: trayMenu.item ? [
-                                { icon: "menu", label: "App menu", run: () => trayMenu.item.display(trayMenu, 0, 0) },
-                                { icon: AetherBarConfig.isTrayHidden(trayMenu.item.id) ? "visibility" : "visibility_off",
-                                  label: AetherBarConfig.isTrayHidden(trayMenu.item.id) ? "Show on the bar" : "Hide behind the arrow",
-                                  run: () => AetherBarConfig.toggleTrayHidden(trayMenu.item.id) },
-                                { icon: AetherBarConfig.trayCompact ? "unfold_more" : "unfold_less",
-                                  label: AetherBarConfig.trayCompact ? "Full tray" : "Compact tray",
-                                  run: () => AetherBarConfig.trayCompact = !AetherBarConfig.trayCompact }
-                            ] : []
-                            Rectangle {
-                                id: mr
-                                required property var modelData
-                                width: tmCol.width
-                                height: 34
-                                radius: 10
-                                color: mra.containsMouse ? Qt.alpha(AetherStyle.primary, 0.14) : "transparent"
-                                Sym {
-                                    x: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: mr.modelData.icon
-                                }
-                                Label {
-                                    x: 38
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: mr.modelData.label
-                                }
-                                MouseArea {
-                                    id: mra
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        trayMenu.visible = false;
-                                        mr.modelData.run();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    HoverHandler {
-                        id: tmHover
-                    }
-                }
-                Timer {    // closes once the mouse has left it for a moment
-                    running: trayMenu.visible && !tmHover.hovered
-                    interval: 1600
-                    onTriggered: trayMenu.visible = false
-                }
+
+                background: AetherStyle.surface
+                foreground: AetherStyle.textMain
+                hover: Qt.alpha(AetherStyle.primary, 0.14)
+                outline: Qt.alpha(AetherStyle.outlineVar, 0.6)
+                radius: 16
+                fontFamily: w.fontFamily
+                extraActions: trayItem ? [
+                    { label: AetherBarConfig.isTrayHidden(trayItem.id) ? "Show on the bar" : "Hide behind the arrow",
+                      run: () => AetherBarConfig.toggleTrayHidden(trayItem.id) },
+                    { label: AetherBarConfig.trayCompact ? "Full tray" : "Compact tray",
+                      run: () => AetherBarConfig.trayCompact = !AetherBarConfig.trayCompact }
+                ] : []
             }
         }
     }
