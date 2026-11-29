@@ -19,6 +19,7 @@ namespace {
 
 constexpr UINT WM_SHOW_MENU = WM_APP + 1;
 constexpr UINT WM_SHOW_OWNERDRAW = WM_APP + 2;
+constexpr UINT WM_SHOW_LAZY = WM_APP + 3;
 
 // An "app" with a tray-style popup menu, on its own thread like a real one.
 class PopupApp {
@@ -38,10 +39,15 @@ public:
 
 	void open() { this->post(WM_SHOW_MENU); }
 	void openOwnerDraw() { this->post(WM_SHOW_OWNERDRAW); }
+	// A menu with a submenu the app only fills once it opens.
+	void openLazy() { this->post(WM_SHOW_LAZY); }
+
+	// Makes the app slow to react to each move of the highlight, like a busy one.
+	void setHighlightDelay(int milliseconds) { this->highlightDelay = milliseconds; }
 
 	// Waits for the menu to close; the chosen command id, 0 when dismissed.
 	int lastCommand() {
-		for (auto i = 0; i < 200 && this->showing; i++) Sleep(10);
+		for (auto i = 0; i < 1500 && this->showing; i++) Sleep(10);
 		return this->showing ? -1 : this->command.load();
 	}
 
@@ -112,18 +118,25 @@ private:
 	static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
 		auto* self = reinterpret_cast<PopupApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 
-		if (message == WM_SHOW_MENU || message == WM_SHOW_OWNERDRAW) {
+		if (message == WM_MENUSELECT && self->highlightDelay > 0 && lParam != 0) {
+			Sleep(self->highlightDelay);
+		}
+
+		if (message == WM_SHOW_MENU || message == WM_SHOW_OWNERDRAW || message == WM_SHOW_LAZY) {
 			HMENU menu = nullptr;
 			if (message == WM_SHOW_MENU) {
 				menu = self->buildMenu();
+			} else if (message == WM_SHOW_LAZY) {
+				menu = CreatePopupMenu();
+				AppendMenuW(menu, MF_STRING, 30, L"Item");
+				AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(CreatePopupMenu()), L"Lazy");
 			} else {
 				menu = CreatePopupMenu();
 				AppendMenuW(menu, MF_OWNERDRAW, 20, nullptr);
 				AppendMenuW(menu, MF_OWNERDRAW, 21, nullptr);
 			}
 			SetForegroundWindow(hwnd);
-			self->command =
-			    TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, 200, 200, 0, hwnd, nullptr);
+			self->command = TrackPopupMenu(menu, TPM_RETURNCMD, 200, 200, 0, hwnd, nullptr);
 			DestroyMenu(menu);
 			self->showing = false;
 			return 0;
@@ -175,7 +188,57 @@ private:
 	HWND hwnd = nullptr;
 	std::atomic<bool> showing = false;
 	std::atomic<int> command = -1;
+	std::atomic<int> highlightDelay = 0;
 	std::atomic<const wchar_t*> toggleText = L"Toggle";
+};
+
+// Counts presses of F24 (a key nothing uses) that make it through the keyboard hooks.
+class KeyObserver {
+public:
+	KeyObserver() {
+		seenKeys = 0;
+		std::promise<DWORD> ready;
+		auto id = ready.get_future();
+		this->thread = std::thread([&ready] {
+			MSG message;
+			PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+			auto* hook =
+			    SetWindowsHookExW(WH_KEYBOARD_LL, &KeyObserver::proc, GetModuleHandleW(nullptr), 0);
+			ready.set_value(GetCurrentThreadId());
+			while (GetMessageW(&message, nullptr, 0, 0) > 0) {}
+			UnhookWindowsHookEx(hook);
+		});
+		this->threadId = id.get();
+	}
+
+	~KeyObserver() {
+		PostThreadMessageW(this->threadId, WM_QUIT, 0, 0);
+		this->thread.join();
+	}
+
+	[[nodiscard]] static int seen() { return seenKeys; }
+
+	static void press() {
+		INPUT keys[2] {};
+		for (auto& key: keys) {
+			key.type = INPUT_KEYBOARD;
+			key.ki.wVk = VK_F24;
+		}
+		keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+		SendInput(2, keys, sizeof(INPUT));
+		Sleep(60);
+	}
+
+private:
+	static LRESULT CALLBACK proc(int code, WPARAM wParam, LPARAM lParam) {
+		auto* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
+		if (code == HC_ACTION && wParam == WM_KEYDOWN && key->vkCode == VK_F24) seenKeys++;
+		return CallNextHookEx(nullptr, code, wParam, lParam);
+	}
+
+	static inline std::atomic<int> seenKeys = 0;
+	std::thread thread;
+	DWORD threadId = 0;
 };
 
 DWORD ownPid() { return GetCurrentProcessId(); }
@@ -295,6 +358,55 @@ private slots:
 		PopupApp app;
 		QVERIFY(!replay(app, {{40, "Quit"}}));
 		QCOMPARE(app.lastCommand(), 0);
+	}
+
+	// The entry after the chosen one is "Quit": an app that is slow to listen must never get it.
+	void slowAppRunsOnlyTheChosenEntry() {
+		PopupApp app;
+		app.setHighlightDelay(1000); // longer than any one wait
+		auto clicked = replay(app, {{6, "Toggle"}});
+		auto command = app.lastCommand();
+		// the chosen entry, or nothing when the app was too slow to be sure of it
+		QVERIFY2(command == 7 || (!clicked && command == 0), qPrintable(QString::number(command)));
+	}
+
+	// Its entries can't be read without opening it, so the app's own menu is the one to use.
+	void clickGrantsRunOnlyWhenFound() {
+		PopupApp app;
+		auto granted = 0;
+		auto open = [&] { app.open(); };
+		QVERIFY(!replayMenuSelection(ownPid(), open, {{6, "Gone"}}, [&] { granted++; }));
+		QCOMPARE(app.lastCommand(), 0);
+		QCOMPARE(granted, 0);
+		QVERIFY(replayMenuSelection(ownPid(), open, {{6, "Toggle"}}, [&] { granted++; }));
+		QCOMPARE(app.lastCommand(), 7);
+		QCOMPARE(granted, 1);
+	}
+
+	// What the user types while a menu is hidden would otherwise land in it and could pick an entry.
+	void typingCannotReachAHiddenMenu() {
+		KeyObserver observer;
+		PopupApp app;
+		auto openAndType = [&] {
+			KeyObserver::press();
+			app.open();
+		};
+
+		QVERIFY(captureMenu(ownPid(), openAndType).has_value());
+		QCOMPARE(app.lastCommand(), 0);
+		QVERIFY(replayMenuSelection(ownPid(), openAndType, {{6, "Toggle"}}));
+		QCOMPARE(app.lastCommand(), 7);
+		QCOMPARE(KeyObserver::seen(), 0);
+
+		KeyObserver::press(); // and the keyboard is free again afterwards
+		QCOMPARE(KeyObserver::seen(), 1);
+	}
+
+	void unfilledSubmenuStaysWithTheApp() {
+		PopupApp app;
+		QVERIFY(!captureMenu(ownPid(), [&] { app.openLazy(); }).has_value());
+		QVERIFY(PopupApp::menuWindow() != nullptr);
+		QCOMPARE(PopupApp::menuAlpha(), 255);
 	}
 };
 

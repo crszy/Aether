@@ -18,6 +18,7 @@ struct CapturedEntry {
 	bool enabled = true;
 	bool checked = false;
 	bool radio = false;
+	bool submenu = false;
 	QList<CapturedEntry> children;
 };
 
@@ -37,11 +38,13 @@ struct MenuStep {
 };
 
 // Opens the menu again and clicks the entry at `path`, submenus first. An entry is only clicked while it is
-// enabled and still reads as it did; otherwise the menu is closed and nothing happens. Blocks.
+// enabled and still reads as it did; otherwise the menu is closed and nothing happens. `beforeClick` runs
+// once the entry is found, just before it is clicked. Blocks.
 bool replayMenuSelection(
     DWORD pid,
     const std::function<void()>& open,
     const QList<MenuStep>& path,
+    const std::function<void()>& beforeClick = {},
     int timeoutMs = 800
 );
 

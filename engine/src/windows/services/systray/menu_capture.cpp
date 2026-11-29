@@ -1,8 +1,10 @@
 #include "menu_capture.hpp"
 #include <atomic>
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include <qlist.h>
 #include <qstring.h>
@@ -14,7 +16,8 @@ namespace qs::windows::services::systray {
 namespace {
 
 constexpr wchar_t MENU_CLASS[] = L"#32768";
-constexpr UINT MN_GET_HMENU = 0x01E1; // MN_GETHMENU: asks a menu window for its menu
+constexpr UINT MN_GET_HMENU = 0x01E1;   // MN_GETHMENU: asks a menu window for its menu
+constexpr UINT MN_SELECT_ITEM = 0x01E5; // MN_SELECTITEM: highlights the item at a position
 constexpr UINT REPLY_TIMEOUT_MS = 500;
 constexpr int CLOSE_TIMEOUT_MS = 500;
 constexpr int MAX_DEPTH = 4;
@@ -35,6 +38,45 @@ public:
 
 private:
 	bool owned;
+};
+
+LRESULT CALLBACK holdKeys(int code, WPARAM wParam, LPARAM lParam) {
+	// releases pass, so a key already down doesn't stay stuck
+	if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) return 1;
+	return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// While a menu is hidden nothing typed may reach it: a letter can pick an entry, and an app can hold the
+// foreground whether or not it was allowed to. Posted keys, which drive the menu, don't pass through here.
+class KeyboardShield {
+public:
+	KeyboardShield() {
+		std::promise<DWORD> ready;
+		auto id = ready.get_future();
+
+		// a low level hook is called on the thread that installed it, which has to be reading messages
+		this->thread = std::thread([&ready] {
+			MSG message;
+			PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE); // creates the queue WM_QUIT goes to
+			auto* hook = SetWindowsHookExW(WH_KEYBOARD_LL, &holdKeys, GetModuleHandleW(nullptr), 0);
+			ready.set_value(GetCurrentThreadId());
+			while (GetMessageW(&message, nullptr, 0, 0) > 0) {}
+			if (hook != nullptr) UnhookWindowsHookEx(hook);
+		});
+
+		this->threadId = id.get();
+	}
+
+	~KeyboardShield() {
+		PostThreadMessageW(this->threadId, WM_QUIT, 0, 0);
+		this->thread.join();
+	}
+
+	Q_DISABLE_COPY_MOVE(KeyboardShield);
+
+private:
+	std::thread thread;
+	DWORD threadId = 0;
 };
 
 QList<HWND> menuWindows(DWORD pid) {
@@ -154,6 +196,7 @@ QList<CapturedEntry> readMenu(HMENU menu, int depth = 0) {
 		entry.enabled = (info.fState & MFS_DISABLED) == 0;
 		entry.checked = (info.fState & MFS_CHECKED) != 0;
 		entry.radio = (info.fType & MFT_RADIOCHECK) != 0;
+		entry.submenu = info.hSubMenu != nullptr;
 		if (!entry.separator) entry.text = cleanMenuText(itemText(menu, i));
 		if (info.hSubMenu != nullptr && depth < MAX_DEPTH) {
 			entry.children = readMenu(info.hSubMenu, depth + 1);
@@ -165,7 +208,8 @@ QList<CapturedEntry> readMenu(HMENU menu, int depth = 0) {
 	return entries;
 }
 
-// A menu is worth drawing when everything that can be clicked in it has a name.
+// A menu is worth drawing when everything that can be clicked in it has a name, submenus included. A submenu
+// the app only fills once it opens reads as empty.
 bool readable(const QList<CapturedEntry>& entries) {
 	auto named = false;
 
@@ -173,6 +217,8 @@ bool readable(const QList<CapturedEntry>& entries) {
 		if (entry.separator) continue;
 		if (!entry.text.isEmpty()) named = true;
 		else if (entry.enabled) return false;
+
+		if (entry.enabled && entry.submenu && !readable(entry.children)) return false;
 	}
 
 	return named;
@@ -201,17 +247,23 @@ int highlightedItem(HMENU menu) {
 	return -1;
 }
 
-// Walks the highlight down to the item, the way a person would with the keyboard.
+// The highlight is set outright and not walked there with arrow keys: keys waiting at a slow app would move
+// it again after it was checked, and Enter would click another item.
 bool highlightItem(HWND window, HMENU menu, int index) {
-	// twice round, in case a key arrives before the menu listens
-	auto presses = 2 * GetMenuItemCount(menu) + 2;
+	if (index < 0 || index >= GetMenuItemCount(menu)) return false;
 
-	for (auto i = 0; i < presses && IsWindow(window); i++) {
-		auto before = highlightedItem(menu);
-		if (before == index) return true;
-
-		PostMessageW(window, WM_KEYDOWN, VK_DOWN, 0);
-		for (auto wait = 0; wait < 50 && highlightedItem(menu) == before; wait++) Sleep(2);
+	DWORD_PTR reply = 0;
+	if (!SendMessageTimeoutW(
+	        window,
+	        MN_SELECT_ITEM,
+	        index,
+	        0,
+	        SMTO_ABORTIFHUNG,
+	        REPLY_TIMEOUT_MS,
+	        &reply
+	    ))
+	{
+		return false;
 	}
 
 	return highlightedItem(menu) == index;
@@ -249,6 +301,7 @@ captureMenu(DWORD pid, const std::function<void()>& open, int timeoutMs) {
 	auto operation = Operation();
 	if (!operation) return std::nullopt;
 
+	auto shield = KeyboardShield();
 	auto known = menuWindows(pid);
 	open();
 
@@ -273,11 +326,13 @@ bool replayMenuSelection(
     DWORD pid,
     const std::function<void()>& open,
     const QList<MenuStep>& path,
+    const std::function<void()>& beforeClick,
     int timeoutMs
 ) {
 	auto operation = Operation();
 	if (!operation || path.isEmpty()) return false;
 
+	auto shield = KeyboardShield();
 	auto known = menuWindows(pid);
 	open();
 
@@ -303,6 +358,8 @@ bool replayMenuSelection(
 		if (&step != &path.last()) {
 			PostMessageW(window, WM_KEYDOWN, VK_RIGHT, 0);
 		} else {
+			if (beforeClick) beforeClick();
+			if (highlightedItem(menu) != step.index) break;
 			PostMessageW(window, WM_KEYDOWN, VK_RETURN, 0);
 
 			auto deadline = GetTickCount64() + CLOSE_TIMEOUT_MS;

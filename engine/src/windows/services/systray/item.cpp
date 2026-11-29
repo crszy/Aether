@@ -286,12 +286,13 @@ std::function<void()> SystemTrayItem::rightClicker() const {
 }
 
 bool SystemTrayItem::openMenu() {
+	if (menuBusy) return false;
+
 	if (this->menuUnreadable || !this->hasCallback()) {
 		this->display(nullptr, 0, 0);
 		return false;
 	}
 
-	if (menuBusy) return false;
 	menuBusy = true;
 	this->mMenu->clear();
 
@@ -307,14 +308,14 @@ bool SystemTrayItem::openMenu() {
 void SystemTrayItem::captureMenuEntries() {
 	auto* previous = GetForegroundWindow();
 	qs::windows::suppressFocusGrabClear(CAPTURE_GRAB_GRACE_MS);
-	this->allowForeground();
+	// no allowForeground(): the app's menu is invisible, so what the user types must not reach it
 	qCInfo(logTrayItem) << "Reading the menu of tray icon" << this->bId.value();
 
 	QThreadPool::globalInstance()->start(
 	    [self = QPointer(this), pid = processOf(this->hwnd), open = this->rightClicker(), previous] {
 		    auto entries = captureMenu(pid, open);
 
-		    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, entries, previous] {
+		    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, entries, previous, pid] {
 			    menuBusy = false;
 			    if (!self) return;
 
@@ -336,8 +337,10 @@ void SystemTrayItem::captureMenuEntries() {
 			    }
 
 			    qs::windows::suppressFocusGrabClear(RESTORE_GRAB_GRACE_MS);
-			    if (previous != nullptr && IsWindow(previous))
+			    // some apps can take the foreground regardless; hand it back only if one did
+			    if (processOf(GetForegroundWindow()) == pid && IsWindow(previous)) {
 				    qs::windows::forceForegroundWindow(previous);
+			    }
 			    self->menuFailures = 0;
 			    self->mMenu->setEntries(*entries);
 		    });
@@ -357,10 +360,11 @@ void SystemTrayItem::selectMenuEntry(const QList<MenuStep>& path) {
 
 		// the app takes the foreground to show the menu being clicked
 		qs::windows::suppressFocusGrabClear(CAPTURE_GRAB_GRACE_MS);
-		self->allowForeground();
 		QThreadPool::globalInstance()->start(
 		    [pid = processOf(self->hwnd), open = self->rightClicker(), path] {
-			    auto clicked = replayMenuSelection(pid, open, path);
+			    // the right to the foreground only once the entry is found, so the app can show what it opens
+			    auto allow = [pid] { AllowSetForegroundWindow(pid); };
+			    auto clicked = replayMenuSelection(pid, open, path, allow);
 
 			    QMetaObject::invokeMethod(QCoreApplication::instance(), [clicked] {
 				    menuBusy = false;
