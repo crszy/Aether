@@ -8,6 +8,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
+import qs.components.misc
 import QtQuick
 
 // The DarkShadow bar on the LEFT or RIGHT edge (Settings > DarkShadow bar > Position). The same modules as the
@@ -358,6 +359,15 @@ PanelWindow {
             onHit: function(m) { if (vb.player) vb.player.togglePlaying() } }
     }
 
+    TrayMenuPopup {
+        id: trayMenu
+        background: Qt.alpha(gp.surface, 1) // a menu has to stay readable over any window
+        foreground: gp.fg
+        radius: 18
+        fontFamily: Fonts.main
+        edges: vb.atRight ? Edges.Left : Edges.Right
+    }
+
     Component { id: cTray
         Column { spacing: 6
             Repeater {
@@ -371,9 +381,8 @@ PanelWindow {
                         id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         onClicked: function(m) {
-                            if ((m.button === Qt.RightButton || modelData.onlyMenu) && modelData.hasMenu) {
-                                const p = ti.mapToItem(null, vb.atRight ? -4 : ti.width + 4, 0)
-                                modelData.display(vb, p.x, p.y)
+                            if (m.button === Qt.RightButton || modelData.onlyMenu) {
+                                trayMenu.openFor(modelData, ti)
                             } else if (m.button === Qt.MiddleButton) modelData.secondaryActivate()
                             else modelData.activate()
                         }
