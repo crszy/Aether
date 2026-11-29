@@ -9,7 +9,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.services
 import qs.utils
-import "../../dss" as Dss
+import qs.noctalia.Services.UI as NoctaliaRegistry
 
 Scope {
     id: dm
@@ -29,25 +29,17 @@ Scope {
         close();
         WinSettings.ipc("aether", "open", [tab]);
     }
+    // Add widgets enters the editor of whichever shell draws the desktop widgets. Ryoku's Stage editor
+    // is tried when Ryoku owns them (it can list every shell's catalogue), Noctalia enters its own edit
+    // mode on the desktop, DarkShadow opens its widget editor; anything else falls back to the settings page.
+    // Add widgets opens Ryoku's Stage editor on the screen that was right-clicked: the one catalogue that
+    // lists every shell's widgets and adds/removes them on a live desktop. Ryoku's desktop layer is switched
+    // on first, so the widgets being added are the ones on screen.
     function addWidgets() {
         close();
-        if (widgets === "dss") {
-            const home = (Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/");
-            Dss.DssWin.run([home + "/.local/bin/desktop-set", "edit", "on"]);
-        } else if (widgets === "off" || widgets === "") {
-            WinSettings.mixDesktopWidgets = "dss";    // turn a widget set on, then its editor opens
-            editT.start();
-        } else {
-            WinSettings.ipc("aether", "open", [widgets === "serp" ? "serp" : "widgets"]);
-        }
-    }
-    Timer {
-        id: editT
-        interval: 900
-        onTriggered: {
-            const home = (Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/");
-            Dss.DssWin.run([home + "/.local/bin/desktop-set", "edit", "on"]);
-        }
+        if (!WinSettings.widgetsOn("ryoku"))
+            WinSettings.toggleWidgetSet("ryoku");
+        RyokuHost.openWidgetEditor(dm.cfg.menuScreen ? dm.cfg.menuScreen.name : "");
     }
 
     PanelWindow {
@@ -224,7 +216,7 @@ Scope {
                         Rectangle {
                             id: sc
                             required property var modelData
-                            readonly property bool on: dm.widgets === modelData.id
+                            readonly property bool on: modelData.id === "off" ? WinSettings.widgetSets.length === 0 : WinSettings.widgetsOn(modelData.id)
                             width: st.implicitWidth + 16
                             height: 24
                             radius: 12
@@ -241,7 +233,7 @@ Scope {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: WinSettings.mixDesktopWidgets = sc.modelData.id
+                                onClicked: sc.modelData.id === "off" ? WinSettings.mixDesktopWidgets = "off" : WinSettings.toggleWidgetSet(sc.modelData.id)
                             }
                         }
                     }

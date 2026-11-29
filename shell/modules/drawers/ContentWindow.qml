@@ -45,7 +45,10 @@ StyledWindow {
     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
 
     // Aether: Settings > Mix & match "Caelestia bar colour" (WinSettings.barColour), with the scheme's transparency
-    property color surfaceColour: WinSettings.barColour ? Qt.alpha(WinSettings.barColour, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
+    // Aether game mode (Settings > System > Windows): shells go plain - opaque surface, no shadow. The frame, gaps
+    // and rounding stay, so no window moves.
+    property color surfaceColour: WinSettings.gameLiteShells ? Colours.palette.m3surface
+        : WinSettings.barColour ? Qt.alpha(WinSettings.barColour, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
 
     readonly property int dragMaskPadding: {
         if (focusGrab.active || panels.popouts.isDetached)
@@ -154,7 +157,7 @@ StyledWindow {
         opacity: root.surfaceColour.a
         layer.enabled: true
         layer.effect: MultiEffect {
-            shadowEnabled: true
+            shadowEnabled: !WinSettings.gameLiteShells
             blurMax: 15
             shadowColor: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity))
         }

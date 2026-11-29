@@ -1,5 +1,6 @@
 // DarkShadowShell (https://github.com/shadowww-dev/DarkShadowShell) - Copyright (c) 2026 shadowww-dev, MIT.
 // Windows changes by dotfiles/dss-port.js.
+// Aether: the editor gets DssShell as "root" through dssRoot (see DssShell.qml)
 import Quickshell
 import Quickshell.Wayland
 import QtQuick

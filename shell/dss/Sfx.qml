@@ -25,7 +25,9 @@ Singleton {
     // the same sound again this soon is skipped (typing, sliding)
     readonly property var gaps: ({ slide: 45, type: 30, click: 35 })
 
-    function file(ev) { return ev.indexOf("intro/") === 0 ? dir + ev + ".wav" : dir + pack + "/" + ev + ".wav" }
+    // Aether: the "tap" pack ships in the shell (assets/sfx); other packs still come from ~/.local/share/rice/sounds/sfx
+    readonly property string shipped: Quickshell.shellPath("assets/sfx/").split("\\").join("/")
+    function file(ev) { return ev.indexOf("intro/") === 0 ? dir + ev + ".wav" : (pack === "tap" ? shipped : dir) + pack + "/" + ev + ".wav" }
     function allowed(ev) {
         if (!loaded || !enabled || volume <= 0) return false
         if (ev.indexOf("intro/") === 0) return true          // the welcome intro and the tour: only the main switch

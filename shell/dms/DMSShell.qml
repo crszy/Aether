@@ -59,17 +59,17 @@ Item {
     }
 
     LazyLoader {
-        active: Cae.WinSettings.mixDesktopWidgets === "dms"
+        active: Cae.WinSettings.widgetsOn("dms")
         DesktopWidgetLayer {}
     }
 
     LazyLoader {
-        active: Cae.WinSettings.mixDesktopWidgets === "dms"
+        active: Cae.WinSettings.widgetsOn("dms")
         DesktopWidgetEditor {}
     }
 
     LazyLoader {
-        active: Cae.WinSettings.mixDesktopWidgets === "dms"
+        active: Cae.WinSettings.widgetsOn("dms")
         DesktopContextMenu {
             Component.onCompleted: PopoutService.desktopContextMenu = this
         }

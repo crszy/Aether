@@ -42,6 +42,16 @@ Singleton {
         menuOpen = true;
     }
 
+    // Ryoku's desktop-widget layer sits above Aether's wallpaper and catches the right-clicks on the bare desktop;
+    // it hands them here so the desktop menu is always Aether's (qs ipc call aetherdesk menu <screen> <x> <y>)
+    IpcHandler {
+        target: "aetherdesk"
+        function menu(screen: string, x: string, y: string): void {
+            const s = Quickshell.screens.find(sc => sc.name === screen) || Quickshell.screens[0];
+            root.openDeskMenu(s, Number(x), Number(y));
+        }
+    }
+
     // runtime only: the wallpaper picker (Super+W). Each press of the key moves one wallpaper on, the motion as
     // quick as the presses; holding the key freezes every animation until it is let go.
     property bool pickerOpen: false

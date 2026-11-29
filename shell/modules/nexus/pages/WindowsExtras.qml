@@ -101,41 +101,6 @@ ColumnLayout {
         onToggled: WinSettings.osdAllMonitors = checked
     }
 
-    ToggleRow {
-        text: Tr.tr("Game mode by itself")
-        subtext: Tr.tr("While a game or another fullscreen app has focus: no window animations, blur or shadows, and video wallpapers pause to free GPU memory. Back to normal when you leave it")
-        checked: WinSettings.autoGameMode
-        onToggled: WinSettings.autoGameMode = checked
-    }
-
-    ToggleRow {
-        text: Tr.tr("Game mode: window effects off")
-        subtext: Tr.tr("No window animations, blur or shadows while game mode is on")
-        checked: WinSettings.gmWmEffects
-        onToggled: WinSettings.gmWmEffects = checked
-    }
-
-    ToggleRow {
-        text: Tr.tr("Game mode: window borders off")
-        subtext: Tr.tr("Hides the focus borders around windows while game mode is on")
-        checked: WinSettings.gmBorders
-        onToggled: WinSettings.gmBorders = checked
-    }
-
-    ToggleRow {
-        text: Tr.tr("Game mode: audio visualizer off")
-        subtext: Tr.tr("Stops the bar's music bars and the sound capture behind them. They redraw the bar 25 times a second")
-        checked: WinSettings.gmVisualizer
-        onToggled: WinSettings.gmVisualizer = checked
-    }
-
-    ToggleRow {
-        text: Tr.tr("Game mode: pause moving wallpapers")
-        subtext: Tr.tr("Video and animated wallpapers stop and free their GPU memory")
-        checked: WinSettings.gmWallpaper
-        onToggled: WinSettings.gmWallpaper = checked
-    }
-
     SelectRow {
         last: true
         label: Tr.tr("Caelestia bar colour")
@@ -143,6 +108,103 @@ ColumnLayout {
         menuItems: root.barColourItems
         active: root.barColourItems.find(i => i.value === WinSettings.barColour) ?? root.barColourItems[0]
         onSelected: item => WinSettings.barColour = item.value
+    }
+
+    SectionHeader {
+        text: Tr.tr("Game mode")
+    }
+
+    ToggleRow {
+        first: true
+        text: Tr.tr("Turn on by itself")
+        subtext: Tr.tr("Game mode starts when a game or another fullscreen app has focus, and stops when you leave it")
+        checked: WinSettings.autoGameMode
+        onToggled: WinSettings.autoGameMode = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Same choices for the manual switch")
+        subtext: Tr.tr("The game mode button / shortcut does exactly what you pick below. Off: it uses the shell's old fixed list")
+        checked: WinSettings.gmManualSame
+        onToggled: WinSettings.gmManualSame = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Window effects off")
+        subtext: Tr.tr("No window animations, blur or shadows")
+        checked: WinSettings.gmWmEffects
+        onToggled: WinSettings.gmWmEffects = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Window borders off")
+        subtext: Tr.tr("Hides the focus borders around windows")
+        checked: WinSettings.gmBorders
+        onToggled: WinSettings.gmBorders = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("No gaps between windows")
+        subtext: Tr.tr("Tiled windows touch each other and the screen edge (windows move when it turns on)")
+        checked: WinSettings.gmGaps
+        onToggled: WinSettings.gmGaps = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Square window corners")
+        subtext: Tr.tr("No rounded corners on tiled windows")
+        checked: WinSettings.gmRounding
+        onToggled: WinSettings.gmRounding = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Plain shells")
+        subtext: Tr.tr("Bar, launcher and panels drop glass, shadows and dimming")
+        checked: WinSettings.gmShells
+        onToggled: WinSettings.gmShells = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Audio visualizer off")
+        subtext: Tr.tr("Stops the bar's music bars and the sound capture behind them. They redraw the bar 25 times a second")
+        checked: WinSettings.gmVisualizer
+        onToggled: WinSettings.gmVisualizer = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Pause moving wallpapers")
+        subtext: Tr.tr("Video and animated wallpapers stop and free their GPU memory")
+        checked: WinSettings.gmWallpaper
+        onToggled: WinSettings.gmWallpaper = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Silence notifications")
+        subtext: Tr.tr("Do not disturb while game mode is on. Urgent ones still show. It goes back to how it was after")
+        checked: WinSettings.gmDnd
+        onToggled: WinSettings.gmDnd = checked
+    }
+
+    ToggleRow {
+        text: Tr.tr("Show the on / off pop-up")
+        subtext: Tr.tr("A small pop-up when you switch game mode yourself (never for the automatic one)")
+        checked: WinSettings.gmToast
+        onToggled: WinSettings.gmToast = checked
+    }
+
+    TextFieldRow {
+        label: Tr.tr("Run when game mode turns on")
+        subtext: Tr.tr("A PowerShell command, runs hidden. Example: Stop-Process -Name Discord")
+        value: WinSettings.gmCmdOn
+        onEditingFinished: v => WinSettings.gmCmdOn = v
+    }
+
+    TextFieldRow {
+        last: true
+        label: Tr.tr("Run when game mode turns off")
+        subtext: Tr.tr("A PowerShell command, runs hidden. Leave empty for nothing")
+        value: WinSettings.gmCmdOff
+        onEditingFinished: v => WinSettings.gmCmdOff = v
     }
 
     SectionHeader {

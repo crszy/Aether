@@ -20,10 +20,20 @@ import qs.services
 import qs.utils
 import qs.modules.userpanel
 import qs.modules.aethersettings as AS
+import qs.noctalia.Services.UI as NUi
 import "pieceCatalog.js" as Pieces
 
 FloatingWindow {
     id: win
+
+    // desktop-widget editing happens on the desktop itself: get out of the way the moment edit mode starts
+    Connections {
+        target: NUi.DesktopWidgetRegistry
+        function onEditModeChanged(): void {
+            if (NUi.DesktopWidgetRegistry.editMode)
+                win.close();
+        }
+    }
 
     property string startTab: "overview"
     property string tab: startTab === "setup" ? "overview" : startTab
@@ -42,28 +52,29 @@ FloatingWindow {
         { id: "end4", name: "end-4 illogical-impulse", colour: "#ffb4ab", ported: true, blurb: "Material bar, sidebars, overview" },
         { id: "ryoku", name: "Ryoku", colour: "#e86a6a", ported: true, blurb: "A whole desktop: top bar, Stage, dock" },
         { id: "debian", name: "Debian (GNOME)", colour: "#d70a53", ported: true, blurb: "Debian 13 GNOME: black top bar, calendar, quick settings" },
-        { id: "serp", name: "serpantinum", colour: "#b8a4ff", ported: true, blurb: "Widget bar, floating panels, guide (AGPL-3.0)" }
+        { id: "serp", name: "serpantinum", colour: "#b8a4ff", ported: true, blurb: "Widget bar, floating panels, guide (AGPL-3.0)" },
+        { id: "dss", name: "DarkShadowShell", colour: "#9fb4ff", ported: true, blurb: "Dynamic island bar, menus, widgets, dock (MIT)" }
     ]
 
     // the pieces. mix = the WinSettings choice; from = which shells can draw it; options = config sources
     readonly property var tabs: [
         { id: "overview", name: "Overview", icon: "dashboard", desc: "Your rice at a glance" },
-        { id: "bar", name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp"],
+        { id: "bar", name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp", "dss"],
           options: [{ shell: "caelestia", file: "windows.json", include: "^barPieces$", title: "Widgets from the other shells (in the end-4, Noctalia, DMS and Zenith bars)", multiChoices: { barPieces: Pieces.barWidgets } },
               { shell: "caelestia", file: "bar.json" }, { shell: "caelestia", file: "taskbar.json", title: "Caelestia · running apps" }, { shell: "noctalia", section: "bar" }] },
-        { id: "notifs", name: "Notifications", icon: "notifications", desc: "Pop-ups and history", mix: "mixNotifs", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp"],
+        { id: "notifs", name: "Notifications", icon: "notifications", desc: "Pop-ups and history", mix: "mixNotifs", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
           options: [{ shell: "caelestia", file: "notifs.json" }, { shell: "caelestia", file: "windows.json", include: "^notif", title: "Caelestia · which monitor" }, { shell: "noctalia", section: "notifications" }] },
-        { id: "osd", name: "On-screen display", icon: "tune", desc: "Volume and brightness pop-up", mix: "mixOsd", user: "osd", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp"],
+        { id: "osd", name: "On-screen display", icon: "tune", desc: "Volume and brightness pop-up", mix: "mixOsd", user: "osd", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
           options: [{ shell: "caelestia", file: "osd.json" }, { shell: "noctalia", section: "osd" }] },
-        { id: "launcher", name: "Launcher", icon: "apps", desc: "What the launcher key opens", mix: "mixLauncher", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp"],
+        { id: "launcher", name: "Launcher", icon: "apps", desc: "What the launcher key opens", mix: "mixLauncher", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
           options: [{ shell: "caelestia", file: "launcher.json" }, { shell: "noctalia", section: "appLauncher" }] },
         { id: "lock", name: "Lock screen", icon: "lock", desc: "What locking shows - and its features", mix: "mixLock", user: "lock", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku"],
           options: [{ shell: "caelestia", file: "lock.json" }, { shell: "caelestia", file: "windows.json", include: "^lock", title: "Caelestia · pieces from other shells, live monitors, blur, style", choices: { lockClock: Pieces.lockPieces, lockMedia: Pieces.lockPieces, lockWallpaper: Pieces.lockWallpaper } }, { shell: "noctalia", section: "general", include: "lock", title: "Noctalia · lock screen" }] },
         { id: "wallpaper", name: "Wallpaper & desktop", icon: "wallpaper", desc: "Wallpaper, desktop clock", mix: "mixWallpaper", from: ["caelestia", "noctalia", "dms", "end4", "ryoku", "serp"],
           options: [{ shell: "caelestia", file: "background.json" }, { shell: "noctalia", section: "wallpaper" }] },
-        { id: "dock", name: "Dock", icon: "dock_to_bottom", desc: "A dock of your apps", mix: "mixDock", from: ["noctalia", "dms", "end4", "ryoku", "serp"],
+        { id: "dock", name: "Dock", icon: "dock_to_bottom", desc: "A dock of your apps", mix: "mixDock", from: ["noctalia", "dms", "end4", "ryoku", "serp", "dss"],
           options: [{ shell: "noctalia", section: "dock" }] },
-        { id: "widgets", name: "Desktop widgets", icon: "widgets", desc: "Clocks, media and more on the desktop", mix: "mixDesktopWidgets", from: ["noctalia", "dms", "ryoku", "serp"],
+        { id: "widgets", name: "Desktop widgets", icon: "widgets", desc: "Clocks, media and more on the desktop", mix: "mixDesktopWidgets", from: ["noctalia", "dms", "ryoku", "serp", "dss"],
           options: [{ shell: "noctalia", section: "desktopWidgets" }] },
         { id: "titlebars", name: "Title bars", icon: "web_asset", desc: "The title bar Windows draws on apps - theme it Linux-style or strip it for a Hyprland look", mix: "titleBars",
           choices: [{ id: "system", name: "Windows", colour: "#8a8f98", ported: true, blurb: "As Windows draws them" }, { id: "themed", name: "Themed", colour: "#9ecbff", ported: true, blurb: "Linux-style, in your colours" }, { id: "strip", name: "Stripped", colour: "#ffb4ab", ported: true, blurb: "Gone; Super+drag moves windows" }],
@@ -428,7 +439,9 @@ FloatingWindow {
         { id: "ryoku", name: "Ryoku", colour: "#e86a6a", icon: "landscape", blurb: "A whole desktop: top bar, Stage, dock, sidebar",
           mix: { mixBar: "ryoku", mixLauncher: "ryoku", mixNotifs: "ryoku", mixOsd: "ryoku", mixLock: "ryoku", mixWallpaper: "ryoku", mixDock: "ryoku", mixDesktopWidgets: "ryoku" } },
         { id: "serp", name: "serpantinum", colour: "#b8a4ff", icon: "widgets", blurb: "A widget bar with floating panels and serp's guide",
-          mix: { mixBar: "serp", mixLauncher: "serp", mixNotifs: "serp", mixOsd: "serp", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" } }
+          mix: { mixBar: "serp", mixLauncher: "serp", mixNotifs: "serp", mixOsd: "serp", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" } },
+        { id: "dss", name: "DarkShadowShell", colour: "#9fb4ff", icon: "dark_mode", blurb: "A dynamic island bar with DarkShadowShell's menus, desktop widgets and dock",
+          mix: { mixBar: "dss", mixLauncher: "dss", mixNotifs: "dss", mixOsd: "dss", mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "dss", mixDesktopWidgets: "dss" } }
     ]
     function presetActive(p: var): bool {
         return Object.keys(p.mix).every(k => WinSettings[k] === p.mix[k]);
@@ -523,6 +536,10 @@ FloatingWindow {
     }
     function close(): void {
         win.visible = false;
+    }
+    // a page inside this window can ask it to get out of the way (Noctalia's desktop-widget edit button does)
+    function closeRequested(): void {
+        close();
     }
 
     title: "Aether Settings"

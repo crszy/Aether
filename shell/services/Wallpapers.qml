@@ -279,6 +279,56 @@ Searcher {
         filter: FileSystemModel.Images | FileSystemModel.Videos
     }
 
+    // Aether: while Wallpaper Engine shows, the colours follow WE's wallpaper (its preview image) when the scheme is
+    // "dynamic" - Aether's own wallpaper is hidden, so its colours would not match what is on screen
+    function weScheme(): void {
+        console.info("[Wallpapers] WE colours:", WinSettings.weShown, Colours.scheme, WinSettings.wePreview);
+        if (!WinSettings.weShown || !WinSettings.wePreview || Colours.scheme !== "dynamic")
+            return;
+        weSchemeProc.running = false;
+        weSchemeProc.command = ["caelestia", "wallpaper", "-p", WinSettings.wePreview, ...root.smartArg];
+        weSchemeProc.running = true;
+    }
+
+    Connections {
+        target: WinSettings
+
+        function onWeShownChanged(): void {
+            weSchemeTimer.restart();
+        }
+        function onWePreviewChanged(): void {
+            weSchemeTimer.restart();
+        }
+    }
+
+    Connections {
+        target: Colours
+
+        function onSchemeChanged(): void {
+            weSchemeTimer.restart();
+        }
+    }
+
+    Timer {
+        id: weSchemeTimer
+
+        interval: 1500
+        running: true   // once at start, in case WE already shows
+        onTriggered: root.weScheme()
+    }
+
+    Process {
+        id: weSchemeProc
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = text.trim();
+                if (t.startsWith("{") && WinSettings.weShown)
+                    schemeWriter.setText(t);
+            }
+        }
+    }
+
     Process {
         id: getPreviewColoursProc
 

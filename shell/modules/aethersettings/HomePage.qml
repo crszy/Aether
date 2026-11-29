@@ -167,6 +167,37 @@ PageScroll {
         }
     }
 
+    // the things people ask how to do first, one click each, whichever shell's launcher is in use
+    SectionTitle {
+        text: "One click"
+        sub: "Colours follow your wallpaper or a scheme you pick; every shell takes them."
+    }
+    Flow {
+        width: parent.width
+        spacing: 10
+        Btn {
+            text: "Colour scheme"
+            sym: "palette"
+            primary: true
+            onClicked: Cae.WinSettings.ipc("launcherpick", "scheme", [])
+        }
+        Btn {
+            text: "Colour style"
+            sym: "format_paint"
+            onClicked: Cae.WinSettings.ipc("launcherpick", "variant", [])
+        }
+        Btn {
+            text: "Wallpaper"
+            sym: "wallpaper"
+            onClicked: Cae.WinSettings.ipc("aether", "walls", [])
+        }
+        Btn {
+            text: "Game mode"
+            sym: "sports_esports"
+            onClicked: page.win && page.win.go("perf", "gamemode")
+        }
+    }
+
     SectionTitle {
         text: "Jump to"
     }
@@ -232,6 +263,13 @@ PageScroll {
 
     SectionTitle {
         text: "Quick switches"
+    }
+    SegRow {
+        label: "Wallpaper picker (Super+W)"
+        desc: Cae.WinSettings.distroMode ? "Caelestia's: its launcher's >wallpaper gallery, in a window of its own here - a whole-distro desktop loads no launcher" : "Caelestia's: its launcher's >wallpaper gallery, dropping down over the desktop"
+        options: [{ value: "aether", label: "Thumbnails" }, { value: "caelestia", label: "Caelestia's" }, { value: "strip", label: "Strip" }]
+        current: Cae.WinSettings.pickerStyle
+        onChosen: v => Cae.WinSettings.pickerStyle = v
     }
     ToggleRow {
         label: "Hide the Windows taskbar"

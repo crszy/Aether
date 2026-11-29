@@ -16,7 +16,9 @@ Scope {
     id: wp
 
     readonly property var cfg: AetherBarConfig
-    readonly property var walls: Wallpapers.list
+    // your pictures, then Wallpaper Engine's wallpapers (if it is installed): {path, img, title, we}
+    readonly property var walls: Wallpapers.list.map(w => ({ path: w.path, img: w.path, title: "", we: false }))
+        .concat(WinSettings.weLibrary.map(w => ({ path: w.file, img: w.preview ? "file:///" + String(w.preview).split(String.fromCharCode(92)).join("/") : "", title: w.title, we: true })))
     readonly property int n: walls.length
     readonly property bool held: cfg.pickerHeld
     readonly property int cols: 4
@@ -37,7 +39,9 @@ Scope {
     readonly property bool busy: !held && (Math.abs(sel - pos) > 0.001 || t < 0.999 || fade < 0.999 || hovering || hoverLeft > 0 || scrollBusy)
 
     function name(i) {
-        return i < 0 || i >= n ? "" : String(walls[i].path).split("/").pop().replace(/\.[^.]+$/, "");
+        if (i < 0 || i >= n)
+            return "";
+        return walls[i].we ? walls[i].title + "  ·  Wallpaper Engine" : String(walls[i].path).split("/").pop().replace(/\.[^.]+$/, "");
     }
     function step(d, interval) {
         if (n === 0)
@@ -50,6 +54,7 @@ Scope {
             pos = s;
         }
         sel = s;
+        moved = true;
         calmT.restart();
         previewT.restart();
         if (shown !== sel) {
@@ -61,7 +66,12 @@ Scope {
     function use(i) {
         if (n === 0)
             return;
-        Wallpapers.setWallpaper(walls[i].path);
+        if (walls[i].we) {
+            Wallpapers.stopPreview();
+            WinSettings.wePick(walls[i].path);
+        } else {
+            Wallpapers.setWallpaper(walls[i].path);
+        }
         cfg.pickerOpen = false;
     }
     function cancel() {
@@ -69,15 +79,42 @@ Scope {
         cfg.pickerOpen = false;
     }
 
-    Component.onCompleted: {
+    // start on what is on screen: the Wallpaper Engine wallpaper while WE shows, else Aether's own
+    property bool moved: false
+    function dirOf(p) {
+        const f = String(p || "").split(String.fromCharCode(92)).join("/").toLowerCase();
+        return f.substring(0, f.lastIndexOf("/"));
+    }
+    function selectCurrent() {
+        if (moved)
+            return;
+        let found = -1;
+        if (WinSettings.weShown) {
+            const d = dirOf(WinSettings.wePreview);   // the preview sits in the WE wallpaper's own folder
+            for (let i = 0; d && i < n; i++)
+                if (walls[i].we && dirOf(walls[i].path) === d) {
+                    found = i;
+                    break;
+                }
+        }
         const cur = Wallpapers.norm(Wallpapers.actualCurrent);
-        for (let i = 0; i < n; i++)
-            if (Wallpapers.norm(walls[i].path) === cur) {
-                sel = i;
-                break;
-            }
+        for (let i = 0; found < 0 && i < n; i++)
+            if (!walls[i].we && Wallpapers.norm(walls[i].path) === cur)
+                found = i;
+        sel = Math.max(0, found);
         pos = sel;
         shown = sel;
+    }
+    Connections {
+        target: WinSettings
+        function onWeLibraryChanged() {
+            wp.selectCurrent();
+        }
+    }
+
+    Component.onCompleted: {
+        WinSettings.weLoadLibrary();
+        selectCurrent();
     }
 
     Connections {
@@ -94,7 +131,7 @@ Scope {
     Timer {
         id: previewT
         interval: 220
-        onTriggered: if (wp.n > 0) Wallpapers.preview(wp.walls[wp.sel].path)
+        onTriggered: if (wp.n > 0 && !wp.walls[wp.sel].we) Wallpapers.preview(wp.walls[wp.sel].path)
     }
 
     // one clock drives every motion, so holding the key freezes them all
@@ -268,7 +305,7 @@ Scope {
                         color: AetherStyle.palette.m3surfaceContainerHigh
                         Image {
                             anchors.fill: parent
-                            source: wp.shownOld >= 0 && wp.shownOld < wp.n ? wp.walls[wp.shownOld].path : ""
+                            source: wp.shownOld >= 0 && wp.shownOld < wp.n ? wp.walls[wp.shownOld].img : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             sourceSize.width: 1280
@@ -276,7 +313,7 @@ Scope {
                         }
                         Image {
                             anchors.fill: parent
-                            source: wp.shown >= 0 && wp.shown < wp.n ? wp.walls[wp.shown].path : ""
+                            source: wp.shown >= 0 && wp.shown < wp.n ? wp.walls[wp.shown].img : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             sourceSize.width: 1280
@@ -378,10 +415,27 @@ Scope {
                                         color: AetherStyle.palette.m3surfaceContainerHigh
                                         Image {
                                             anchors.fill: parent
-                                            source: tile.modelData.path
+                                            source: tile.modelData.img
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             sourceSize.width: 320
+                                        }
+                                        Rectangle {    // "WE": a Wallpaper Engine wallpaper
+                                            visible: tile.modelData.we
+                                            x: 6
+                                            y: 6
+                                            width: weT.implicitWidth + 10
+                                            height: 18
+                                            radius: 9
+                                            color: Qt.rgba(0, 0, 0, 0.6)
+                                            Text {
+                                                id: weT
+                                                anchors.centerIn: parent
+                                                text: "WE"
+                                                color: "#ffffff"
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                            }
                                         }
                                         Rectangle {    // the hover fade
                                             anchors.fill: parent

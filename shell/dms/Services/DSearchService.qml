@@ -56,6 +56,12 @@ Singleton {
 
     function recheck() {
         _checked = true;
+        // dsearch is a Linux binary with no Windows build; probing for it every time the launcher
+        // opens logged a warning with the whole PATH attached
+        if (Qt.platform.os === "windows") {
+            dsearchAvailable = false;
+            return;
+        }
         if (dsearchAvailable || checkProcess.running)
             return;
         checkProcess.running = true;

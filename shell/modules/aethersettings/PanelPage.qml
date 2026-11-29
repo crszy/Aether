@@ -24,6 +24,62 @@ PageScroll {
     }
 
     SectionTitle {
+        text: "Glass and background"
+        sub: "A translucent panel over your desktop, or your own video behind the pages. Both cost GPU time: Performance page turns them off in one click."
+    }
+    ToggleRow {
+        label: "Glass surface"
+        desc: "The same panel colour, not solid, so the desktop shows through"
+        checked: Prefs.glass
+        onToggled: v => Prefs.setGlass(v)
+    }
+    SliderRow {
+        label: "Glass tint"
+        desc: "Higher: more solid and easier to read"
+        from: 0.15
+        to: 0.95
+        step: 0.05
+        decimals: 2
+        value: Prefs.glassTint
+        onCommitted: v => Prefs.setGlassTint(v)
+    }
+    Field {
+        id: videoPath
+        width: parent.width
+        placeholder: "Background video: C:\\path\\to\\loop.mp4"
+        text: Prefs.bgVideo
+        onAccepted: Prefs.setBgVideo(videoPath.text.trim())
+    }
+    Row {
+        width: parent.width
+        spacing: 10
+        Btn {
+            text: "Use this video"
+            sym: "movie"
+            primary: true
+            onClicked: Prefs.setBgVideo(videoPath.text.trim())
+        }
+        Btn {
+            text: "Clear"
+            variant: "outlined"
+            onClicked: {
+                videoPath.text = "";
+                Prefs.setBgVideo("");
+            }
+        }
+    }
+    SliderRow {
+        label: "Video dim"
+        desc: "A dark scrim over the footage so the text stays readable"
+        from: 0
+        to: 0.9
+        step: 0.05
+        decimals: 2
+        value: Prefs.bgVideoDim
+        onCommitted: v => Prefs.setBgVideoDim(v)
+    }
+
+    SectionTitle {
         text: "Motion"
     }
     SegRow {
@@ -59,6 +115,12 @@ PageScroll {
         desc: "The stars drifting behind the pages"
         checked: Prefs.stars
         onToggled: v => Prefs.setStars(v)
+    }
+    ToggleRow {
+        label: "Icons in tabs"
+        desc: "A symbol before every tab label"
+        checked: Prefs.tabIcons
+        onToggled: v => Prefs.setTabIcons(v)
     }
 
     SectionTitle {

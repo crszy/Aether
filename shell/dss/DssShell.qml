@@ -9,11 +9,13 @@ import QtQuick
 import qs.services as Cae
 Scope {
     id: root
+    // the editor has its own "root" property, so "root: root" inside it bound to itself (undefined: editor never showed)
+    readonly property var dssRoot: root
     property var cfg: ({ widgets: {}, clock: {}, dock: {}, lock: {} })
     property string cfgText: ""
     property string wallpaper: ""
     property bool locked: false
-    readonly property bool dssW: Cae.WinSettings.mixDesktopWidgets === "dss"
+    readonly property bool dssW: Cae.WinSettings.widgetsOn("dss")
     readonly property bool dssBar: Cae.WinSettings.mixBar === "dss"
     readonly property string home: ((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/"))
     // the screen the shell lives on (Settings > System > Screen > Main screen)
@@ -573,7 +575,7 @@ Scope {
     // niri: the blurred wallpaper behind the workspaces in the overview (SUPER + Tab)
     // Infinite Desktop: the wallpaper moves with the canvas (Hyprland)
 
-    LazyLoader { active: root.dssW; EditorWindow { root: root } }
+    LazyLoader { active: root.dssW; EditorWindow { root: dssRoot } }
 
     // ---- dashboard (middle of the bar edge, SUPER + W for wallpapers)
     // made when it is first opened, let go after 10 minutes closed (V4.84: it held every app's icon from the start)

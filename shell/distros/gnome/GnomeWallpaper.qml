@@ -68,7 +68,7 @@ PanelWindow {
             MenuItem { text: "New Folder"; onClicked: menu.run(() => Quickshell.execDetached(["cmd.exe", "/c", "mkdir", `${Quickshell.env("USERPROFILE")}\\Desktop\\New Folder`])) }
             MenuSep {}
             MenuItem { text: "Show Desktop in Files"; onClicked: menu.run(() => Qt.openUrlExternally("file:///" + `${Quickshell.env("USERPROFILE")}/Desktop`.replace(/\\/g, "/"))) }
-            MenuItem { text: "Open in Terminal"; onClicked: menu.run(() => Quickshell.execDetached(["C:/Users/Administrator/alacritty.exe", "--working-directory", `${Quickshell.env("USERPROFILE")}\\Desktop`])) }
+            MenuItem { text: "Open in Terminal"; onClicked: menu.run(() => Quickshell.execDetached(["wt.exe", "-d", `${Quickshell.env("USERPROFILE")}\\Desktop`])) }
             MenuSep {}
             MenuItem { text: "Change Background…"; onClicked: menu.run(() => win.settingsRequested("appearance")) }
             MenuSep {}

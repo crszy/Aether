@@ -116,6 +116,15 @@ Singleton {
         return t;
     }
 
+    // write one of the files this service watches through its own view (Helper: keybinds.json); false if it is not one
+    function writeOwn(p: string, text: string): bool {
+        const own = p === path ? confFile : p === keybindsPath ? keybindsFile : p === luaPath ? luaFile : null;
+        if (!own)
+            return false;
+        own.setText(text);
+        return true;
+    }
+
     function expandPath(p: string, base: string): string {
         p = p.trim().replace(/^["']|["']$/g, "").replace(/\\/g, "/");
         if (p.startsWith("~")) p = home + p.slice(1);
@@ -1163,3 +1172,4 @@ aether {
         }
     }
 }
+// helper write support 2026-11-29

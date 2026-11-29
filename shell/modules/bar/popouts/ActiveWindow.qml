@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Caelestia.Config
@@ -34,7 +35,15 @@ Item {
                 asynchronous: true
                 Layout.alignment: Qt.AlignVCenter
                 implicitSize: details.implicitHeight
-                source: Icons.getAppIcon(Hypr.activeToplevel?.lastIpcObject.class ?? "", "image-missing")
+                // "image-missing" is not in any Windows icon theme: an unknown class logged a failed
+                // "?fallback=image-missing" load on every hover. Same fallback as RunningApps.
+                readonly property string generic: Quickshell.shellPath("assets/app-generic.svg")
+                source: {
+                    const cls = Hypr.activeToplevel?.lastIpcObject.class ?? "";
+                    const name = DesktopEntries.heuristicLookup(cls)?.icon ?? cls;
+                    return (name ? Quickshell.iconPath(name, true) : "") || generic;
+                }
+                onStatusChanged: if (status === Image.Error && source != generic) source = generic
             }
 
             ColumnLayout {

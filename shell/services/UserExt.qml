@@ -13,7 +13,8 @@ pragma Singleton
 //   dashboard/<Name>.qml an extra tab in the dashboard
 //   desktop/<Name>.qml   a widget on the desktop; where it sits: desktop.json
 // A file whose name starts with "_" is ignored (switched off).
-// IPC: qs ipc call user panel <name> | close | run <command name> | list
+// IPC: qs ipc call user panel <name> | toggle <name> | close | run <command name> | list
+// Building blocks for your files (video, a terminal box, lyrics, uptime, tabs): import qs.modules.userpanel.kit
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -24,7 +25,7 @@ import qs.utils
 Singleton {
     id: root
 
-    readonly property string templateVersion: "8"   // bump when modules/userpanel/template gains new examples
+    readonly property string templateVersion: "10"   // bump when modules/userpanel/template gains new examples
     readonly property string dir: `${Paths.config}/user`
 
     // the files in each folder (names without .qml), live
@@ -43,6 +44,7 @@ Singleton {
         const v = String(value ?? "");
         return v.startsWith("user:") && validName(v.slice(5)) ? v.slice(5) : "";
     }
+    readonly property real startedAt: Date.now()   // when Aether (re)loaded - the kit's Uptime counts from here
     property string panel: ""            // the open panel's name ("" = none)
     property int panelRev: 0             // bumped on every open: the file is read fresh each time
     // [{ name, description, icon, panel | exec | set | ipc | url }]: commands.json, then one "config <name>" per
@@ -109,6 +111,8 @@ Singleton {
             return "no such command";
         if (c.panel)
             openPanel(String(c.panel));
+        if (c.toggle)
+            togglePanel(String(c.toggle));   // "toggle": "Bottom" - the same command opens and closes it
         if (c.exec) {
             const argv = Array.isArray(c.exec) ? c.exec.map(String) : ["cmd.exe", "/c", String(c.exec)];
             Quickshell.execDetached(argv);
@@ -122,6 +126,11 @@ Singleton {
         if (c.url)
             Qt.openUrlExternally(String(c.url));
         return "";
+    }
+
+    // the Helper writes commands.json through the view that watches it
+    function writeCommands(text: string): void {
+        commandsFile.setText(text);
     }
 
     function run(name: string): string {
@@ -383,3 +392,4 @@ Singleton {
         target: "user"
     }
 }
+// helper write support 2026-11-29

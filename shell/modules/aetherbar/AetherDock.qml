@@ -170,7 +170,13 @@ Variants {
                             id: cell
                             required property var modelData
                             required property int index
-                            readonly property real cy: island.y + col.y + y + height / 2
+                            // the icon's centre in the resting (unmagnified) layout: measuring the magnified one made the
+                            // size depend on itself (a binding loop warned on every mouse move)
+                            readonly property real cy: {
+                                const k = dock.items.length;
+                                const h = k * dock.icon + Math.max(0, k - 1) * col.spacing + 22;
+                                return (island.parent.height - h) / 2 + col.y + index * (dock.icon + col.spacing) + dock.icon / 2;
+                            }
                             readonly property real d: Math.abs(win.mouseY - cy)
                             readonly property real mag: AetherBarConfig.dockMagnify ? 1 + 0.42 * Math.max(0, 1 - d / (dock.icon * 2.2)) : 1
                             readonly property bool running: !!modelData.tl

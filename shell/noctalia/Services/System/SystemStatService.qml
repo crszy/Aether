@@ -434,24 +434,28 @@ Singleton {
   FileView {
     id: memInfoFile
     path: "/proc/meminfo"
+    printErrors: Qt.platform.os !== "windows"   // Windows stats come from _winTick
     onLoaded: parseMemoryInfo(text())
   }
 
   FileView {
     id: cpuStatFile
     path: "/proc/stat"
+    printErrors: Qt.platform.os !== "windows"   // Windows stats come from _winTick
     onLoaded: calculateCpuUsage(text())
   }
 
   FileView {
     id: netDevFile
     path: "/proc/net/dev"
+    printErrors: Qt.platform.os !== "windows"   // Windows stats come from _winTick
     onLoaded: calculateNetworkSpeed(text())
   }
 
   FileView {
     id: loadAvgFile
     path: "/proc/loadavg"
+    printErrors: Qt.platform.os !== "windows"   // Windows stats come from _winTick
     onLoaded: parseLoadAverage(text())
   }
 
@@ -543,6 +547,7 @@ Singleton {
   FileView {
     id: cpuInfoFile
     path: "/proc/cpuinfo"
+    printErrors: Qt.platform.os !== "windows"   // Windows stats come from _winTick
     onLoaded: {
       let txt = text();
       let matches = txt.match(/cpu MHz\s+:\s+([0-9.]+)/g);

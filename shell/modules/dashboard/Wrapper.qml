@@ -30,7 +30,16 @@ Item {
 
     readonly property real nonAnimHeight: (content.item as Content)?.nonAnimHeight ?? 0
     // Mix & match: another shell's bar brings its own dashboard - Caelestia's stays closed
-    readonly property bool shouldBeActive: screenState.dashboard && Config.dashboard.enabled && WinSettings.mixBar === "caelestia"
+    // ...unless Caelestia's dashboard is asked for by name (ShellState.caeDashAsked)
+    readonly property bool shouldBeActive: screenState.dashboard && Config.dashboard.enabled && (WinSettings.mixBar === "caelestia" || !!ShellState.caeDashAsked)
+
+    Connections {
+        target: root.screenState
+        function onDashboardChanged(): void {
+            if (!root.screenState.dashboard)
+                ShellState.caeDashAsked = false;
+        }
+    }
     property real offsetScale: shouldBeActive ? 0 : 1
 
     visible: offsetScale < 1

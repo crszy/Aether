@@ -74,7 +74,8 @@ Searcher {
                 UserExt.run(command[1]);
             } else if (command[0] === "aether-settings") {
                 list.screenState.launcher = false;
-                WinSettings.ipc("aether", "settings", []); // the new Aether Settings center, same as every other shell
+                const t = list.search.text.replace(/^\S*aether\S*\s*/i, "").trim(); // >aether <words> asks the Helper
+                WinSettings.ipc("aether", t ? "helper" : "settings", t ? [t] : []); // the new Aether Settings center, same as every other shell
             } else if (command[0] === "setMode" && command.length > 1) {
                 list.screenState.launcher = false;
                 Colours.setMode(command[1]);

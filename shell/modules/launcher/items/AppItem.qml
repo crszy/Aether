@@ -6,6 +6,7 @@ import qs.components
 import qs.services
 import qs.utils
 import qs.modules.launcher.services
+import "../../aethersettings"
 
 Item {
     id: root
@@ -13,7 +14,7 @@ Item {
     required property DesktopEntry modelData
     required property ScreenState screenState
 
-    implicitHeight: Tokens.sizes.launcher.itemHeight
+    implicitHeight: Tokens.sizes.launcher.itemHeight * (Prefs.menuCompact ? 0.8 : 1)
 
     anchors.left: parent?.left
     anchors.right: parent?.right
@@ -35,6 +36,7 @@ Item {
         IconImage {
             id: icon
 
+            visible: Prefs.menuIcons
             asynchronous: true
             source: Quickshell.iconPath(root.modelData?.icon, "image-missing")
             implicitSize: parent.height * 0.8
@@ -43,12 +45,12 @@ Item {
         }
 
         Item {
-            anchors.left: icon.right
+            anchors.left: icon.visible ? icon.right : parent.left
             anchors.leftMargin: Tokens.spacing.medium
-            anchors.verticalCenter: icon.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter
 
-            implicitWidth: parent.width - icon.width - favouriteIcon.width
-            implicitHeight: name.implicitHeight + comment.implicitHeight
+            implicitWidth: parent.width - (icon.visible ? icon.width : 0) - favouriteIcon.width
+            implicitHeight: name.implicitHeight + (comment.visible ? comment.implicitHeight : 0)
 
             StyledText {
                 id: name
@@ -61,6 +63,7 @@ Item {
                 id: comment
 
                 text: (root.modelData?.comment || root.modelData?.genericName || root.modelData?.name) ?? ""
+                visible: !Prefs.menuCompact
                 font: Tokens.font.body.small
                 color: Colours.palette.m3outline
 

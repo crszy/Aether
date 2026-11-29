@@ -27,8 +27,10 @@ Singleton {
     property var ethernetDeviceDetails: null
     property string ethernetDataUsage: ""
     property string ethernetSpeed: ""
-    property list<EthernetDevice> ethernetDevices: []
-    readonly property EthernetDevice activeEthernet: ethernetDevices.find(d => d.connected) ?? null
+    // A plain array: a typed list<EthernetDevice> refused an object built during a reload ("Cannot append"
+    // across the old/new generation's types), left a null in it and line 31 then threw on .connected.
+    property var ethernetDevices: []
+    readonly property var activeEthernet: ethernetDevices.find(d => d?.connected) ?? null
     readonly property bool hasAvailableEthernet: ethernetDevices.length > 0
     property var deviceStatus: null
     property var wirelessInterfaces: Win.Network.wifiAdapterPresent ? [{ device: "Wi-Fi", type: "wifi", state: Win.Network.wifiConnecting ? "connecting" : (active ? "connected" : "disconnected"), connection: active ? active.ssid : "" }] : []

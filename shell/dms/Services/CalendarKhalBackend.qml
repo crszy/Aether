@@ -23,6 +23,12 @@ Item {
         if (_checked || !enabled)
             return;
         _checked = true;
+        // khal is a Linux CLI with no Windows build; probing it logged a failed Process every load.
+        // Leaving installed=false makes CalendarService fall through to the Dank Calendar backend.
+        if (Qt.platform.os === "windows") {
+            installed = false;
+            return;
+        }
         formatProcess.running = true;
     }
 

@@ -1098,8 +1098,9 @@ PanelWindow {
 
         if (item.isCommand) {
             // Aether: >aether opens Aether Settings, like every other shell
-            if (item.command && item.command.trim().toLowerCase() === "aether") {
-                Cae.WinSettings.ipc("aether", "settings", []);
+            if (item.command && /^aether(\s|$)/i.test(item.command.trim())) {
+                const t = item.command.trim().slice(6).trim(); // words after it go to the Helper
+                Cae.WinSettings.ipc("aether", t ? "helper" : "settings", t ? [t] : []);
             } else if (item.command && item.command.trim().length > 0) {
                 let term = launcherWindow.terminalCommand ? launcherWindow.terminalCommand.trim() : "";
                 let fullCmd = term !== "" ? (term + " " + item.command) : item.command;

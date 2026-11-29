@@ -67,6 +67,8 @@ Singleton {
             const index = root.list.findIndex((notif) => notif.notificationId === notificationId);
             const notifObject = root.list[index];
             print("[Notifications] Notification timer triggered for ID: " + notificationId + ", transient: " + notifObject?.isTransient);
+            // already dismissed (the user closed it before the timer ran): nothing left to time out
+            if (!notifObject) { destroy(); return; }
             if (notifObject.isTransient) root.discardNotification(notificationId);
             else root.timeoutNotification(notificationId);
             destroy()
@@ -273,13 +275,13 @@ Singleton {
                 return notifComponent.createObject(root, {
                     "notificationId": notif.notificationId,
                     "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
-                    "appIcon": notif.appIcon,
-                    "appName": notif.appName,
-                    "body": notif.body,
-                    "image": notif.image,
-                    "summary": notif.summary,
-                    "time": notif.time,
-                    "urgency": notif.urgency,
+                    "appIcon": notif.appIcon || "",
+                    "appName": notif.appName || "",
+                    "body": notif.body || "",
+                    "image": notif.image || "",
+                    "summary": notif.summary || "",
+                    "time": notif.time || 0,
+                    "urgency": notif.urgency || "normal", // Aether: old saved entries can lack fields
                 });
             });
             // Find largest notificationId

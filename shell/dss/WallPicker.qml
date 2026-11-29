@@ -98,7 +98,8 @@ PanelWindow {
         } }
     }
     // previews are made in the background the first time: look again a bit later (only while some are missing)
-    readonly property bool missing: all.some(function(w) { return !w.thumb || w.thumb === w.path })
+    // (Aether: on Windows the picture is its own preview, so only a card with none at all counts as missing)
+    readonly property bool missing: all.some(function(w) { return !w.thumb })
     Timer { interval: 3000; running: wp.open && wp.missing; repeat: true; onTriggered: if (!list.running) list.running = true }
     function apply(path) {
         current = path

@@ -114,6 +114,7 @@ Item {
     FileView {
         id: pkgVersionFileView
         path: (typeof Caching !== "undefined" && Caching.serpantinumDir ? Caching.serpantinumDir : "") + "/version.txt"
+        printErrors: false   // no packaged version file on a Windows copy
         onFileChanged: {
             pkgVersionFileView.reload();
         }
@@ -131,6 +132,7 @@ Item {
     FileView {
         id: versionFileView
         path: (typeof Caching !== "undefined" ? Caching.getStateDir() : "") + "/version"
+        printErrors: false   // no installer state file on a Windows copy
         onFileChanged: {
             versionFileView.reload();
         }

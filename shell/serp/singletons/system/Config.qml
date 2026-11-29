@@ -166,7 +166,11 @@ Item {
         id: settingsWatcher
         path: config.settingsJsonPath
         watchChanges: true
+        // settings.json does not exist until something is changed; that is not an error, and the
+        // first read used to leave dataReady false (the serp page waited forever)
+        printErrors: false
         onFileChanged: reload()
+        onLoadFailed: config.dataReady = true
 
         onLoaded: {
             try {

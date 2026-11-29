@@ -21,8 +21,12 @@ Singleton {
   property bool _manualNightPhase: false
 
   // Kill any stale wlsunset processes on startup to prevent issues after shell restart
+  // (wlsunset is Linux-only; on Windows there is no binary, so the spawn just failed with a warning)
   Component.onCompleted: {
-    killStaleProcess.running = true;
+    if (Qt.platform.os === "windows")
+      root.apply();
+    else
+      killStaleProcess.running = true;
   }
 
   Process {

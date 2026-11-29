@@ -110,6 +110,8 @@ PanelWindow {
         // Aether: >aether (or typing "aether settings") opens Aether Settings, like every other shell
         if (q === ">aether" || q === "> aether" || (q.length >= 3 && "aether settings".indexOf(q) === 0))
             out.push({ kind: "aether", name: "Aether Settings", sub: Tr.t("All shells' settings in one window") })
+        else if (/^>\s*aether\s+\S/i.test(query.trim())) // Aether: >aether <words> asks the Helper
+            out.push({ kind: "aether", ask: query.trim().replace(/^>\s*aether\s+/i, ""), name: "Ask Aether", sub: query.trim().replace(/^>\s*aether\s+/i, "") })
         const c = q !== "" ? calc(query) : null
         if (c !== null) out.push({ kind: "calc", name: "= " + c, sub: Tr.t("Press Enter to copy the result"), val: c })
         // "10 km in mi", "100 usd pln": units and money (Conv.qml; the rates are fetched only when you type money)
@@ -201,7 +203,7 @@ PanelWindow {
         hide()
         try { Sfx.play("select") } catch (e) { }
         try {
-            if (r.kind === "aether") Cae.WinSettings.ipc("aether", "settings", [])
+            if (r.kind === "aether") Cae.WinSettings.ipc("aether", r.ask ? "helper" : "settings", r.ask ? [r.ask] : [])
             else if (r.kind === "app") { r.entry.execute(); bump(r.id) }
             else if (r.kind === "calc") DssWin.run(["bash", "-c", "printf %s \"$1\" | wl-copy", "_", r.val])
             else if (r.kind === "web") DssWin.run(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(r.q)])
@@ -214,7 +216,8 @@ PanelWindow {
         id: rsProc
         command: ["bash", "-c", "\"$HOME/.local/bin/rice-rofi\" state 2>/dev/null"]
         running: true
-        stdout: DssCollector { onStreamFinished: { try { ln.rs = JSON.parse(text) } catch (e) { console.warn("launcher: bad rice-rofi state") } } }
+        // rice-rofi is a Linux tool: on Windows the command prints nothing, which is not a parse failure
+        stdout: DssCollector { onStreamFinished: { const t = String(text || "").trim(); if (t === "") return; try { ln.rs = JSON.parse(t) } catch (e) { console.warn("launcher: bad rice-rofi state") } } }
     }
     // the launcher settings are re-read as soon as Settings > Launcher changes them, not only when it opens
     Trigger { path: ((Quickshell.env("HOME") || Quickshell.env("USERPROFILE") || "").split("\\").join("/")) + "/.config/rice/rofi.json"; every: 3000
