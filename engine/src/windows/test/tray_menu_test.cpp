@@ -180,6 +180,10 @@ private:
 
 DWORD ownPid() { return GetCurrentProcessId(); }
 
+bool replay(PopupApp& app, const QList<MenuStep>& path) {
+	return replayMenuSelection(ownPid(), [&] { app.open(); }, path);
+}
+
 } // namespace
 
 class TestTrayMenu: public QObject {
@@ -246,6 +250,51 @@ private slots:
 
 	void deadProcess() {
 		QVERIFY(!captureMenu(0xFFFFFFF0, [] {}, 100).has_value());
+	}
+
+	void selectsFirst() {
+		PopupApp app;
+		QVERIFY(replay(app, {{0, "Open"}}));
+		QCOMPARE(app.lastCommand(), 1);
+	}
+
+	void selectsItem() {
+		PopupApp app;
+		QVERIFY(replay(app, {{7, "Quit"}}));
+		QCOMPARE(app.lastCommand(), 8);
+	}
+
+	void selectsDuplicateByPosition() {
+		PopupApp app;
+		QVERIFY(replay(app, {{5, "More"}, {1, "Same"}}));
+		QCOMPARE(app.lastCommand(), 6);
+	}
+
+	void abortsOnNewText() {
+		PopupApp app;
+		app.setToggleText(L"Resume");
+		QVERIFY(!replay(app, {{6, "Toggle"}}));
+		QCOMPARE(app.lastCommand(), 0);
+		QVERIFY(PopupApp::menuWindow() == nullptr);
+	}
+
+	void abortsOnNewTextInSubmenu() {
+		PopupApp app;
+		QVERIFY(!replay(app, {{5, "More"}, {1, "Other"}}));
+		QCOMPARE(app.lastCommand(), 0);
+		QVERIFY(PopupApp::menuWindow() == nullptr);
+	}
+
+	void abortsOnDisabled() {
+		PopupApp app;
+		QVERIFY(!replay(app, {{2, "Disabled"}}));
+		QCOMPARE(app.lastCommand(), 0);
+	}
+
+	void abortsOutOfRange() {
+		PopupApp app;
+		QVERIFY(!replay(app, {{40, "Quit"}}));
+		QCOMPARE(app.lastCommand(), 0);
 	}
 };
 

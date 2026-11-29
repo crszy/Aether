@@ -78,6 +78,7 @@ public:
 	}
 
 	[[nodiscard]] bool isHidden() const { return this->hidden; }
+	[[nodiscard]] HWND handle() const { return this->window; }
 
 	void restore() const {
 		if (this->hidden) SetLayeredWindowAttributes(this->window, 0, 255, LWA_ALPHA);
@@ -187,6 +188,44 @@ void closeMenu(HWND window) {
 	}
 }
 
+int highlightedItem(HMENU menu) {
+	auto count = GetMenuItemCount(menu);
+
+	for (auto i = 0; i < count; i++) {
+		MENUITEMINFOW info {};
+		info.cbSize = sizeof(info);
+		info.fMask = MIIM_STATE;
+		if (GetMenuItemInfoW(menu, i, TRUE, &info) && (info.fState & MFS_HILITE) != 0) return i;
+	}
+
+	return -1;
+}
+
+// Walks the highlight down to the item, the way a person would with the keyboard.
+bool highlightItem(HWND window, HMENU menu, int index) {
+	// twice round, in case a key arrives before the menu listens
+	auto presses = 2 * GetMenuItemCount(menu) + 2;
+
+	for (auto i = 0; i < presses && IsWindow(window); i++) {
+		auto before = highlightedItem(menu);
+		if (before == index) return true;
+
+		PostMessageW(window, WM_KEYDOWN, VK_DOWN, 0);
+		for (auto wait = 0; wait < 50 && highlightedItem(menu) == before; wait++) Sleep(2);
+	}
+
+	return highlightedItem(menu) == index;
+}
+
+bool stillReads(HMENU menu, const MenuStep& step) {
+	MENUITEMINFOW info {};
+	info.cbSize = sizeof(info);
+	info.fMask = MIIM_STATE;
+
+	return GetMenuItemInfoW(menu, step.index, TRUE, &info) && (info.fState & MFS_DISABLED) == 0
+	    && cleanMenuText(itemText(menu, step.index)) == step.text;
+}
+
 } // namespace
 
 QString cleanMenuText(const QString& raw) {
@@ -228,6 +267,56 @@ captureMenu(DWORD pid, const std::function<void()>& open, int timeoutMs) {
 	closeMenu(window);
 	hidden.restore();
 	return entries;
+}
+
+bool replayMenuSelection(
+    DWORD pid,
+    const std::function<void()>& open,
+    const QList<MenuStep>& path,
+    int timeoutMs
+) {
+	auto operation = Operation();
+	if (!operation || path.isEmpty()) return false;
+
+	auto known = menuWindows(pid);
+	open();
+
+	QList<HiddenWindow> levels; // the menu and the submenus opened on the way
+	auto clicked = false;
+
+	for (const auto& step: path) {
+		auto* window = waitForNewMenu(pid, known, timeoutMs);
+		if (window == nullptr) break;
+
+		known.append(window);
+		levels.append(HiddenWindow(window));
+		// a menu that can't be hidden is left for the user
+		if (!levels.last().isHidden()) {
+			levels.last().restore();
+			return false;
+		}
+
+		auto* menu = menuOf(window);
+		if (menu == nullptr || !highlightItem(window, menu, step.index) || !stillReads(menu, step))
+			break;
+
+		if (&step != &path.last()) {
+			PostMessageW(window, WM_KEYDOWN, VK_RIGHT, 0);
+		} else {
+			PostMessageW(window, WM_KEYDOWN, VK_RETURN, 0);
+
+			auto deadline = GetTickCount64() + CLOSE_TIMEOUT_MS;
+			while (IsWindowVisible(window) && GetTickCount64() < deadline) Sleep(2);
+			clicked = !IsWindowVisible(window);
+		}
+	}
+
+	if (!clicked) {
+		for (auto i = levels.size() - 1; i >= 0; i--) closeMenu(levels.at(i).handle());
+	}
+
+	for (const auto& level: levels) level.restore();
+	return clicked;
 }
 
 } // namespace qs::windows::services::systray

@@ -30,4 +30,19 @@ QString cleanMenuText(const QString& raw);
 std::optional<QList<CapturedEntry>>
 captureMenu(DWORD pid, const std::function<void()>& open, int timeoutMs = 800);
 
+// One level of the way to an entry: its position in the menu, separators included, and its text.
+struct MenuStep {
+	int index = 0;
+	QString text;
+};
+
+// Opens the menu again and clicks the entry at `path`, submenus first. An entry is only clicked while it is
+// enabled and still reads as it did; otherwise the menu is closed and nothing happens. Blocks.
+bool replayMenuSelection(
+    DWORD pid,
+    const std::function<void()>& open,
+    const QList<MenuStep>& path,
+    int timeoutMs = 800
+);
+
 } // namespace qs::windows::services::systray
