@@ -69,7 +69,8 @@ Item {
         spacing: 8 * K.Style.scale
 
         Repeater {
-            model: root.shownItems
+            // by service, so the icons stay put when a menu is published (a card is anchored to its icon)
+            model: ScriptModel { values: root.shownItems; objectProp: "service" }
 
             delegate: Item {
                 id: trayItem

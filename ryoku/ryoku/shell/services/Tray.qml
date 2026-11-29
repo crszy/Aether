@@ -15,7 +15,6 @@ Singleton {
 
     readonly property var sources: SystemTray.items.values.filter(i => i.status !== Status.Passive)
     property int menuRev: 0
-    property var openers: ({})
     property var menus: ({}) // service -> the tree of the menu last read
     property var menuEntries: ({}) // service -> that menu's entries; a node's id is its place here, from 1
     property var pending: null // { service, shown }: who waits for a menu being read
@@ -77,10 +76,11 @@ Singleton {
             root.pending = { service: service, shown: shown };
     }
 
-    function publish() {
+    function publish(opener) {
         const wanted = root.pending;
-        const opener = wanted ? root.openers[wanted.service] : null;
-        const entries = opener ? Array.from(opener.children.values) : [];
+        if (!wanted)
+            return;
+        const entries = Array.from(opener.children.values);
         if (entries.length === 0)
             return;
         root.pending = null;
@@ -183,22 +183,11 @@ Singleton {
                 target: opener.children
 
                 function onValuesChanged() {
-                    if (root.pending)
-                        Qt.callLater(root.publish);
+                    if (root.pending && root.key(opener.modelData) === root.pending.service)
+                        Qt.callLater(root.publish, opener);
                 }
             }
         }
 
-        onObjectAdded: (index, object) => {
-            const next = Object.assign({}, root.openers);
-            next[root.key(object.modelData)] = object;
-            root.openers = next;
-            root.menuRev++;
-        }
-        onObjectRemoved: (index, object) => {
-            const next = Object.assign({}, root.openers);
-            delete next[root.key(object.modelData)];
-            root.openers = next;
-        }
     }
 }

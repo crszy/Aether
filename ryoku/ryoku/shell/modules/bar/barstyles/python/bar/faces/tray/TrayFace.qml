@@ -114,7 +114,7 @@ Item {
 
         Repeater {
             id: trayRepeater
-            model: (!module || module.moduleActive) ? Tray.items : null
+            model: ScriptModel { values: (!module || module.moduleActive) ? Tray.items : []; objectProp: "service" }
 
             onCountChanged: {
                 if (count === 0) {

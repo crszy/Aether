@@ -80,7 +80,7 @@ Item {
                     id: strip
                     anchors.centerIn: parent
                     spacing: 4 * root.scale
-                    Repeater { model: root.items; delegate: itemComp }
+                    Repeater { model: ScriptModel { values: root.items; objectProp: "service" } delegate: itemComp }
                 }
             }
         }
@@ -118,7 +118,7 @@ Item {
                     id: strip
                     anchors.centerIn: parent
                     spacing: 4 * root.scale
-                    Repeater { model: root.items; delegate: itemComp }
+                    Repeater { model: ScriptModel { values: root.items; objectProp: "service" } delegate: itemComp }
                 }
             }
         }
