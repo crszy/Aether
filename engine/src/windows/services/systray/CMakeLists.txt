@@ -5,6 +5,7 @@ qt_add_library(quickshell-windows-systray STATIC
 	host.cpp
 	item.cpp
 	menu_capture.cpp
+	tray_menu.cpp
 	qml.cpp
 )
 

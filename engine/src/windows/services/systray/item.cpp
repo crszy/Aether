@@ -3,21 +3,28 @@
 #include <qt_windows.h>
 #include <shellapi.h>
 
+#include <qcoreapplication.h>
 #include <qimage.h>
 #include <qlogging.h>
 #include <qloggingcategory.h>
 #include <qnamespace.h>
 #include <qobject.h>
 #include <qpixmap.h>
+#include <qpointer.h>
 #include <qsize.h>
 #include <qstring.h>
+#include <qthreadpool.h>
 #include <qtimer.h>
 #include <qtypes.h>
 #include <quuid.h>
 
 #include "../../../core/logcat.hpp"
 #include "../../appicon.hpp"
+#include "../../focus_grab.hpp"
+#include "../../util.hpp"
 #include "hook.hpp"
+#include "menu_capture.hpp"
+#include "tray_menu.hpp"
 
 namespace qs::windows::services::systray {
 
@@ -28,6 +35,51 @@ QS_LOGGING_CATEGORY(logTrayItem, "quickshell.windows.systray", QtWarningMsg);
 constexpr int FALLBACK_ICON_SIZE = 32;
 constexpr ULONGLONG PENDING_MAX_MS = 4000;
 constexpr int REPLAY_DELAY_MS = 150;
+// time for the shell to close its menu before the app's opens again
+constexpr int SELECT_DELAY_MS = 100;
+// while an app's menu is read it takes the foreground, which mustn't close the shell's popups
+constexpr DWORD CAPTURE_GRAB_GRACE_MS = 1500;
+constexpr DWORD RESTORE_GRAB_GRACE_MS = 250;
+
+bool menuBusy = false; // one menu at a time; only used on the GUI thread
+
+struct TrayTarget {
+	HWND hwnd;
+	UINT uid;
+	UINT callbackMessage;
+	UINT version;
+};
+
+void postTrayEvent(const TrayTarget& target, UINT event) {
+	if (target.callbackMessage == 0 || IsWindow(target.hwnd) == 0) return;
+
+	WPARAM wParam = 0;
+	LPARAM lParam = 0;
+
+	if (target.version >= NOTIFYICON_VERSION_4) {
+		POINT cursor {};
+		GetCursorPos(&cursor);
+		wParam = MAKEWPARAM(static_cast<WORD>(cursor.x), static_cast<WORD>(cursor.y));
+		lParam = MAKELPARAM(static_cast<WORD>(event), static_cast<WORD>(target.uid));
+	} else {
+		wParam = target.uid;
+		lParam = event;
+	}
+
+	SendNotifyMessageW(target.hwnd, target.callbackMessage, wParam, lParam);
+}
+
+void postRightClick(const TrayTarget& target) {
+	postTrayEvent(target, WM_RBUTTONDOWN);
+	postTrayEvent(target, WM_RBUTTONUP);
+	if (target.version >= NOTIFYICON_VERSION) postTrayEvent(target, WM_CONTEXTMENU);
+}
+
+DWORD processOf(HWND hwnd) {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	return pid;
+}
 
 } // namespace
 
@@ -48,7 +100,14 @@ SystemTrayItem::SystemTrayItem(HWND hwnd, UINT uid, const QUuid& guid, QObject* 
     : QObject(parent)
     , hwnd(hwnd)
     , uid(uid)
-    , guid(guid) {}
+    , guid(guid)
+    , mMenu(new TrayMenuHandle(this)) {
+	QObject::connect(this->mMenu, &TrayMenuHandle::selected, this, &SystemTrayItem::selectMenuEntry);
+}
+
+qs::menu::QsMenuHandle* SystemTrayItem::menu() const {
+	return this->menuUnreadable ? nullptr : this->mMenu;
+}
 
 bool SystemTrayItem::matches(HWND hwnd, UINT uid, const QUuid& guid) const {
 	if (!guid.isNull() && guid == this->guid) return true;
@@ -153,22 +212,7 @@ void SystemTrayItem::allowForeground() const {
 }
 
 void SystemTrayItem::send(UINT event) const {
-	if (this->callbackMessage == 0 || !this->ownerAlive()) return;
-
-	WPARAM wParam = 0;
-	LPARAM lParam = 0;
-
-	if (this->version >= NOTIFYICON_VERSION_4) {
-		POINT cursor {};
-		GetCursorPos(&cursor);
-		wParam = MAKEWPARAM(static_cast<WORD>(cursor.x), static_cast<WORD>(cursor.y));
-		lParam = MAKELPARAM(static_cast<WORD>(event), static_cast<WORD>(this->uid));
-	} else {
-		wParam = this->uid;
-		lParam = event;
-	}
-
-	SendNotifyMessageW(this->hwnd, this->callbackMessage, wParam, lParam);
+	postTrayEvent({this->hwnd, this->uid, this->callbackMessage, this->version}, event);
 }
 
 void SystemTrayItem::activate() {
@@ -224,9 +268,85 @@ void SystemTrayItem::sendSecondaryActivate() {
 
 void SystemTrayItem::sendDisplay() {
 	this->allowForeground();
-	this->send(WM_RBUTTONDOWN);
-	this->send(WM_RBUTTONUP);
-	if (this->version >= NOTIFYICON_VERSION) this->send(WM_CONTEXTMENU);
+	this->rightClicker()();
+}
+
+std::function<void()> SystemTrayItem::rightClicker() const {
+	// by value: also called off the GUI thread
+	auto target = TrayTarget {this->hwnd, this->uid, this->callbackMessage, this->version};
+	return [target] { postRightClick(target); };
+}
+
+bool SystemTrayItem::openMenu() {
+	if (this->menuUnreadable || !this->hasCallback()) {
+		this->display(nullptr, 0, 0);
+		return false;
+	}
+
+	if (menuBusy) return false;
+	menuBusy = true;
+	this->mMenu->clear();
+
+	// once the shell has shown its popup, so that is what gets the foreground back
+	QTimer::singleShot(0, QCoreApplication::instance(), [self = QPointer(this)] {
+		if (self) self->captureMenuEntries();
+		else menuBusy = false;
+	});
+
+	return true;
+}
+
+void SystemTrayItem::captureMenuEntries() {
+	auto* previous = GetForegroundWindow();
+	qs::windows::suppressFocusGrabClear(CAPTURE_GRAB_GRACE_MS);
+	this->allowForeground();
+	qCInfo(logTrayItem) << "Reading the menu of tray icon" << this->bId.value();
+
+	QThreadPool::globalInstance()->start(
+	    [self = QPointer(this), pid = processOf(this->hwnd), open = this->rightClicker(), previous] {
+		    auto entries = captureMenu(pid, open);
+
+		    QMetaObject::invokeMethod(QCoreApplication::instance(), [self, entries, previous] {
+			    menuBusy = false;
+			    if (!self) return;
+
+			    if (!entries) {
+				    qCInfo(logTrayItem) << "Tray icon" << self->bId.value() << "shows a menu of its own";
+				    self->menuUnreadable = true;
+				    emit self->hasMenuChanged();
+				    return;
+			    }
+
+			    qs::windows::suppressFocusGrabClear(RESTORE_GRAB_GRACE_MS);
+			    if (previous != nullptr && IsWindow(previous)) qs::windows::forceForegroundWindow(previous);
+			    self->mMenu->setEntries(*entries);
+		    });
+	    }
+	);
+}
+
+void SystemTrayItem::selectMenuEntry(const QList<MenuStep>& path) {
+	if (menuBusy) return;
+	menuBusy = true;
+
+	QTimer::singleShot(SELECT_DELAY_MS, QCoreApplication::instance(), [self = QPointer(this), path] {
+		if (!self) {
+			menuBusy = false;
+			return;
+		}
+
+		self->allowForeground();
+		QThreadPool::globalInstance()->start(
+		    [pid = processOf(self->hwnd), open = self->rightClicker(), path] {
+			    auto clicked = replayMenuSelection(pid, open, path);
+
+			    QMetaObject::invokeMethod(QCoreApplication::instance(), [clicked] {
+				    menuBusy = false;
+				    if (!clicked) qCWarning(logTrayItem) << "The tray menu entry couldn't be clicked";
+			    });
+		    }
+		);
+	});
 }
 
 void SystemTrayItem::hold(Pending action) {

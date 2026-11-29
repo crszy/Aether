@@ -1,4 +1,5 @@
 #include "focus_grab.hpp"
+#include <optional>
 #include <utility>
 
 #include <qt_windows.h>
@@ -27,6 +28,8 @@ Q_LOGGING_CATEGORY(logFocusGrab, "quickshell.windows.focusgrab", QtWarningMsg);
 bool notBefore(DWORD time, DWORD reference) { return static_cast<LONG>(time - reference) >= 0; }
 
 constexpr DWORD FOREGROUND_GRACE_MS = 500;
+
+std::optional<DWORD> foregroundIgnoredUntil; // NOLINT
 
 class FocusGrabTracker: public QObject {
 public:
@@ -85,6 +88,7 @@ private:
 
 	void onForegroundChanged(HWND hwnd, quint32 time) {
 		if (this->grabs.isEmpty() || hwnd == nullptr || isOwnProcessWindow(hwnd)) return;
+		if (foregroundIgnoredUntil && !notBefore(time, *foregroundIgnoredUntil)) return;
 
 		qCDebug(logFocusGrab) << "Foreground moved to another process:" << hwnd;
 
@@ -103,6 +107,10 @@ private:
 };
 
 } // namespace
+
+void suppressFocusGrabClear(DWORD milliseconds) {
+	foregroundIgnoredUntil = GetTickCount() + milliseconds;
+}
 
 FocusGrab::~FocusGrab() {
 	if (this->grabActive) FocusGrabTracker::instance()->remove(this);

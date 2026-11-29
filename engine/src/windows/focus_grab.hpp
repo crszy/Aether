@@ -12,6 +12,10 @@
 
 namespace qs::windows {
 
+// Foreground changes in the next `milliseconds` don't clear focus grabs: something the shell itself asked for
+// is about to take the foreground. A later call replaces the time.
+void suppressFocusGrabClear(DWORD milliseconds);
+
 class FocusGrab
     : public QObject
     , public QQmlParserStatus {

@@ -21,6 +21,8 @@
 namespace qs::windows::services::systray {
 
 struct TrayIconMessage;
+struct MenuStep;
+class TrayMenuHandle;
 
 namespace Status { // NOLINT
 Q_NAMESPACE;
@@ -82,6 +84,10 @@ public:
 	Q_INVOKABLE void secondaryActivate();
 	Q_INVOKABLE void scroll(qint32 delta, bool horizontal) const;
 	Q_INVOKABLE void display(QObject* parentWindow, qint32 relativeX, qint32 relativeY);
+	/// Reads the app's right click menu into @@menu, for the shell to draw. Call it when the user asks for
+	/// the menu. Returns false if the shell shouldn't show a menu: the app was asked to show its own
+	/// because this one can't be read, or another icon's menu is being read.
+	Q_INVOKABLE bool openMenu();
 
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
 	[[nodiscard]] HWND ownerWindow() const { return this->hwnd; }
@@ -100,7 +106,7 @@ public:
 
 	// NOLINTBEGIN(readability-convert-member-functions-to-static)
 	[[nodiscard]] bool hasMenu() const { return true; }
-	[[nodiscard]] qs::menu::QsMenuHandle* menu() const { return nullptr; }
+	[[nodiscard]] qs::menu::QsMenuHandle* menu() const;
 	[[nodiscard]] bool onlyMenu() const { return false; }
 	// NOLINTEND(readability-convert-member-functions-to-static)
 
@@ -151,6 +157,9 @@ private:
 	void sendActivate(bool doubleClick);
 	void sendSecondaryActivate();
 	void sendDisplay();
+	void captureMenuEntries();
+	void selectMenuEntry(const QList<qs::windows::services::systray::MenuStep>& path);
+	[[nodiscard]] std::function<void()> rightClicker() const;
 	void hold(Pending action);
 	void replayPending();
 	void setTip(const QString& tip);
@@ -167,6 +176,8 @@ private:
 	ULONGLONG lastActivate = 0;
 	Pending pending = Pending::None;
 	ULONGLONG pendingAt = 0;
+	TrayMenuHandle* mMenu;
+	bool menuUnreadable = false;
 
 	// clang-format off
 	Q_OBJECT_BINDABLE_PROPERTY(SystemTrayItem, QString, bId, &SystemTrayItem::idChanged);
