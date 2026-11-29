@@ -1,8 +1,5 @@
 #include "item.hpp"
 
-#include <qt_windows.h>
-#include <shellapi.h>
-
 #include <qcoreapplication.h>
 #include <qimage.h>
 #include <qlogging.h>
@@ -13,10 +10,12 @@
 #include <qpointer.h>
 #include <qsize.h>
 #include <qstring.h>
+#include <qt_windows.h>
 #include <qthreadpool.h>
 #include <qtimer.h>
 #include <qtypes.h>
 #include <quuid.h>
+#include <shellapi.h>
 
 #include "../../../core/logcat.hpp"
 #include "../../appicon.hpp"
@@ -42,6 +41,9 @@ constexpr int RESHOW_DELAY_MS = 350;
 // while an app's menu is read it takes the foreground, which mustn't close the shell's popups
 constexpr DWORD CAPTURE_GRAB_GRACE_MS = 1500;
 constexpr DWORD RESTORE_GRAB_GRACE_MS = 250;
+
+// reads in a row that give nothing before an app's menu counts as its own to show; one can be bad luck
+constexpr int UNREADABLE_AFTER = 2;
 
 bool menuBusy = false; // one menu at a time; only used on the GUI thread
 
@@ -85,7 +87,8 @@ DWORD processOf(HWND hwnd) {
 
 } // namespace
 
-QPixmap TrayIconImage::requestPixmap(const QString& /*id*/, QSize* size, const QSize& requestedSize) {
+QPixmap
+TrayIconImage::requestPixmap(const QString& /*id*/, QSize* size, const QSize& requestedSize) {
 	auto pixmap = QPixmap::fromImage(this->image);
 
 	if (!pixmap.isNull() && requestedSize.width() > 0 && requestedSize.height() > 0
@@ -129,8 +132,10 @@ void SystemTrayItem::update(const TrayIconMessage& message) {
 	if ((message.flags & NIF_GUID) != 0) this->guid = message.guid;
 	if ((message.flags & NIF_MESSAGE) != 0) {
 		this->callbackMessage = message.callbackMessage;
-	} else if (!hadCallback && message.message == NIM_MODIFY && !message.seeded
-	           && message.callbackMessage >= WM_USER && message.callbackMessage <= 0xffff)
+	} else if (
+	    !hadCallback && message.message == NIM_MODIFY && !message.seeded
+	    && message.callbackMessage >= WM_USER && message.callbackMessage <= 0xffff
+	)
 	{
 		this->callbackMessage = message.callbackMessage;
 		auto version = message.version;
@@ -223,8 +228,9 @@ void SystemTrayItem::activate() {
 	this->lastActivate = doubleClick ? 0 : now;
 
 	if (!this->hasCallback()) {
-		this->hold(doubleClick && this->pending == Pending::Activate ? Pending::DoubleClick
-		                                                            : Pending::Activate);
+		this->hold(
+		    doubleClick && this->pending == Pending::Activate ? Pending::DoubleClick : Pending::Activate
+		);
 		return;
 	}
 
@@ -314,15 +320,25 @@ void SystemTrayItem::captureMenuEntries() {
 
 			    if (!entries) {
 				    qCInfo(logTrayItem) << "Tray icon" << self->bId.value() << "shows a menu of its own";
+				    self->menuFailures++;
 				    self->menuUnreadable = true;
-				    emit self->hasMenuChanged();
-				    // closing the shell's popup dismisses the menu the app had shown, so ask for it again
-				    QTimer::singleShot(RESHOW_DELAY_MS, self, [self] { self->display(nullptr, 0, 0); });
+				    emit self->hasMenuChanged(); // the shell closes its popup
+				    // which dismisses the menu the app had shown, so ask for it again
+				    QTimer::singleShot(RESHOW_DELAY_MS, self, [self] {
+					    self->display(nullptr, 0, 0);
+
+					    if (self->menuFailures < UNREADABLE_AFTER) {
+						    self->menuUnreadable = false;
+						    emit self->hasMenuChanged();
+					    }
+				    });
 				    return;
 			    }
 
 			    qs::windows::suppressFocusGrabClear(RESTORE_GRAB_GRACE_MS);
-			    if (previous != nullptr && IsWindow(previous)) qs::windows::forceForegroundWindow(previous);
+			    if (previous != nullptr && IsWindow(previous))
+				    qs::windows::forceForegroundWindow(previous);
+			    self->menuFailures = 0;
 			    self->mMenu->setEntries(*entries);
 		    });
 	    }
@@ -339,6 +355,8 @@ void SystemTrayItem::selectMenuEntry(const QList<MenuStep>& path) {
 			return;
 		}
 
+		// the app takes the foreground to show the menu being clicked
+		qs::windows::suppressFocusGrabClear(CAPTURE_GRAB_GRACE_MS);
 		self->allowForeground();
 		QThreadPool::globalInstance()->start(
 		    [pid = processOf(self->hwnd), open = self->rightClicker(), path] {

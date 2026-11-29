@@ -2,14 +2,13 @@
 
 #include <functional>
 
-#include <qt_windows.h>
-
 #include <qimage.h>
 #include <qobject.h>
 #include <qpixmap.h>
 #include <qproperty.h>
 #include <qqmlintegration.h>
 #include <qquickimageprovider.h>
+#include <qt_windows.h>
 #include <qtclasshelpermacros.h>
 #include <qtmetamacros.h>
 #include <qtypes.h>
@@ -178,6 +177,7 @@ private:
 	ULONGLONG pendingAt = 0;
 	TrayMenuHandle* mMenu;
 	bool menuUnreadable = false;
+	int menuFailures = 0; // reads in a row that gave nothing
 
 	// clang-format off
 	Q_OBJECT_BINDABLE_PROPERTY(SystemTrayItem, QString, bId, &SystemTrayItem::idChanged);

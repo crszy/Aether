@@ -12,9 +12,10 @@
 
 namespace qs::windows {
 
-// Foreground changes in the next `milliseconds` don't clear focus grabs: something the shell itself asked for
-// is about to take the foreground. A later call replaces the time.
+// Something the shell itself asked for is about to take the foreground: for the next `milliseconds` that
+// doesn't clear focus grabs, and exclusive panels don't take the keyboard back. A later call replaces the time.
 void suppressFocusGrabClear(DWORD milliseconds);
+[[nodiscard]] bool focusGrabClearSuppressed();
 
 class FocusGrab
     : public QObject

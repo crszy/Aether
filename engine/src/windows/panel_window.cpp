@@ -44,6 +44,7 @@
 #include "appbar.hpp"
 #include "blur.hpp"
 #include "desktop_host.hpp"
+#include "focus_grab.hpp"
 #include "input_mask.hpp"
 #include "panel_animation.hpp"
 #include "panel_effects.hpp"
@@ -1395,6 +1396,9 @@ void WinPanelWindow::scheduleFocusGrab() {
 		if (this->window == nullptr || !this->isVisibleDirect()
 		    || this->bKeyboardFocus != PanelKeyboardFocus::Exclusive)
 			return;
+
+		// an app showing its tray menu to be read would lose it
+		if (focusGrabClearSuppressed()) return;
 
 		auto* foreground = GetForegroundWindow();
 		if (foreground == this->hwnd() || isOwnProcessWindow(foreground)) return;

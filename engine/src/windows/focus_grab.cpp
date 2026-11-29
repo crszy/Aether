@@ -112,6 +112,10 @@ void suppressFocusGrabClear(DWORD milliseconds) {
 	foregroundIgnoredUntil = GetTickCount() + milliseconds;
 }
 
+bool focusGrabClearSuppressed() {
+	return foregroundIgnoredUntil && !notBefore(GetTickCount(), *foregroundIgnoredUntil);
+}
+
 FocusGrab::~FocusGrab() {
 	if (this->grabActive) FocusGrabTracker::instance()->remove(this);
 }
