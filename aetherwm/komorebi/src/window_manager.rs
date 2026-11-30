@@ -82,6 +82,15 @@ pub fn workspace_focused_recently() -> bool {
         .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(700))
 }
 
+/// Aether: false (Hyprland mode's default) = a workspace switch leaves the pointer where it is
+pub static WARP_ON_WORKSPACE_CHANGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether focusing a window may move the pointer to it now
+// shortcut: timed like workspace_focused_recently, so a focus bind within 700 ms of a switch does not warp either
+pub fn may_warp_cursor() -> bool {
+    WARP_ON_WORKSPACE_CHANGE.load(Ordering::SeqCst) || !workspace_focused_recently()
+}
+
 #[derive(Debug)]
 pub struct WindowManager {
     pub monitors: Ring<Monitor>,
@@ -1144,7 +1153,9 @@ impl WindowManager {
                 let desktop_window = Window::from(WindowsApi::desktop_window()?);
 
                 let rect = self.focused_monitor_size()?;
-                WindowsApi::center_cursor_in_rect(&rect)?;
+                if may_warp_cursor() {
+                    WindowsApi::center_cursor_in_rect(&rect)?;
+                }
 
                 match WindowsApi::raise_and_focus_window(desktop_window.hwnd) {
                     Ok(()) => {}
@@ -3988,6 +3999,23 @@ mod tests {
     use crossbeam_channel::bounded;
     use std::path::PathBuf;
     use uuid::Uuid;
+
+    #[test]
+    fn a_fresh_workspace_switch_keeps_the_pointer_when_asked() {
+        WARP_ON_WORKSPACE_CHANGE.store(false, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = Some(Instant::now());
+        assert!(!may_warp_cursor(), "just switched: the pointer stays");
+
+        WARP_ON_WORKSPACE_CHANGE.store(true, Ordering::SeqCst);
+        assert!(may_warp_cursor(), "komorebi's default keeps following the focus");
+
+        WARP_ON_WORKSPACE_CHANGE.store(false, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = Instant::now().checked_sub(std::time::Duration::from_secs(1));
+        assert!(may_warp_cursor(), "later focus changes warp as before");
+
+        WARP_ON_WORKSPACE_CHANGE.store(true, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = None;
+    }
 
     struct TestContext {
         socket_path: Option<PathBuf>,

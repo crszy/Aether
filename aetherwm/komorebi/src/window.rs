@@ -587,6 +587,8 @@ impl Window {
     }
 
     pub fn focus(self, mouse_follows_focus: bool) -> eyre::Result<()> {
+        let mouse_follows_focus = mouse_follows_focus && crate::window_manager::may_warp_cursor();
+
         // If the target window is already focused, do nothing.
         if let Ok(ihwnd) = WindowsApi::foreground_window()
             && ihwnd == self.hwnd
