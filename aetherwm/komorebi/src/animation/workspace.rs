@@ -1561,7 +1561,12 @@ fn bottom_covering_window(work_area: Rect) -> Option<isize> {
     while let Some(hwnd) = current {
         current = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
         let raw = hwnd.0 as isize;
-        if !WindowsApi::is_window_visible(raw) || WindowsApi::is_iconic(raw) {
+        // cloaked windows still count as visible: the touch keyboard's hidden full-screen one
+        // sits under Aether's wallpaper and was drawn as the wallpaper
+        if !WindowsApi::is_window_visible(raw)
+            || WindowsApi::is_iconic(raw)
+            || WindowsApi::is_window_cloaked(raw).unwrap_or_default()
+        {
             continue;
         }
 
