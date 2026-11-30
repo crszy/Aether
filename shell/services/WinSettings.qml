@@ -52,6 +52,9 @@ Singleton {
     property alias mixOsd: adapter.mixOsd
     property alias mixLock: adapter.mixLock
     property alias mixWallpaper: adapter.mixWallpaper
+    // Caelestia's screen frame goes with its own bar, the Aether bar (made to sit inside it) or no bar - not with
+    // another shell's bar
+    readonly property bool screenFrame: ["caelestia", "aether", "off"].includes(mixBar)
     // Wallpaper Engine draws into the same desktop layer as Aether's wallpaper (WorkerW). While it runs, Aether's
     // wallpaper steps aside so Wallpaper Engine shows ("wallpaperEngine": "auto"); "ignore" keeps Aether's on top.
     property alias wallpaperEngine: adapter.wallpaperEngine
