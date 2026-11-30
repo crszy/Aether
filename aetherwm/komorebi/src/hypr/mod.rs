@@ -106,6 +106,15 @@ pub fn layout_for(name: &str) -> Option<DefaultLayout> {
     }
 }
 
+/// Hyprland's `cursor:warp_on_change_workspace`: off by default, 1 = on unless `cursor:no_warps`, 2 = always
+pub fn warps_on_workspace_change(conf: &conf::HyprConf) -> bool {
+    match conf.get_i64("cursor:warp_on_change_workspace") {
+        Some(2) => true,
+        Some(1) => conf.get_bool("cursor:no_warps") != Some(true),
+        _ => false,
+    }
+}
+
 /// The config as komorebi operations (gaps, borders, layout on every workspace).
 pub fn apply_messages(conf: &conf::HyprConf, workspaces: &[(usize, usize)]) -> Vec<SocketMessage> {
     let mut out = Vec::new();
@@ -152,6 +161,7 @@ pub fn reload(wm: &Arc<Mutex<WindowManager>>) {
 }
 
 fn load(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
+    crate::window_manager::WARP_ON_WORKSPACE_CHANGE.store(warps_on_workspace_change(conf), std::sync::atomic::Ordering::SeqCst);
     let alt_too = ALT_TOO.load(std::sync::atomic::Ordering::SeqCst);
     let all = if alt_too { binds::with_alt_variants(&conf.binds) } else { conf.binds.clone() };
     let unknown = binds::set_binds(&all);
@@ -219,6 +229,16 @@ pub fn start(wm: Arc<Mutex<WindowManager>>, alt_too: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warp_on_change_workspace_is_off_unless_the_config_asks() {
+        let warps = |text: &str| warps_on_workspace_change(&conf::HyprConf::parse_str(text, std::path::Path::new(".")));
+        assert!(!warps(""));
+        assert!(!warps("cursor {\n warp_on_change_workspace = 0\n}\n"));
+        assert!(warps("cursor {\n warp_on_change_workspace = 1\n}\n"));
+        assert!(!warps("cursor {\n warp_on_change_workspace = 1\n no_warps = true\n}\n"));
+        assert!(warps("cursor {\n warp_on_change_workspace = 2\n no_warps = true\n}\n"));
+    }
 
     #[test]
     fn colours() {
