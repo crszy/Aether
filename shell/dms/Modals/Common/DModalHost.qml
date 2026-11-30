@@ -578,7 +578,8 @@ Item {
         }
 
         implicitWidth: root.useSingleWindow ? 0 : root.alignedWidth + (root.shadowBuffer * 2)
-        implicitHeight: root.useSingleWindow ? 0 : root.alignedHeight + (root.shadowBuffer * 2)
+        // Windows: a 0x0 panel is never shown
+        implicitHeight: root.useSingleWindow ? root.screenHeight : root.alignedHeight + (root.shadowBuffer * 2)
 
         onVisibleChanged: {
             if (!visible)

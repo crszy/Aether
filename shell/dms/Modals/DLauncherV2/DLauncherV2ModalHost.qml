@@ -852,7 +852,8 @@ Item {
         }
 
         implicitWidth: root.useSingleWindow ? 0 : root.windowWidth
-        implicitHeight: root.useSingleWindow || root.spotlight ? 0 : root.windowHeight
+        // Windows: a 0x0 panel is never shown
+        implicitHeight: root.useSingleWindow || root.spotlight ? root.screenHeight : root.windowHeight
 
         mask: surfaceChrome.item ? surfaceChrome.item.inputRegion : null
 
