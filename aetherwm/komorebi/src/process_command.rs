@@ -379,7 +379,11 @@ impl WindowManager {
                 WindowsApi::left_click();
             }
             SocketMessage::Close => {
-                Window::from(WindowsApi::foreground_window()?).close()?;
+                // Aether: like Hyprland's killactive, never the shell's layers - a closed bar does not come back
+                let hwnd = WindowsApi::foreground_window()?;
+                if crate::hypr::binds::app_window(hwnd) {
+                    Window::from(hwnd).close()?;
+                }
             }
             SocketMessage::Minimize => {
                 Window::from(WindowsApi::foreground_window()?).minimize();

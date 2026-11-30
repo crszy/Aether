@@ -532,18 +532,26 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     LRESULT(1)
 }
 
-/// a window bindm may drag: titled, not a tool/no-activate window (the shell's wallpaper, bars, the desktop are not)
-fn draggable(hwnd: isize) -> bool {
+/// not a tool/no-activate window (the shell's wallpaper, bars and panels are)
+fn app_style(ex: isize) -> bool {
     const WS_EX_TOOLWINDOW: isize = 0x80;
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
     const WS_EX_APPWINDOW: isize = 0x40000;
-    let ex = WindowsApi::gwl_ex_style(hwnd).unwrap_or(0) as isize;
-    if ex & WS_EX_NOACTIVATE != 0 || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_APPWINDOW == 0) {
+    ex & WS_EX_NOACTIVATE == 0 && (ex & WS_EX_TOOLWINDOW == 0 || ex & WS_EX_APPWINDOW != 0)
+}
+
+/// a window the user may act on: an app's, neither the shell's surfaces nor the desktop and taskbar
+pub fn app_window(hwnd: isize) -> bool {
+    if !app_style(WindowsApi::gwl_ex_style(hwnd).unwrap_or(0) as isize) {
         return false;
     }
     let class = WindowsApi::real_window_class_w(hwnd).unwrap_or_default();
     !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
-        && !WindowsApi::window_text_w(hwnd).unwrap_or_default().is_empty()
+}
+
+/// a window bindm may drag: an app window with a title
+fn draggable(hwnd: isize) -> bool {
+    app_window(hwnd) && !WindowsApi::window_text_w(hwnd).unwrap_or_default().is_empty()
 }
 
 fn root_window_at(pt: POINT) -> isize {
@@ -651,6 +659,15 @@ mod tests {
         assert_eq!(vk_for("nonsense_key"), None);
         assert_eq!(trigger_for("mouse:272"), Some(Trigger::Button(1)));
         assert_eq!(trigger_for("mouse_down"), Some(Trigger::Wheel(-1)));
+    }
+
+    #[test]
+    fn shell_surfaces_are_not_app_windows() {
+        assert!(!app_style(0x0808_00A8)); // Caelestia's bar and frame
+        assert!(!app_style(0x0808_0080)); // its wallpaper
+        assert!(!app_style(0x80)); // a tool window
+        assert!(app_style(0x100)); // an ordinary window
+        assert!(app_style(0x4_0080)); // a tool window that asks to be treated as an app
     }
 
     #[test]
