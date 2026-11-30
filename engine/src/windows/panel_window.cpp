@@ -501,6 +501,10 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 
 WinPanelWindow::~WinPanelWindow() {
 	this->releaseNativeState();
+	if (this->mReserveHwnd != nullptr) {
+		this->appBar.remove();
+		DestroyWindow(this->mReserveHwnd);
+	}
 }
 
 ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
@@ -508,6 +512,8 @@ ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
 	if (old == nullptr) return nullptr;
 
 	this->appBar.adopt(old->appBar);
+	this->mReserveHwnd = old->mReserveHwnd; // the reservation's window goes with it (reload)
+	old->mReserveHwnd = nullptr;
 	this->blur->adopt(old->blur);
 	this->mEmbedParent = old->mEmbedParent;
 	this->mEmbedInsertAfter = old->mEmbedInsertAfter;
@@ -658,10 +664,30 @@ void WinPanelWindow::setScreen(QuickshellScreenInfo* screen) {
 bool WinPanelWindow::aboveWindows() const { return this->bLayer.value() > PanelLayer::Bottom; }
 
 bool WinPanelWindow::isVisibleDirect() const {
+	if (this->mReserveOnly) return this->mReserveVisible;
 	return !this->mClosing && this->ProxyWindowBase::isVisibleDirect();
 }
 
 void WinPanelWindow::setVisibleDirect(bool visible) {
+	// Aether: a 1x1 (or smaller) panel only reserves space - see mReserveOnly
+	if (this->mReserveOnly || (visible && this->implicitWidth() <= 1 && this->implicitHeight() <= 1)) {
+		this->mReserveOnly = true;
+		if (visible == this->mReserveVisible) return;
+		this->mReserveVisible = visible;
+		if (visible) {
+			if (this->window == nullptr) this->createWindow();
+			if (this->mReserveHwnd == nullptr) {
+				this->mReserveHwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"quickshell-reserve", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+			}
+			this->bBackerVisibility = true;
+		} else {
+			this->appBar.remove();
+			this->bBackerVisibility = false;
+		}
+		this->scheduleUpdateDimensions();
+		return;
+	}
+
 	if (!visible) {
 		if (this->mClosing) return;
 
@@ -737,7 +763,10 @@ void WinPanelWindow::setFocusable(bool focusable) {
 	this->setKeyboardFocus(focusable ? PanelKeyboardFocus::OnDemand : PanelKeyboardFocus::None);
 }
 
-HWND WinPanelWindow::hwnd() const { return hwndOf(this->window); }
+HWND WinPanelWindow::hwnd() const {
+	if (this->mReserveOnly) return this->mReserveVisible ? this->mReserveHwnd : nullptr;
+	return hwndOf(this->window);
+}
 
 void WinPanelWindow::onSurfaceCreated() { this->nativeInit(); }
 
