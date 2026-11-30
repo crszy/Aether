@@ -1,8 +1,10 @@
 pragma ComponentBehavior: Bound
 
-// RowButton with a shell's own logo (modules/nexus/assets/shells/<shell>.svg) where the icon goes. A shell that
-// ships no logo (Zenith) gets its initial in the scheme's colours.
+// RowButton with a shell's own logo where the icon goes: modules/nexus/assets/shells/<shell>.svg, else the one
+// Aether Settings uses (modules/aethersettings/logos/<shell>.jpg/.png/.svg). A shell with no logo anywhere (Zenith)
+// gets its initial in the scheme's colours.
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Windows as Win
@@ -19,9 +21,19 @@ ConnectedRect {
     property string trailingIcon
 
     readonly property string logo: {
-        const f = Quickshell.shellPath(`modules/nexus/assets/shells/${shell}.svg`);
-        return Win.FsUtils.classify(f) === "file" ? `file:///${f}` : "";
+        const own = Quickshell.shellPath(`modules/nexus/assets/shells/${shell}.svg`);
+        if (Win.FsUtils.classify(own) === "file")
+            return `file:///${own}`;
+        // a square picture first (Aether's is aether.jpg; its aether.svg is Caelestia's mark)
+        for (const ext of [".jpg", ".png", ".svg"]) {
+            const f = Quickshell.shellPath(`modules/aethersettings/logos/${shell}${ext}`);
+            if (Win.FsUtils.classify(f) === "file")
+                return `file:///${f}`;
+        }
+        return "";
     }
+    // logos drawn in black: lightened so they show on the dark rows (as Aether Settings does)
+    readonly property bool darkLogo: shell === "serp"
 
     signal clicked(event: MouseEvent)
 
@@ -59,6 +71,8 @@ ConnectedRect {
                 sourceSize.width: 64
                 sourceSize.height: 64
                 fillMode: Image.PreserveAspectFit
+                layer.enabled: root.darkLogo
+                layer.effect: MultiEffect { brightness: 0.9 }
             }
             StyledRect {
                 anchors.fill: parent
