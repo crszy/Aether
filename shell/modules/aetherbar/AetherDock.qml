@@ -1,7 +1,10 @@
-// Aether shell (AGPL-3.0-or-later). The island dock: hidden on the left edge of every screen, it slides out as an
-// island of your apps when the mouse touches the edge. Pinned apps first, then the ones running (a dot shows
-// which are open, a longer one the focused app). Icons swell under the mouse. Left-click opens or focuses,
-// middle-click opens another, right-click pins or unpins. The app model follows DarkShadowShell's dock (MIT).
+// Aether shell (AGPL-3.0-or-later). The island dock: hidden on an edge of every screen (the bottom by default, or the
+// left), it slides out as an island of your apps when the mouse touches that edge. Pinned apps first, then a divider
+// and the ones running (a dot shows which are open, a longer one the focused app). Icons swell under the mouse.
+// Left-click opens or focuses, middle-click opens another, right-click pins or unpins. The pin button keeps the
+// whole dock out. The bottom layout takes its look from Ambxst's dock (pin button, dividers, apps button), written
+// here for Aether; the app model follows DarkShadowShell's dock (MIT).
+// While a fullscreen app has focus it stays away (AetherBarConfig.fsHide).
 // Shown while Mix & match > Dock is "aether" (and the dock is on in Settings > Bar > Aether bar).
 pragma ComponentBehavior: Bound
 
@@ -10,6 +13,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
+import Quickshell.Windows as Win
 import qs.services
 import qs.utils
 
@@ -21,15 +25,26 @@ Variants {
 
         required property ShellScreen modelData
         readonly property var cfg: AetherBarConfig
+        readonly property bool horiz: cfg.dockPos !== "left"
         readonly property real icon: cfg.dockIcon
+        // the island's thickness (across the edge it sits on)
         readonly property real dockW: icon + 22
+        readonly property real spacing: 6
+        readonly property real pad: 11
+        readonly property real scrW: dock.modelData.width || 1600
+        readonly property real scrH: dock.modelData.height || 900
 
+        // away while a fullscreen app has focus
+        readonly property bool away: cfg.fsHide && Win.WindowManager.fullscreenApp
         property bool reveal: false
+        readonly property bool out: cfg.dock && !away && (reveal || cfg.dockKeep)
         property real t: 0
-        Behavior on t { NumberAnimation { duration: dock.reveal ? 520 : 260; easing.type: Easing.Linear } }
-        onRevealChanged: t = reveal ? 1 : 0
+        Behavior on t { NumberAnimation { duration: dock.out ? 520 : 300; easing.type: Easing.Linear } }
+        onOutChanged: t = out ? 1 : 0
+        Component.onCompleted: t = out ? 1 : 0
+        onAwayChanged: if (away) reveal = false
         // out with a little overshoot (an island popping out), back in smoothly
-        readonly property real et: reveal ? 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2) : 1 - Math.pow(1 - t, 3)
+        readonly property real et: out ? 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2) : 1 - Math.pow(1 - t, 3)
         function stg(i) {
             const k = Math.max(0, Math.min(1, (t - Math.min(i, 14) * 0.035) / 0.6));
             return 1 - Math.pow(1 - k, 3);
@@ -41,16 +56,17 @@ Variants {
             onTriggered: dock.reveal = false
         }
 
-        function build() {
+        function apps() {
             const tl = cfg.dockRunning ? ToplevelManager.toplevels.values : [];
-            const out = [];
+            const pinned = [];
+            const running = [];
             const used = {};
-            const apps = cfg.dockApps || [];
-            for (let i = 0; i < apps.length; i++) {
-                const e = DesktopEntries.heuristicLookup(apps[i]);
+            const list = cfg.dockApps || [];
+            for (let i = 0; i < list.length; i++) {
+                const e = DesktopEntries.heuristicLookup(list[i]);
                 if (!e)
                     continue;
-                const ids = [apps[i].toLowerCase(), (e.id || "").toLowerCase(), (e.startupClass || "").toLowerCase()];
+                const ids = [list[i].toLowerCase(), (e.id || "").toLowerCase(), (e.startupClass || "").toLowerCase()];
                 let t = null;
                 for (let j = 0; j < tl.length; j++) {
                     const id = (tl[j].appId || "").toLowerCase();
@@ -61,18 +77,46 @@ Variants {
                 }
                 if (t)
                     used[(t.appId || "").toLowerCase()] = true;
-                out.push({ entry: e, tl: t, key: apps[i], pinned: true });
+                pinned.push({ kind: "app", entry: e, tl: t, key: list[i], pinned: true });
             }
             for (let j = 0; j < tl.length; j++) {
                 const id = (tl[j].appId || "").toLowerCase();
                 if (id === "" || used[id])
                     continue;
                 used[id] = true;
-                out.push({ entry: DesktopEntries.heuristicLookup(tl[j].appId), tl: tl[j], key: tl[j].appId, pinned: false });
+                running.push({ kind: "app", entry: DesktopEntries.heuristicLookup(tl[j].appId), tl: tl[j], key: tl[j].appId, pinned: false });
             }
-            return out;
+            return { pinned: pinned, running: running };
         }
-        readonly property var items: build()
+        // every cell of the island in order, each with its resting (unmagnified) length and centre along the dock,
+        // measured from the island's start: magnification reads these, so a size never depends on itself
+        function build() {
+            const a = apps();
+            const out = [];
+            if (horiz)
+                out.push({ kind: "pin" });
+            if (horiz && (a.pinned.length || a.running.length))
+                out.push({ kind: "sep" });
+            for (const x of a.pinned)
+                out.push(x);
+            if (a.pinned.length && a.running.length)
+                out.push({ kind: "sep" });
+            for (const x of a.running)
+                out.push(x);
+            if (horiz && out.length > 1)
+                out.push({ kind: "sep" });
+            out.push({ kind: "apps" });
+            let at = pad;
+            for (let i = 0; i < out.length; i++) {
+                const len = out[i].kind === "app" ? icon : out[i].kind === "sep" ? 1 : icon * 0.8;
+                out[i].len = len;
+                out[i].mid = at + len / 2;
+                at += len + spacing;
+            }
+            return { cells: out, length: at - spacing + pad };
+        }
+        readonly property var layout: build()
+        readonly property var items: layout.cells
         function iconFor(it) {
             const names = [it.entry ? it.entry.icon : "", it.tl ? (it.tl.appId || "") : "", it.tl ? (it.tl.appId || "").toLowerCase() : ""];
             for (let i = 0; i < names.length; i++) {
@@ -85,15 +129,20 @@ Variants {
         function nameFor(it) {
             return it.entry ? it.entry.name : (it.tl ? (it.tl.title || it.tl.appId) : "");
         }
+        function tip(text, mid) {
+            nameTag.text = text;
+            nameTag.mid = mid;
+        }
 
         // ---- the edge that brings it out ----
         PanelWindow {
             screen: dock.modelData
-            visible: dock.cfg.dock && !dock.reveal && dock.t < 0.05
+            visible: dock.cfg.dock && !dock.away && !dock.out && dock.t < 0.05
             color: "transparent"
-            anchors.left: true
-            implicitWidth: 3
-            implicitHeight: Math.round((dock.modelData.height || 900) * 0.7)
+            anchors.left: !dock.horiz
+            anchors.bottom: dock.horiz
+            implicitWidth: dock.horiz ? Math.round(dock.scrW * 0.6) : 3
+            implicitHeight: dock.horiz ? 3 : Math.round(dock.scrH * 0.7)
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.namespace: "aether-dock-edge"
@@ -111,16 +160,25 @@ Variants {
         PanelWindow {
             id: win
             screen: dock.modelData
-            visible: dock.cfg.dock && (dock.reveal || dock.t > 0.01)
+            visible: dock.cfg.dock && (dock.out || dock.t > 0.01)
             color: "transparent"
-            anchors.left: true
-            implicitWidth: dock.icon * 1.6 + 40
-            implicitHeight: Math.min((dock.modelData.height || 900) - 80, island.height + 60)
-            exclusionMode: ExclusionMode.Ignore
+            anchors.left: !dock.horiz
+            anchors.bottom: dock.horiz
+            // the island plus room to swell and for its shadow
+            readonly property real across: dock.icon * 1.6 + 40
+            readonly property real along: Math.min((dock.horiz ? dock.scrW : dock.scrH) - 80, dock.layout.length + dock.icon * 1.2 + 40)
+            implicitWidth: dock.horiz ? along : across
+            implicitHeight: dock.horiz ? across : along
+            // kept out: windows keep clear of it (not while it is away for a fullscreen app)
+            readonly property bool reserves: dock.cfg.dockKeep && dock.horiz && !dock.away
+            exclusiveZone: reserves ? dock.dockW + 10 : 0
+            exclusionMode: reserves ? ExclusionMode.Normal : ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "aether-dock"
 
-            property real mouseY: -1000
+            // the mouse along the dock, from the island's resting start
+            property real mouseAt: -1000
+            readonly property real restStart: ((dock.horiz ? width : height) - dock.layout.length) / 2
 
             MouseArea {
                 id: hover
@@ -128,25 +186,27 @@ Variants {
                 hoverEnabled: true
                 onEntered: hideT.stop()
                 onExited: {
-                    win.mouseY = -1000;
+                    win.mouseAt = -1000;
                     hideT.restart();
                 }
-                onPositionChanged: m => win.mouseY = m.y
+                onPositionChanged: m => win.mouseAt = (dock.horiz ? m.x : m.y) - win.restStart
             }
 
             Rectangle {
                 id: island
-                x: 10 - (1 - dock.et) * (dock.dockW + 30)
-                y: (parent.height - height) / 2
-                width: dock.dockW
-                height: col.height + 22 + (nameTag.visible ? 0 : 0)
+                readonly property real hideBy: (1 - dock.et) * (dock.dockW + 30)
+                x: dock.horiz ? (parent.width - width) / 2 : 10 - hideBy
+                y: dock.horiz ? parent.height - 10 - height + hideBy : (parent.height - height) / 2
+                width: dock.horiz ? row.width + dock.pad * 2 : dock.dockW
+                height: dock.horiz ? dock.dockW : row.height + dock.pad * 2
                 radius: Math.min(28, dock.dockW / 2)
                 color: Qt.alpha(AetherStyle.surface, Math.max(0.6, AetherBarConfig.barOpacity))
                 border.width: 1
-                border.color: Qt.alpha(AetherStyle.outlineVar, 0.6)
+                border.color: WinSettings.glass === "liquid" ? Qt.rgba(1, 1, 1, 0.22) : Qt.alpha(AetherStyle.outlineVar, 0.6)
                 opacity: Math.min(1, dock.t * 2)
                 scale: 0.86 + 0.14 * dock.et
-                transformOrigin: Item.Left
+                transformOrigin: dock.horiz ? Item.Bottom : Item.Left
+                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 layer.enabled: true
                 layer.effect: MultiEffect {
@@ -154,15 +214,20 @@ Variants {
                     shadowColor: "#000000"
                     shadowOpacity: 0.4
                     shadowBlur: 0.8
-                    shadowHorizontalOffset: 3
+                    shadowHorizontalOffset: dock.horiz ? 0 : 3
+                    shadowVerticalOffset: dock.horiz ? 3 : 0
                 }
 
-                Column {
-                    id: col
-                    x: 0
-                    y: 11
-                    width: parent.width
-                    spacing: 6
+                // one row (bottom) or one column (left); 99 columns is "never wraps"
+                Grid {
+                    id: row
+                    x: dock.horiz ? dock.pad : 0
+                    y: dock.horiz ? 0 : dock.pad
+                    columns: dock.horiz ? 99 : 1
+                    columnSpacing: dock.spacing
+                    rowSpacing: dock.spacing
+                    verticalItemAlignment: Grid.AlignVCenter
+                    horizontalItemAlignment: Grid.AlignHCenter
 
                     Repeater {
                         model: dock.items
@@ -170,63 +235,105 @@ Variants {
                             id: cell
                             required property var modelData
                             required property int index
-                            // the icon's centre in the resting (unmagnified) layout: measuring the magnified one made the
-                            // size depend on itself (a binding loop warned on every mouse move)
-                            readonly property real cy: {
-                                const k = dock.items.length;
-                                const h = k * dock.icon + Math.max(0, k - 1) * col.spacing + 22;
-                                return (island.parent.height - h) / 2 + col.y + index * (dock.icon + col.spacing) + dock.icon / 2;
-                            }
-                            readonly property real d: Math.abs(win.mouseY - cy)
-                            readonly property real mag: AetherBarConfig.dockMagnify ? 1 + 0.42 * Math.max(0, 1 - d / (dock.icon * 2.2)) : 1
-                            readonly property bool running: !!modelData.tl
+                            readonly property string kind: modelData.kind
+                            readonly property real d: Math.abs(win.mouseAt - modelData.mid)
+                            readonly property real mag: kind === "app" && AetherBarConfig.dockMagnify ? 1 + 0.42 * Math.max(0, 1 - d / (dock.icon * 2.2)) : 1
+                            readonly property real len: modelData.len * (kind === "app" ? 0.85 + 0.15 * mag : 1)
+                            readonly property bool running: kind === "app" && !!modelData.tl
                             readonly property bool focused: running && modelData.tl.activated
-                            width: col.width
-                            height: dock.icon * (0.85 + 0.15 * mag)
+                            property real hop: 0
+                            width: dock.horiz ? len : dock.dockW
+                            height: dock.horiz ? dock.dockW : len
                             opacity: dock.stg(index)
-                            transform: Translate { x: (1 - dock.stg(cell.index)) * -24 }
+                            transform: Translate {
+                                x: dock.horiz ? 0 : (1 - dock.stg(cell.index)) * -24
+                                y: dock.horiz ? (1 - dock.stg(cell.index)) * 24 : 0
+                            }
 
-                            // open / focused marker on the outer edge
+                            // divider
                             Rectangle {
-                                x: 3
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 4
-                                height: cell.focused ? dock.icon * 0.55 : 6
-                                radius: 2
+                                visible: cell.kind === "sep"
+                                anchors.centerIn: parent
+                                width: dock.horiz ? 1 : dock.icon * 0.6
+                                height: dock.horiz ? dock.icon * 0.6 : 1
+                                color: Qt.alpha(AetherStyle.textMain, 0.18)
+                            }
+
+                            // open / focused marker: under the icon (bottom) or on the outer edge (left)
+                            Rectangle {
                                 visible: cell.running
+                                readonly property real l: cell.focused ? dock.icon * 0.55 : 6
+                                x: dock.horiz ? (parent.width - width) / 2 : 3
+                                y: dock.horiz ? parent.height - 7 : (parent.height - height) / 2
+                                width: dock.horiz ? l : 4
+                                height: dock.horiz ? 4 : l
+                                radius: 2
                                 color: cell.focused ? AetherStyle.primary : AetherStyle.textSub
+                                Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
                                 Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
                             }
                             IconImage {
-                                id: ic
+                                visible: cell.kind === "app"
                                 anchors.centerIn: parent
+                                anchors.horizontalCenterOffset: dock.horiz ? 0 : -dock.icon * (cell.mag - 1) * 0.3
+                                anchors.verticalCenterOffset: dock.horiz ? -2 : 0
                                 implicitSize: dock.icon
-                                source: dock.iconFor(cell.modelData)
+                                source: cell.kind === "app" ? dock.iconFor(cell.modelData) : ""
                                 scale: (ca.pressed ? 0.88 : 1) * cell.mag
-                                transformOrigin: Item.Left
-                                anchors.horizontalCenterOffset: -dock.icon * (cell.mag - 1) * 0.3
+                                transformOrigin: dock.horiz ? Item.Bottom : Item.Left
+                                transform: Translate {
+                                    x: dock.horiz ? 0 : cell.hop
+                                    y: dock.horiz ? -cell.hop : 0
+                                }
                                 Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            }
+                            // the pin button and the apps button
+                            Rectangle {
+                                visible: cell.kind === "pin" || cell.kind === "apps"
+                                readonly property bool on: cell.kind === "pin" && dock.cfg.dockKeep
+                                anchors.centerIn: parent
+                                width: dock.icon * 0.72
+                                height: width
+                                radius: width / 3
+                                color: on || ca.containsMouse ? AetherStyle.primaryContainer : Qt.alpha(AetherStyle.textMain, 0.08)
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: cell.kind === "pin" ? "push_pin" : "apps"
+                                    rotation: cell.kind === "pin" && !parent.on ? 45 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                                    font.family: "Material Symbols Rounded"
+                                    font.pixelSize: dock.icon * 0.4
+                                    color: parent.on || ca.containsMouse ? AetherStyle.textOnPrimaryContainer : AetherStyle.textMain
+                                }
                             }
                             // a small bounce when an app is launched
                             SequentialAnimation {
                                 id: bounce
-                                NumberAnimation { target: ic; property: "anchors.horizontalCenterOffset"; to: 14; duration: 160; easing.type: Easing.OutQuad }
-                                NumberAnimation { target: ic; property: "anchors.horizontalCenterOffset"; to: 0; duration: 420; easing.type: Easing.OutBounce }
+                                NumberAnimation { target: cell; property: "hop"; to: 14; duration: 160; easing.type: Easing.OutQuad }
+                                NumberAnimation { target: cell; property: "hop"; to: 0; duration: 420; easing.type: Easing.OutBounce }
                             }
                             MouseArea {
                                 id: ca
                                 anchors.fill: parent
+                                enabled: cell.kind !== "sep"
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                onEntered: {
-                                    nameTag.text = dock.nameFor(cell.modelData);
-                                    nameTag.cy = cell.cy;
+                                onEntered: dock.tip(cell.kind === "pin" ? (dock.cfg.dockKeep ? "Let the dock hide" : "Keep the dock out") : cell.kind === "apps" ? (dock.layout.cells.length <= 1 ? "Apps · right-click one in the dock to pin it" : "All apps") : dock.nameFor(cell.modelData), cell.modelData.mid)
+                                onPositionChanged: m => {
+                                    const p = cell.mapToItem(hover, m.x, m.y);
+                                    win.mouseAt = (dock.horiz ? p.x : p.y) - win.restStart;
                                 }
-                                onPositionChanged: m => win.mouseY = cell.mapToItem(hover, 0, m.y).y
                                 onClicked: m => {
                                     const it = cell.modelData;
-                                    if (m.button === Qt.RightButton) {
+                                    if (cell.kind === "pin") {
+                                        dock.cfg.dockKeep = !dock.cfg.dockKeep;
+                                        dock.tip(dock.cfg.dockKeep ? "Let the dock hide" : "Keep the dock out", it.mid);
+                                    } else if (cell.kind === "apps") {
+                                        dock.reveal = false;
+                                        ShellState.forScreen(dock.modelData).launcher = true;
+                                    } else if (m.button === Qt.RightButton) {
                                         const id = it.entry ? (it.entry.id || it.key) : it.key;
                                         AetherBarConfig.togglePin(String(id).replace(/\.desktop$/, ""));
                                     } else if (m.button === Qt.LeftButton && it.tl) {
@@ -239,55 +346,22 @@ Variants {
                             }
                         }
                     }
-
-                    // the apps button: the launcher
-                    Item {
-                        width: col.width
-                        height: dock.icon * 0.8
-                        visible: true
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: dock.icon * 0.72
-                            height: width
-                            radius: width / 3
-                            color: la.containsMouse ? AetherStyle.primaryContainer : Qt.alpha(AetherStyle.textMain, 0.08)
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: "apps"
-                                font.family: "Material Symbols Rounded"
-                                font.pixelSize: dock.icon * 0.4
-                                color: la.containsMouse ? AetherStyle.textOnPrimaryContainer : AetherStyle.textMain
-                            }
-                        }
-                        MouseArea {
-                            id: la
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: {
-                                nameTag.text = dock.items.length === 0 ? "Apps · right-click one in the dock to pin it" : "All apps";
-                                nameTag.cy = island.y + col.y + parent.y + height / 2;
-                            }
-                            onClicked: {
-                                dock.reveal = false;
-                                ShellState.forScreen(dock.modelData).launcher = true;
-                            }
-                        }
-                    }
                 }
             }
         }
 
-        // the hovered app's name, beside the island (its own small window so the island's stays narrow)
+        // the hovered app's name, above the island (bottom) or beside it (left): its own small window so the
+        // island's stays tight
         PanelWindow {
             screen: dock.modelData
-            visible: win.visible && hover.containsMouse && nameTag.text !== "" && win.mouseY > 0
+            visible: win.visible && hover.containsMouse && nameTag.text !== "" && win.mouseAt > -500
             color: "transparent"
             anchors.left: true
-            anchors.top: true
-            margins.left: dock.dockW + 18
-            margins.top: Math.max(0, ((dock.modelData.height || 900) - win.implicitHeight) / 2 + nameTag.cy - 16)
+            anchors.top: !dock.horiz
+            anchors.bottom: dock.horiz
+            margins.left: dock.horiz ? Math.max(0, (dock.scrW - win.implicitWidth) / 2 + win.restStart + nameTag.mid - implicitWidth / 2) : dock.dockW + 18
+            margins.top: dock.horiz ? 0 : Math.max(0, (dock.scrH - win.implicitHeight) / 2 + win.restStart + nameTag.mid - 16)
+            margins.bottom: dock.horiz ? dock.dockW + 10 + dock.icon * 0.45 + 14 : 0
             implicitWidth: nameTag.implicitWidth + 24
             implicitHeight: 32
             exclusionMode: ExclusionMode.Ignore
@@ -299,7 +373,7 @@ Variants {
                 color: AetherStyle.palette.m3inverseSurface
                 Text {
                     id: nameTag
-                    property real cy: 0
+                    property real mid: 0
                     anchors.centerIn: parent
                     color: AetherStyle.palette.m3inverseOnSurface
                     font.pixelSize: 13

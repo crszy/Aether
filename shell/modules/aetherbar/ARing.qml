@@ -1,0 +1,68 @@
+// Aether shell (AGPL-3.0-or-later). A progress ring (0-100) with an icon or text in the middle.
+import QtQuick
+import QtQuick.Shapes
+import qs.services
+
+Item {
+    id: r
+    property real value: 0             // 0-100
+    property real size: 26
+    property real thickness: 3
+    property color colour: value > 85 ? AetherStyle.errorAccent : AetherStyle.primary
+    property color track: Qt.alpha(AetherStyle.textMain, 0.15)
+    property string icon: ""
+    property string label: ""
+    property real iconSize: size * 0.48
+    property color iconColour: AetherStyle.textMain
+    implicitWidth: size
+    implicitHeight: size
+    property real shown: value
+    Behavior on shown { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+
+    Shape {
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: r.track
+            strokeWidth: r.thickness
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            PathAngleArc {
+                centerX: r.size / 2
+                centerY: r.size / 2
+                radiusX: (r.size - r.thickness) / 2
+                radiusY: radiusX
+                startAngle: 0
+                sweepAngle: 360
+            }
+        }
+        ShapePath {
+            strokeColor: r.colour
+            strokeWidth: r.thickness
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            PathAngleArc {
+                centerX: r.size / 2
+                centerY: r.size / 2
+                radiusX: (r.size - r.thickness) / 2
+                radiusY: radiusX
+                startAngle: -90
+                sweepAngle: 360 * Math.max(0, Math.min(100, r.shown)) / 100
+            }
+        }
+    }
+    ASym {
+        visible: r.icon !== ""
+        anchors.centerIn: parent
+        text: r.icon
+        size: r.iconSize
+        color: r.iconColour
+    }
+    ATxt {
+        visible: r.label !== ""
+        anchors.centerIn: parent
+        text: r.label
+        font.pixelSize: r.size * 0.22
+        font.weight: Font.Bold
+    }
+}

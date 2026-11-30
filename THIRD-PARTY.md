@@ -11,6 +11,7 @@
 | `cli/` | [Caelestia CLI](https://github.com/caelestia-dots/cli) | GPL-3.0 (`cli/LICENSE`) |
 | `engine/` | [Quickshell](https://github.com/outfoxxed/quickshell) via [quickshell-windows](https://github.com/nunreasonable/quickshell-windows) | LGPL-3.0 (`engine/LICENSE`, `engine/LICENSE-GPL`) |
 | `aetherwm/` | [komorebi](https://github.com/LGUG2Z/komorebi) (blueprint, via [cipheroute/komorebi](https://github.com/cipheroute/komorebi)) | Komorebi License 2.0.0 (`aetherwm/LICENSE.md`) |
+| `shell/assets/shell-files/ambxst/` (a Windows version of one file); the look of the bottom dock (`shell/modules/aetherbar/AetherDock.qml`, written for Aether) | [Ambxst](https://github.com/Axenide/Ambxst) | AGPL-3.0 |
 | `tools/m3shapes/` | Material 3 shapes | Apache-2.0 (`tools/m3shapes/LICENSE`) |
 | `cli\python\` (installer only, not in git) | [Python 3.12.10 embeddable](https://www.python.org/downloads/release/python-31210/) with [Pillow](https://github.com/python-pillow/Pillow) 13.0.0 and [materialyoucolor](https://github.com/T-Dynamos/materialyoucolor-python) 3.0.4 | PSF-2.0 (`cli\python\LICENSE.txt`); Pillow: MIT-CMU (HPND); materialyoucolor: MIT |
 

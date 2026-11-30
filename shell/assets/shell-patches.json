@@ -1,14 +1,34 @@
 {
-  "_about": "Windows fixes install-config.ps1 applies to known Quickshell shells after every download / update (by repo link). Each patch: file (relative to the folder with shell.qml), find (exact text), replace, why (shown while installing). Keep them tiny; real fixes belong in Aether's Quickshell. \"keybinds\": binds written to <config>/defaults/windows/keybinds.json when it has none (Aether's format; ipc targets may use {screen}), plus Super+Escape = back to Aether. \"wallpaper\": true copies AetherWallpaper.qml next to shell.qml (a patch must add AetherWallpaper {}). Replace texts may use {cpu} {gpu} {ram} {os} {osVersion} {user} {userPicture} (this PC's, filled in at install).",
+  "_about": "Windows fixes install-config.ps1 applies to known Quickshell shells after every download / update (by repo link). Each patch: file (relative to the folder with shell.qml), find (exact text), replace, why (shown while installing). Keep them tiny; real fixes belong in Aether's Quickshell. \"keybinds\": binds written to <config>/defaults/windows/keybinds.json when it has none (Aether's format; ipc targets may use {screen}), plus Super+Escape = back to Aether. \"files\": [{from, to, why}] swaps a whole file for a Windows version kept under assets/shell-files (put back before every git pull, swapped in again after). \"wallpaper\": true copies AetherWallpaper.qml next to shell.qml (a patch must add AetherWallpaper {}). Replace texts may use {cpu} {gpu} {ram} {os} {osVersion} {user} {userPicture} (this PC's, filled in at install).",
   "shells": [
     {
       "url": "https://github.com/axenide/ambxst",
+      "wallpaper": true,
+      "files": [
+        {
+          "from": "ambxst/BackendService.qml",
+          "to": "modules/services/BackendService.qml",
+          "why": "Ambxst's Linux helper program is answered in-process on Windows (workspaces, windows, stats, clipboard, weather, saved settings)"
+        }
+      ],
       "patches": [
         {
           "file": "modules/services/AppSearch.qml",
           "find": "        iconCache[value] = candidate;\n        return \"image://icon/application-x-executable\";",
           "replace": "        iconCache[value] = candidate;\n        // Aether (Windows): its Linux helper isn't there to look icons up; Quickshell draws the app's own icon\n        return \"image://icon/\" + value;",
           "why": "app icons come from Windows (Ambxst's Linux helper isn't there)"
+        },
+        {
+          "file": "shell.qml",
+          "find": "            id: wallpaperLoader\n            active: true",
+          "replace": "            id: wallpaperLoader\n            active: false // Aether (Windows): its wallpaper picker scans a Linux folder; AetherWallpaper draws yours",
+          "why": "Ambxst's own wallpaper (Linux-only) steps aside"
+        },
+        {
+          "file": "shell.qml",
+          "find": "ShellRoot {\n    id: root\n",
+          "replace": "ShellRoot {\n    id: root\n\n    AetherWallpaper {} // Aether (Windows): your Aether wallpaper under it\n",
+          "why": "your Aether wallpaper under it"
         }
       ],
       "keybinds": [

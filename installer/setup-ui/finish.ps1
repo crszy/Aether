@@ -1,6 +1,6 @@
 # Last step of Aether's setup (run by setup-ui/shell.qml after the files are copied): shortcuts, start with
 # Windows, and the Settings > Apps entry. Current user only, no administrator.
-param([string]$Dir, [string]$StartMenu = '1', [string]$Desktop = '0', [string]$Autostart = '0')
+param([string]$Dir, [string]$StartMenu = '1', [string]$Desktop = '0', [string]$Autostart = '0', [string]$Version = '')
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $Dir 'Caelestia.exe'
 if (-not (Test-Path $exe)) { exit 2 }
@@ -23,6 +23,8 @@ if ($StartMenu -eq '1') {
     Link (Join-Path $menu 'Aether Shell settings.lnk') $exe '--settings' 'Aether Shell settings'
     $un = Join-Path $Dir 'AetherUninstall.exe'
     if (Test-Path $un) { Link (Join-Path $menu 'Uninstall Aether Shell.lnk') $un '' 'Remove Aether Shell' }
+    $upd = Join-Path $Dir 'AetherUpdate.exe'
+    if (Test-Path $upd) { Link (Join-Path $menu 'Check for Aether updates.lnk') $upd '--now' 'Check for a new version of Aether' }
 }
 if ($Desktop -eq '1') {
     Link (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Aether Shell.lnk') $exe '' 'Aether Shell - Linux shells on Windows'
@@ -35,7 +37,7 @@ else { Remove-ItemProperty $run -Name 'Caelestia' -ErrorAction SilentlyContinue 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell'  # not "Aether": another program uses it
 New-Item -Path $key -Force | Out-Null
 $size = [int]((Get-ChildItem $Dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
-$values = @{ DisplayName = 'Aether Shell'; DisplayIcon = $exe; DisplayVersion = '1.0'; Publisher = 'Aether Shell'; InstallLocation = $Dir;
+$values = @{ DisplayName = 'Aether Shell'; DisplayIcon = $exe; DisplayVersion = $(if ($Version) { $Version } else { '1.0' }); Publisher = 'Aether Shell'; InstallLocation = $Dir;
              UninstallString = "`"$(Join-Path $Dir 'AetherUninstall.exe')`"" }
 foreach ($k in $values.Keys) { Set-ItemProperty $key -Name $k -Value $values[$k] }
 New-ItemProperty $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null

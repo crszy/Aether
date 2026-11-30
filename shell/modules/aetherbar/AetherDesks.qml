@@ -1,0 +1,118 @@
+// Aether shell (AGPL-3.0-or-later). Named desktops: each Windows virtual desktop (= workspace) can have a name
+// and a wallpaper of its own (the Desktops bar widget's right-click menu sets them; aether-bar.json keeps them
+// in deskNames / deskWalls). Switching desktop changes the wallpaper (desktops without one get the wallpaper you
+// last picked for all), and with `deskToast` the desktop's name pops up at the bottom of the screen.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.services
+
+Scope {
+    id: root
+    readonly property var cfg: AetherBarConfig
+    readonly property int ws: Hypr.activeWsId
+    property bool applying: false
+
+    function norm(p) {
+        return Wallpapers.norm(String(p || "").replace(/^file:\/+/, ""));
+    }
+    function apply() {
+        const own = cfg.deskWall(ws);
+        const want = own !== "" ? own : cfg.baseWall;
+        if (want !== "" && norm(want) !== norm(Wallpapers.actualCurrent)) {
+            applying = true;
+            Wallpapers.setWallpaper(want);
+            applyT.restart();
+        }
+    }
+    Timer {
+        id: applyT
+        interval: 1500
+        onTriggered: root.applying = false
+    }
+
+    Component.onCompleted: {
+        if (cfg.deskWall(ws) === "")
+            cfg.baseWall = Wallpapers.actualCurrent;
+        apply();
+    }
+    onWsChanged: {
+        apply();
+        if (cfg.deskToast) {
+            toast.text = cfg.deskName(ws);
+            toast.show();
+        }
+    }
+    // a wallpaper picked some other way while on a desktop with no wallpaper of its own becomes the shared one
+    Connections {
+        target: Wallpapers
+        function onActualCurrentChanged() {
+            if (!root.applying && root.cfg.deskWall(root.ws) === "")
+                root.cfg.baseWall = Wallpapers.actualCurrent;
+        }
+    }
+    Connections {
+        target: root.cfg
+        function onDeskWallsChanged() {
+            root.apply();
+        }
+    }
+
+    // ---- the toast ----
+    QtObject {
+        id: toast
+        property string text: ""
+        property real t: 0
+        function show() {
+            t = 1;
+            hideT.restart();
+        }
+    }
+    Timer {
+        id: hideT
+        interval: 1400
+        onTriggered: toast.t = 0
+    }
+
+    Variants {
+        model: root.cfg.deskToast ? Screens.screens : []
+        PanelWindow {
+            id: tw
+            required property ShellScreen modelData
+            property real t: toast.t
+            Behavior on t { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            screen: modelData
+            visible: t > 0.01
+            color: "transparent"
+            anchors { bottom: true; left: true; right: true }
+            implicitHeight: 110
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "aether-desktoast"
+            mask: Region {}
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height - height - 40 + (1 - tw.t) * 24
+                opacity: tw.t
+                scale: 0.9 + 0.1 * tw.t
+                width: tr.implicitWidth + 40
+                height: 46
+                radius: 23
+                color: "#000000"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.08)
+                Row {
+                    id: tr
+                    anchors.centerIn: parent
+                    spacing: 10
+                    ASym { anchors.verticalCenter: parent.verticalCenter; text: "desktop_windows"; size: 18; color: AetherStyle.primary }
+                    ATxt { anchors.verticalCenter: parent.verticalCenter; text: toast.text; font.pixelSize: 15; font.weight: Font.Bold; color: "#ffffff" }
+                    ATxt { anchors.verticalCenter: parent.verticalCenter; text: root.ws; font.pixelSize: 12; color: Qt.rgba(1, 1, 1, 0.5) }
+                }
+            }
+        }
+    }
+}

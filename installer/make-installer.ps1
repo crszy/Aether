@@ -16,6 +16,10 @@ if (-not $NoStage) { & "$here\stage-aether.ps1" }
 & $csc /nologo /target:winexe /optimize+ /define:UNINSTALL "/win32icon:$ico" @refs "/out:$dist\Aether\AetherUninstall.exe" "$here\AetherSetup.cs"
 if ($LASTEXITCODE) { throw 'uninstaller build failed' }
 
+# updater (no payload): checks GitHub for a newer release and runs its AetherSetup.exe --update <install folder>
+& $csc /nologo /target:winexe /optimize+ /define:UPDATER "/win32icon:$ico" @refs "/out:$dist\Aether\AetherUpdate.exe" "$here\AetherSetup.cs"
+if ($LASTEXITCODE) { throw 'updater build failed' }
+
 # payload
 $zip = "$dist\payload.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

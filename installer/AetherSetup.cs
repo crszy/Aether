@@ -1,9 +1,17 @@
-// Aether's installer (AetherSetup.exe) and uninstaller (built with /define:UNINSTALL as AetherUninstall.exe).
+// Aether's installer (AetherSetup.exe), uninstaller (built with /define:UNINSTALL as AetherUninstall.exe) and updater
+// (built with /define:UPDATER as AetherUpdate.exe).
 // C# 5 / .NET Framework 4.x, built with the csc.exe that ships with Windows (make-installer.ps1).
+// The version is Paths.Version below - bump it (and the GitHub release tag, vX.Y.Z) for every release.
 // Installs for the current user only (no administrator): %LOCALAPPDATA%\Programs\Aether by default.
 // The program files ride inside the exe as the "payload.zip" resource.
 using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
@@ -23,12 +31,36 @@ namespace AetherSetup
             Application.SetCompatibleTextRenderingDefault(false);
 #if UNINSTALL
             Application.Run(new UninstallForm());
+#elif UPDATER
+            Updater.Run(args);
 #else
             // AetherSetup.exe --unpack-only <folder>: only unpacks (no shortcuts, registry or settings) - for testing
             if (args.Length == 2 && args[0] == "--unpack-only")
             {
                 SetupForm.Unpack(args[1], null);
                 return;
+            }
+            // AetherSetup.exe --update <folder> [--wait <pid>]: what AetherUpdate.exe runs - replaces the program in an
+            // existing install, keeps shortcuts and settings, and starts Aether again. No setup window.
+            if (args.Length >= 2 && args[0] == "--update")
+            {
+                string dir = Path.GetFullPath(args[1]);
+                int wait = 0;
+                if (args.Length == 4 && args[2] == "--wait")
+                    int.TryParse(args[3], out wait);
+                if (Paths.IsAetherInstall(dir))
+                {
+                    if (wait > 0)
+                        try { Process.GetProcessById(wait).WaitForExit(30000); } catch (Exception) { }
+                    SplashForm up = new SplashForm(dir);
+                    Application.Run(up);
+                    if (up.Error == null)
+                        return;
+                    MessageBox.Show("Aether could not be updated:\n" + up.Error + "\n\nThe version you had is still installed. You can run AetherSetup.exe by hand instead.",
+                        "Aether update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                // not an install we know: the normal setup asks where to put it
             }
             // the real setup: unpack to a temp folder behind a splash, then run setup-ui (QML) with that folder's
             // own Quickshell. "--classic" (or the QML setup failing to start) = the plain form below.
@@ -45,15 +77,23 @@ namespace AetherSetup
         }
     }
 
-#if !UNINSTALL
+#if !UNINSTALL && !UPDATER
     // borderless splash: the wordmark and a thin progress line while the files unpack to %TEMP%
     partial class SplashForm : Form
     {
         public bool Fallback;
+        public string Error;      // update mode: why it failed (null = it worked)
+        readonly string updateDir; // update mode: the install to replace (no setup window)
         string temp;
         int percent;
         readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer();
         float phase;
+
+        public SplashForm(string updateDir) : this()
+        {
+            this.updateDir = updateDir;
+            message = "Updating Aether to " + Paths.Version + "…";
+        }
 
         public SplashForm()
         {
@@ -135,6 +175,12 @@ namespace AetherSetup
                     }
                 }
 
+                if (updateDir != null)
+                {
+                    Update(updateDir);
+                    return;
+                }
+
                 string qs = Path.Combine(temp, "qs", "qsw.exe");
                 string ui = Path.Combine(temp, "config", "AetherSetup.qml"); // Caelestia's config folder, so it uses its parts
                 if (!File.Exists(qs) || !File.Exists(ui))
@@ -161,9 +207,12 @@ namespace AetherSetup
                 if (File.Exists(plan))
                     Install(plan);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                Fallback = true;
+                if (updateDir != null)
+                    Error = ex.Message;
+                else
+                    Fallback = true;
             }
             finally
             {
@@ -175,7 +224,7 @@ namespace AetherSetup
     }
 #endif
 
-#if !UNINSTALL
+#if !UNINSTALL && !UPDATER
     partial class SplashForm
     {
         string message = "Getting everything ready…";
@@ -196,15 +245,57 @@ namespace AetherSetup
             percent = 100;
             Say("Installing…");
 
+            string old = MoveIntoPlace(target);
+
+            string settings = plan.ContainsKey("settingsJson") ? plan["settingsJson"] as string : null;
+            if (!string.IsNullOrEmpty(settings))
+            {
+                string cfg = (string)plan["configDir"];
+                Directory.CreateDirectory(cfg);
+                File.WriteAllText(Path.Combine(cfg, "windows.json"), settings);
+            }
+
+            Say("Shortcuts…");
+            string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(target, "setup-ui", "finish.ps1") + "\" -Dir \"" + target + "\"" +
+                " -Version " + Paths.Version + " -StartMenu " + ((bool)plan["startMenu"] ? "1" : "0") + " -Desktop " + ((bool)plan["desktop"] ? "1" : "0") + " -Autostart " + ((bool)plan["autostart"] ? "1" : "0");
+            Process fin = Process.Start(new ProcessStartInfo("powershell.exe", args) { CreateNoWindow = true, UseShellExecute = false });
+            fin.WaitForExit();
+
+            if ((bool)plan["tiling"])
+                Process.Start(new ProcessStartInfo("cmd.exe", "/c start \"AetherWM\" powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" +
+                    Path.Combine(target, "extras", "aether-tiling", "build-aether-tiling.ps1") + "\" -Yes") { UseShellExecute = false });
+
+            Say("Starting Aether…");
+            Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
+
+            // the previous install (only if it really was one) goes once Aether is running from the new one
+            if (old != null && Paths.IsAetherInstall(old))
+                try { Directory.Delete(old, true); } catch (Exception) { }
+            Thread.Sleep(1500);
+        }
+
+        // stops Aether in target, moves the old install aside (returned, or null) and the unpacked temp copy into its
+        // place. If the new copy cannot go in, the old one is put back and it throws.
+        string MoveIntoPlace(string target)
+        {
             Paths.StopRunning(target);
             string old = null;
             if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).GetEnumerator().MoveNext())
             {
                 // only ever replace an Aether Shell install - never a folder that belongs to something else
-                if (!File.Exists(Path.Combine(target, "Caelestia.exe")) || !File.Exists(Path.Combine(target, "qs", "qs.exe")))
+                if (!Paths.IsAetherInstall(target))
                     throw new Exception(target + " already holds another program - pick an empty folder.");
                 old = target + ".old-" + DateTime.Now.Ticks;
-                Directory.Move(target, old);
+                // Aether's watcher (Caelestia.exe --watch) leaves a moment after the shell: give it time
+                Exception last = null;
+                for (int i = 0; i < 40; i++)
+                {
+                    try { Directory.Move(target, old); last = null; break; }
+                    catch (IOException e) { last = e; Thread.Sleep(250); }
+                    catch (UnauthorizedAccessException e) { last = e; Thread.Sleep(250); }
+                }
+                if (last != null)
+                    throw new Exception("a program is still using files in " + target + " (" + last.Message + ")");
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             bool moved = false;
@@ -220,36 +311,44 @@ namespace AetherSetup
                 Process rc = Process.Start(new ProcessStartInfo("robocopy.exe", "\"" + temp + "\" \"" + target + "\" /E /MT:16 /NFL /NDL /NJH /NJS /NP") { CreateNoWindow = true, UseShellExecute = false });
                 rc.WaitForExit();
                 if (rc.ExitCode >= 8)
+                {
+                    // put the old install back so Aether still works
+                    if (old != null)
+                        try { if (Directory.Exists(target)) Directory.Delete(target, true); Directory.Move(old, target); } catch (Exception) { }
                     throw new Exception("copy failed");
+                }
             }
             else
             {
                 temp = null; // it is the installed copy now
             }
+            return old;
+        }
 
-            string settings = plan.ContainsKey("settingsJson") ? plan["settingsJson"] as string : null;
-            if (!string.IsNullOrEmpty(settings))
+        // update mode: the new program into an existing install. Shortcuts, autostart and settings stay as they are;
+        // AetherWM's build lives outside the folder (%LOCALAPPDATA%\AetherShell\aetherwm) and stays too.
+        void Update(string target)
+        {
+            percent = 100;
+            Say("Closing Aether…");
+            string old;
+            try
             {
-                string cfg = (string)plan["configDir"];
-                Directory.CreateDirectory(cfg);
-                File.WriteAllText(Path.Combine(cfg, "windows.json"), settings);
+                old = MoveIntoPlace(target);
+            }
+            catch (Exception)
+            {
+                // Aether was stopped for the update: bring the old one back before reporting
+                if (Paths.IsAetherInstall(target))
+                    try { Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false }); } catch (Exception) { }
+                throw;
             }
 
-            Say("Shortcuts…");
-            string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(target, "setup-ui", "finish.ps1") + "\" -Dir \"" + target + "\"" +
-                " -StartMenu " + ((bool)plan["startMenu"] ? "1" : "0") + " -Desktop " + ((bool)plan["desktop"] ? "1" : "0") + " -Autostart " + ((bool)plan["autostart"] ? "1" : "0");
-            Process fin = Process.Start(new ProcessStartInfo("powershell.exe", args) { CreateNoWindow = true, UseShellExecute = false });
-            fin.WaitForExit();
+            Paths.WriteAppsEntry(target);
 
-            if ((bool)plan["tiling"])
-                Process.Start(new ProcessStartInfo("cmd.exe", "/c start \"AetherWM\" powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" +
-                    Path.Combine(target, "extras", "aether-tiling", "build-aether-tiling.ps1") + "\" -Yes") { UseShellExecute = false });
-
-            Say("Starting Aether…");
+            Say("Starting Aether " + Paths.Version + "…");
             Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
-
-            // the previous install (only if it really was one) goes once Aether is running from the new one
-            if (old != null && File.Exists(Path.Combine(old, "Caelestia.exe")) && File.Exists(Path.Combine(old, "qs", "qs.exe")))
+            if (old != null && Paths.IsAetherInstall(old))
                 try { Directory.Delete(old, true); } catch (Exception) { }
             Thread.Sleep(1500);
         }
@@ -309,6 +408,31 @@ namespace AetherSetup
         public const string AppName = "Aether Shell"; // not "Aether": another program uses that name
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell"; // not "Aether": another program uses it
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        public const string Version = "2.3.0";        // this build; releases are tagged v<Version> on GitHub
+        public const string Repo = "crszy/Aether";    // where AetherUpdate.exe looks for new releases
+
+        // a folder that really is an Aether install (the only kind setup replaces or uninstall removes)
+        public static bool IsAetherInstall(string dir)
+        {
+            return File.Exists(Path.Combine(dir, "Caelestia.exe")) && File.Exists(Path.Combine(dir, "qs", "qs.exe"));
+        }
+
+        // the Settings > Apps entry (keeps what is there, sets the version and location)
+        public static void WriteAppsEntry(string dir)
+        {
+            string exe = Path.Combine(dir, "Caelestia.exe");
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            {
+                k.SetValue("DisplayName", "Aether Shell");
+                k.SetValue("DisplayIcon", exe);
+                k.SetValue("DisplayVersion", Version);
+                k.SetValue("Publisher", "Aether Shell");
+                k.SetValue("InstallLocation", dir);
+                k.SetValue("UninstallString", "\"" + Path.Combine(dir, "AetherUninstall.exe") + "\"");
+                k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            }
+        }
 
         public static string DefaultDir()
         {
@@ -397,7 +521,7 @@ namespace AetherSetup
         }
     }
 
-#if !UNINSTALL
+#if !UNINSTALL && !UPDATER
     class SetupForm : AetherForm
     {
         TextBox dirBox;
@@ -553,6 +677,9 @@ namespace AetherSetup
                     string un = Path.Combine(dir, "AetherUninstall.exe");
                     if (File.Exists(un))
                         Paths.Shortcut(Path.Combine(Paths.StartMenuDir(), "Uninstall Aether Shell.lnk"), un, "", un, "Remove Aether");
+                    string upd = Path.Combine(dir, "AetherUpdate.exe");
+                    if (File.Exists(upd))
+                        Paths.Shortcut(Path.Combine(Paths.StartMenuDir(), "Check for Aether updates.lnk"), upd, "--now", exe, "Check for a new version of Aether");
                 }
                 if (dt)
                     Paths.Shortcut(Paths.DesktopLink(), exe, "", exe, "Aether - Linux shells on Windows");
@@ -563,17 +690,7 @@ namespace AetherSetup
                 }
 
                 // Settings > Apps entry
-                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Paths.UninstallKey))
-                {
-                    k.SetValue("DisplayName", "Aether Shell");
-                    k.SetValue("DisplayIcon", exe);
-                    k.SetValue("DisplayVersion", "2.3.0");
-                    k.SetValue("Publisher", "Aether Shell");
-                    k.SetValue("InstallLocation", dir);
-                    k.SetValue("UninstallString", "\"" + Path.Combine(dir, "AetherUninstall.exe") + "\"");
-                    k.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                    k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-                }
+                Paths.WriteAppsEntry(dir);
 
                 // first start: the "Make it yours" setup, with the video behind the settings. An existing
                 // windows.json (someone who already uses Caelestia/Aether) is left exactly as it is.
@@ -607,7 +724,7 @@ namespace AetherSetup
             }
         }
     }
-#else
+#elif UNINSTALL
     class UninstallForm : AetherForm
     {
         Label status;
@@ -663,6 +780,306 @@ namespace AetherSetup
             }
             status.Text = "Aether is removed.";
             remove.Visible = false;
+        }
+    }
+#endif
+
+#if UPDATER
+    // AetherUpdate.exe (next to Caelestia.exe): looks at the latest GitHub release and, when it is newer than this
+    // build, offers to install it - it downloads that release's AetherSetup.exe and runs it with --update <this folder>.
+    //   AetherUpdate.exe --check   quiet, what the launcher runs when Aether starts: at most once a day, a minute
+    //                              after start; shows nothing unless there is a new version you have not skipped
+    //   AetherUpdate.exe --now     (or no argument) the Start menu "Check for Aether updates": always answers
+    // Automatic checks off: HKCU\Software\AetherShell\Updater, DWORD Off = 1.
+    static class Updater
+    {
+        public const string StateKey = @"Software\AetherShell\Updater";
+
+        public class Release
+        {
+            public string Version, Tag, Notes, Page, Url, Digest;
+            public long Size;
+        }
+
+        public static void Run(string[] args)
+        {
+            bool manual = args.Length == 0 || args[0] != "--check";
+            bool first;
+            using (Mutex one = new Mutex(true, @"Local\AetherShellUpdate", out first))
+            {
+                if (!first)
+                    return; // a check is already running
+                if (!manual)
+                {
+                    if (GetInt("Off") == 1 || !Due())
+                        return;
+                    Thread.Sleep(60000);
+                }
+
+                Release r = null;
+                string error = null;
+                try { r = Latest(); }
+                catch (Exception ex) { error = ex.Message; }
+                if (r != null && !manual)
+                    SetString("LastCheck", DateTime.UtcNow.Ticks.ToString());
+
+                if (r == null || Compare(r.Version, Paths.Version) <= 0)
+                {
+                    if (manual)
+                        MessageBox.Show(error != null ? "Could not check for updates:\n" + error : "You have the latest Aether (" + Paths.Version + ").",
+                            "Aether", MessageBoxButtons.OK, error != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                    return;
+                }
+                if (!manual && r.Version == GetString("Skip"))
+                    return;
+                Application.Run(new UpdateForm(r, manual));
+            }
+        }
+
+        static bool Due()
+        {
+            long last;
+            if (!long.TryParse(GetString("LastCheck"), out last))
+                return true;
+            return DateTime.UtcNow - new DateTime(last, DateTimeKind.Utc) > TimeSpan.FromHours(20);
+        }
+
+        // the newest release that is not a draft or a pre-release, with its AetherSetup.exe
+        static Release Latest()
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2 (GitHub needs it; .NET 4 may not default to it)
+            using (WebClient wc = new WebClient())
+            {
+                wc.Encoding = Encoding.UTF8;
+                wc.Headers[HttpRequestHeader.UserAgent] = "AetherUpdate/" + Paths.Version;
+                wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json";
+                string json = wc.DownloadString("https://api.github.com/repos/" + Paths.Repo + "/releases/latest");
+                Dictionary<string, object> d = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }
+                    .Deserialize<Dictionary<string, object>>(json);
+                Release r = new Release();
+                r.Tag = d["tag_name"] as string ?? "";
+                r.Version = r.Tag.TrimStart('v', 'V');
+                r.Notes = d.ContainsKey("body") ? d["body"] as string : null;
+                r.Page = d.ContainsKey("html_url") ? d["html_url"] as string : null;
+                IEnumerable assets = d.ContainsKey("assets") ? d["assets"] as IEnumerable : null;
+                if (assets != null)
+                    foreach (object o in assets)
+                    {
+                        Dictionary<string, object> a = o as Dictionary<string, object>;
+                        if (a == null || !string.Equals(a["name"] as string, "AetherSetup.exe", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        r.Url = a["browser_download_url"] as string;
+                        r.Size = Convert.ToInt64(a["size"]);
+                        r.Digest = a.ContainsKey("digest") ? a["digest"] as string : null;
+                    }
+                if (r.Url == null)
+                    throw new Exception("the latest release (" + r.Tag + ") has no AetherSetup.exe");
+                return r;
+            }
+        }
+
+        // 2.10.0 > 2.9.1; anything after '-' or '+' is ignored
+        public static int Compare(string a, string b)
+        {
+            string[] x = a.Split('-', '+')[0].Split('.'), y = b.Split('-', '+')[0].Split('.');
+            for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
+            {
+                int p = 0, q = 0;
+                if (i < x.Length) int.TryParse(x[i], out p);
+                if (i < y.Length) int.TryParse(y[i], out q);
+                if (p != q)
+                    return p.CompareTo(q);
+            }
+            return 0;
+        }
+
+        public static string GetString(string name)
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(StateKey))
+                return k == null ? null : k.GetValue(name) as string;
+        }
+        static int GetInt(string name)
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(StateKey))
+            {
+                object v = k == null ? null : k.GetValue(name);
+                return v is int ? (int)v : 0;
+            }
+        }
+        public static void SetString(string name, string value)
+        {
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(StateKey))
+                k.SetValue(name, value);
+        }
+    }
+
+    class UpdateForm : AetherForm
+    {
+        readonly Updater.Release release;
+        readonly string dir = Path.GetDirectoryName(Application.ExecutablePath);
+        ProgressBar bar;
+        Label status;
+        Button update, later, skip;
+        WebClient web;
+        string file;
+        readonly bool activate;
+
+        // the automatic check must not take the focus (a game or a full-screen app may be in front)
+        protected override bool ShowWithoutActivation { get { return !activate; } }
+
+        public UpdateForm(Updater.Release r, bool activate) : base("Aether " + r.Version + " is out",
+            "You have " + Paths.Version + ". Updating closes Aether for a moment and starts the new one.\nYour settings, shortcuts and AetherWM stay as they are.")
+        {
+            release = r;
+            this.activate = activate;
+
+            TextBox notes = new TextBox();
+            notes.Multiline = true;
+            notes.ReadOnly = true;
+            notes.ScrollBars = ScrollBars.Vertical;
+            notes.BorderStyle = BorderStyle.None;
+            notes.BackColor = Theme.Card;
+            notes.ForeColor = Theme.Text;
+            notes.Font = new Font("Segoe UI", 9.5f);
+            notes.Location = new Point(0, 0);
+            notes.Size = new Size(576, 196);
+            string text = string.IsNullOrEmpty(r.Notes) ? "No release notes." : r.Notes.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            notes.Text = text.Length > 6000 ? text.Substring(0, 6000) + "\r\n…" : text;
+            Body.Controls.Add(notes);
+
+            bar = new ProgressBar();
+            bar.Location = new Point(0, 212);
+            bar.Size = new Size(576, 8);
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Visible = false;
+            Body.Controls.Add(bar);
+
+            status = Theme.MakeLabel(r.Size > 0 ? "Download: " + (r.Size / 1048576) + " MB" : "", 9.5f, Theme.Sub, false);
+            status.Location = new Point(0, 230);
+            status.MaximumSize = new Size(576, 0);
+            Body.Controls.Add(status);
+
+            skip = Theme.MakeButton("Skip this version", false);
+            skip.Location = new Point(106, 276);
+            skip.Click += delegate { Updater.SetString("Skip", release.Version); Close(); };
+            Body.Controls.Add(skip);
+
+            later = Theme.MakeButton("Later", false);
+            later.Location = new Point(266, 276);
+            later.Click += delegate { Close(); };
+            Body.Controls.Add(later);
+
+            update = Theme.MakeButton("Update now", true);
+            update.Location = new Point(426, 276);
+            update.Click += delegate { Download(); };
+            Body.Controls.Add(update);
+            AcceptButton = update;
+
+            FormClosing += delegate { if (web != null) web.CancelAsync(); };
+        }
+
+        void Fail(string why)
+        {
+            status.Text = why;
+            status.ForeColor = Color.FromArgb(255, 180, 171);
+            bar.Visible = false;
+            update.Text = "Try again";
+            update.Enabled = later.Enabled = skip.Enabled = true;
+        }
+
+        void Download()
+        {
+            // only an installed Aether (this exe next to Caelestia.exe) can be updated in place
+            if (!Paths.IsAetherInstall(dir))
+            {
+                if (release.Page != null)
+                    try { Process.Start(release.Page); } catch (Exception) { }
+                Fail("This copy of Aether is not an installed one - download the new version from the release page.");
+                return;
+            }
+            update.Enabled = later.Enabled = skip.Enabled = false;
+            bar.Visible = true;
+            bar.Value = 0;
+            status.ForeColor = Theme.Sub;
+            status.Text = "Downloading…";
+
+            string folder = Path.Combine(Path.GetTempPath(), "AetherUpdate");
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception) { }
+            Directory.CreateDirectory(folder);
+            file = Path.Combine(folder, "AetherSetup-" + release.Version + ".exe");
+
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            web = new WebClient();
+            web.Headers[HttpRequestHeader.UserAgent] = "AetherUpdate/" + Paths.Version;
+            web.DownloadProgressChanged += delegate (object s, DownloadProgressChangedEventArgs e)
+            {
+                long total = e.TotalBytesToReceive > 0 ? e.TotalBytesToReceive : release.Size;
+                if (total > 0)
+                {
+                    bar.Value = (int)Math.Min(100, e.BytesReceived * 100 / total);
+                    status.Text = "Downloading… " + (e.BytesReceived / 1048576) + " of " + (total / 1048576) + " MB";
+                }
+            };
+            web.DownloadFileCompleted += delegate (object s, AsyncCompletedEventArgs e)
+            {
+                web.Dispose();
+                web = null;
+                if (e.Cancelled)
+                    return;
+                if (e.Error != null)
+                {
+                    Fail("Download failed: " + e.Error.Message);
+                    return;
+                }
+                status.Text = "Checking the download…";
+                new Thread(Verify) { IsBackground = true }.Start();
+            };
+            web.DownloadFileAsync(new Uri(release.Url), file);
+        }
+
+        // size and, when GitHub lists it, the SHA-256 of the file - then hand over to the new setup
+        void Verify()
+        {
+            string problem = null;
+            try
+            {
+                FileInfo fi = new FileInfo(file);
+                if (release.Size > 0 && fi.Length != release.Size)
+                    problem = "the download is incomplete (" + fi.Length + " of " + release.Size + " bytes)";
+                else if (release.Digest != null && release.Digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string want = release.Digest.Substring(7).ToLowerInvariant();
+                    using (FileStream fs = File.OpenRead(file))
+                    using (SHA256 sha = SHA256.Create())
+                    {
+                        string got = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                        if (got != want)
+                            problem = "the download does not match the release (SHA-256 differs)";
+                    }
+                }
+            }
+            catch (Exception ex) { problem = ex.Message; }
+
+            BeginInvoke((MethodInvoker)delegate
+            {
+                if (problem != null)
+                {
+                    try { File.Delete(file); } catch (Exception) { }
+                    Fail("Not installed: " + problem);
+                    return;
+                }
+                try
+                {
+                    // setup waits for this window to close: it replaces the folder this exe lives in
+                    Process.Start(new ProcessStartInfo(file, "--update \"" + dir + "\" --wait " + Process.GetCurrentProcess().Id)
+                        { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+                    Close();
+                }
+                catch (Exception ex)
+                {
+                    Fail("Could not start the new setup: " + ex.Message);
+                }
+            });
         }
     }
 #endif
