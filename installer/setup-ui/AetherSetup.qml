@@ -68,19 +68,39 @@ ShellRoot {
         property string lastFile: ""
         property string error: ""
 
+        // every look the app has (keep in step with modules/aethersettings/catalog.js "presets" + distros)
         readonly property var shells: [
+            { id: "aether", name: "Aether", by: "Aether", sub: "A piece of every shell, coloured by your wallpaper, Aether's own lock and pop-up" },
             { id: "caelestia", name: "Caelestia", by: "caelestia-dots", sub: "Side bar, drawers that grow out of it, dashboard" },
             { id: "end4", name: "end-4 · illogical-impulse", by: "end-4", sub: "Top bar, sidebars, overview" },
-            { id: "dms", name: "DankMaterialShell", by: "AvengeMedia / duxlabs", sub: "Top bar, dock, control centre, desktop widgets" },
+            { id: "dms", name: "DankMaterialShell", by: "AvengeMedia", sub: "Top bar, dock, control centre, desktop widgets" },
             { id: "noctalia", name: "Noctalia", by: "noctalia-dev", sub: "Top bar, dock, lots of widgets" },
-            { id: "zenith", name: "Zenith", by: "zaeemali272", sub: "Dynamic island bar, focus tools" }
+            { id: "zenith", name: "Zenith", by: "zaeemali272", sub: "Dynamic island bar, focus tools" },
+            { id: "ryoku", name: "Ryoku", by: "Ryoku-dev", sub: "A whole desktop: top bar, Stage, dock, sidebar" },
+            { id: "serp", name: "serpantinum", by: "ilyamiro", sub: "Widget bar, floating panels, its own guide" },
+            { id: "dss", name: "DarkShadowShell", by: "shadowww-dev", sub: "Dynamic island bar, desktop widgets, dock" },
+            { id: "debian", name: "Debian (GNOME)", by: "Aether", sub: "A whole Linux desktop: black top bar, calendar, quick settings" }
         ]
         function shellName(id: string): string {
-            return ({ caelestia: "Caelestia", end4: "end-4", dms: "DankMaterialShell", noctalia: "Noctalia", zenith: "Zenith", off: "Off" })[id] ?? id;
+            if (id && id.indexOf("user:Aether") === 0)
+                return "Aether";
+            return ({ aether: "Aether", caelestia: "Caelestia", end4: "end-4", dms: "DankMaterialShell", noctalia: "Noctalia", zenith: "Zenith",
+                      ryoku: "Ryoku", serp: "serpantinum", dss: "DarkShadowShell", debian: "Debian", off: "Off" })[id] ?? id;
+        }
+        // extra settings a look brings (the same as the app's Looks page)
+        function alsoFor(id: string): var {
+            if (id === "aether")
+                return { aetherColours: "scheme", splashStyle: "aether", splashEnabled: true };
+            return {};
+        }
+        function distroFor(id: string): string {
+            return id === "debian" ? "debian" : "";
         }
         function mixFor(id: string): var {
             const all = k => ({ mixBar: k, mixLauncher: k, mixNotifs: k, mixOsd: k });
             switch (id) {
+            case "aether":
+                return { mixBar: "aether", mixLauncher: "dms", mixNotifs: "end4", mixOsd: "user:AetherPill", mixLock: "user:AetherLock", mixWallpaper: "caelestia", mixDock: "aether", mixDesktopWidgets: "off" };
             case "dms":
                 return Object.assign(all("dms"), { mixLock: "caelestia", mixWallpaper: "dms", mixDock: "dms", mixDesktopWidgets: "dms" });
             case "noctalia":
@@ -89,7 +109,13 @@ ShellRoot {
                 return Object.assign(all("end4"), { mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" });
             case "zenith":
                 return Object.assign(all("zenith"), { mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" });
-            default:
+            case "ryoku":
+                return Object.assign(all("ryoku"), { mixLock: "ryoku", mixWallpaper: "ryoku", mixDock: "ryoku", mixDesktopWidgets: "ryoku" });
+            case "serp":
+                return Object.assign(all("serp"), { mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" });
+            case "dss":
+                return Object.assign(all("dss"), { mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "dss", mixDesktopWidgets: "dss" });
+            default: // caelestia, and debian (a distro look draws the whole desktop; these parts come back if you leave it)
                 return Object.assign(all("caelestia"), { mixLock: "caelestia", mixWallpaper: "caelestia", mixDock: "off", mixDesktopWidgets: "off" });
             }
         }
@@ -128,7 +154,8 @@ ShellRoot {
             quitTimer.start();
         }
         function settingsJson(): string {
-            return JSON.stringify(Object.assign({}, mix, {
+            return JSON.stringify(Object.assign({}, mix, alsoFor(look), {
+                distro: distroFor(look),
                 titleBars: titleBars,
                 hideTaskbar: hideTaskbar,
                 batterySaver: batterySaver ? "auto" : "off",
@@ -502,11 +529,11 @@ ShellRoot {
                                 }
                                 Repeater {
                                     model: [
-                                        { key: "mixBar", label: "Bar", items: win.allItems },
+                                        { key: "mixBar", label: "Bar", items: win.barItems },
                                         { key: "mixLauncher", label: "Launcher", items: win.allItems },
                                         { key: "mixNotifs", label: "Notifications", items: win.allItems },
-                                        { key: "mixOsd", label: "Volume pop-up", items: win.allItems },
-                                        { key: "mixLock", label: "Lock screen", items: win.allItems },
+                                        { key: "mixOsd", label: "Volume pop-up", items: win.osdItems },
+                                        { key: "mixLock", label: "Lock screen", items: win.lockItems },
                                         { key: "mixWallpaper", label: "Wallpaper", items: win.wallItems },
                                         { key: "mixDock", label: "Dock", items: win.dockItems },
                                         { key: "mixDesktopWidgets", label: "Desktop widgets", items: win.widgetItems }
@@ -762,29 +789,73 @@ ShellRoot {
         }
 
         // menus for the rice builder (Caelestia's split-button menus)
-        readonly property list<MenuItem> allItems: [
+        // which shell can draw each part (the "from" lists in modules/aethersettings/catalog.js)
+        readonly property list<MenuItem> barItems: [
+            MenuItem { text: "Aether"; value: "aether" },
             MenuItem { text: "Caelestia"; value: "caelestia" },
             MenuItem { text: "end-4"; value: "end4" },
             MenuItem { text: "DankMaterialShell"; value: "dms" },
             MenuItem { text: "Noctalia"; value: "noctalia" },
-            MenuItem { text: "Zenith"; value: "zenith" }
+            MenuItem { text: "Zenith"; value: "zenith" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" },
+            MenuItem { text: "DarkShadowShell"; value: "dss" }
+        ]
+        readonly property list<MenuItem> allItems: [ // launcher, notifications
+            MenuItem { text: "Caelestia"; value: "caelestia" },
+            MenuItem { text: "end-4"; value: "end4" },
+            MenuItem { text: "DankMaterialShell"; value: "dms" },
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Zenith"; value: "zenith" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" },
+            MenuItem { text: "DarkShadowShell"; value: "dss" }
+        ]
+        readonly property list<MenuItem> osdItems: [
+            MenuItem { text: "Aether pill"; value: "user:AetherPill" },
+            MenuItem { text: "Caelestia"; value: "caelestia" },
+            MenuItem { text: "end-4"; value: "end4" },
+            MenuItem { text: "DankMaterialShell"; value: "dms" },
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Zenith"; value: "zenith" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" },
+            MenuItem { text: "DarkShadowShell"; value: "dss" }
+        ]
+        readonly property list<MenuItem> lockItems: [
+            MenuItem { text: "Aether lock"; value: "user:AetherLock" },
+            MenuItem { text: "Caelestia"; value: "caelestia" },
+            MenuItem { text: "end-4"; value: "end4" },
+            MenuItem { text: "DankMaterialShell"; value: "dms" },
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Zenith"; value: "zenith" },
+            MenuItem { text: "Ryoku"; value: "ryoku" }
         ]
         readonly property list<MenuItem> wallItems: [
             MenuItem { text: "Caelestia"; value: "caelestia" },
             MenuItem { text: "end-4"; value: "end4" },
             MenuItem { text: "DankMaterialShell"; value: "dms" },
-            MenuItem { text: "Noctalia"; value: "noctalia" }
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" }
         ]
         readonly property list<MenuItem> dockItems: [
             MenuItem { text: "Off"; value: "off" },
+            MenuItem { text: "Aether island"; value: "aether" },
             MenuItem { text: "end-4"; value: "end4" },
             MenuItem { text: "DankMaterialShell"; value: "dms" },
-            MenuItem { text: "Noctalia"; value: "noctalia" }
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" },
+            MenuItem { text: "DarkShadowShell"; value: "dss" }
         ]
         readonly property list<MenuItem> widgetItems: [
             MenuItem { text: "Off"; value: "off" },
             MenuItem { text: "DankMaterialShell"; value: "dms" },
-            MenuItem { text: "Noctalia"; value: "noctalia" }
+            MenuItem { text: "Noctalia"; value: "noctalia" },
+            MenuItem { text: "Ryoku"; value: "ryoku" },
+            MenuItem { text: "serpantinum"; value: "serp" },
+            MenuItem { text: "DarkShadowShell"; value: "dss" }
         ]
         readonly property list<MenuItem> titleItems: [
             MenuItem { text: "As Windows draws them"; value: "system" },

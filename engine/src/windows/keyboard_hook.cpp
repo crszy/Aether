@@ -130,10 +130,16 @@ void injectMaskedRelease(const KBDLLHOOKSTRUCT* original) {
 	SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
+std::atomic<uint32_t> gPostFailures = 0; // NOLINT
+// every hookProc call; the watchdog compares it with raw keyboard input to see that Windows dropped the hook
+std::atomic<uint32_t> gHookCalls = 0;    // NOLINT
+
 void post(HookEvent event, uint32_t id, uint32_t serial) {
 	auto* target = gTarget.load();
 	if (target == nullptr) return;
-	PostMessageW(target, gMessageBase.load() + event, id, static_cast<LPARAM>(serial));
+	if (!PostMessageW(target, gMessageBase.load() + event, id, static_cast<LPARAM>(serial))) {
+		gPostFailures.fetch_add(1, std::memory_order_relaxed);
+	}
 }
 
 void postAll(
@@ -302,6 +308,7 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 
 LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 	if (code != HC_ACTION) return CallNextHookEx(nullptr, code, wParam, lParam);
+	gHookCalls.fetch_add(1, std::memory_order_relaxed);
 
 	auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam); // NOLINT(performance-no-int-to-ptr)
 	qs::windows::noteHookDelay(true, info->time);
@@ -342,24 +349,90 @@ void hookThreadMain() {
 		return;
 	}
 
-	auto* foregroundHook = SetWinEventHook(
-	    EVENT_SYSTEM_FOREGROUND,
-	    EVENT_SYSTEM_FOREGROUND,
-	    nullptr,
-	    &foregroundChanged,
-	    0,
-	    0,
-	    WINEVENT_OUTOFCONTEXT
-	);
+	// The foreground check opens the other process and reads its token. That can stall (AV, a hung or protected
+	// process), and an out-of-context WinEvent runs on the thread that registered it - so keep it OFF this
+	// thread, or one slow window switch makes Windows drop the keyboard hook (LowLevelHooksTimeout).
+	std::atomic<DWORD> foregroundThreadId = 0;
+	std::thread foregroundThread([&foregroundThreadId] {
+		MSG fgMsg {};
+		PeekMessageW(&fgMsg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+		foregroundThreadId.store(GetCurrentThreadId());
+		auto* foregroundHook = SetWinEventHook(
+		    EVENT_SYSTEM_FOREGROUND,
+		    EVENT_SYSTEM_FOREGROUND,
+		    nullptr,
+		    &foregroundChanged,
+		    0,
+		    0,
+		    WINEVENT_OUTOFCONTEXT
+		);
+		gForegroundBlocked.store(isHiddenFromUs(GetForegroundWindow()));
+		while (GetMessageW(&fgMsg, nullptr, 0, 0) > 0) DispatchMessageW(&fgMsg);
+		if (foregroundHook != nullptr) UnhookWinEvent(foregroundHook);
+	});
 
-	gForegroundBlocked.store(isHiddenFromUs(GetForegroundWindow()));
+	// Watchdog: Windows silently removes a low-level hook that once took longer than LowLevelHooksTimeout
+	// (a stall, a debugger, a busy PC), and nothing tells us. Raw keyboard input still arrives at a sink
+	// window, so several key presses in a row with no hookProc call mean the hook is gone: install it again.
+	// Passive only - no key is ever sent for this.
+	HWND sink = CreateWindowExW(0, L"STATIC", L"qs-hook-watch", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+	if (sink != nullptr) {
+		RAWINPUTDEVICE rid {.usUsagePage = 0x01, .usUsage = 0x06, .dwFlags = RIDEV_INPUTSINK, .hwndTarget = sink};
+		if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
+			qCInfo(logKeyboardHook) << "Hook watchdog unavailable (raw input error" << GetLastError() << ")";
+		}
+	}
+	uint32_t seenCalls = gHookCalls.load(std::memory_order_relaxed);
+	int missed = 0;
+	ULONGLONG lastReinstall = 0;
 
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+		if (msg.message == WM_INPUT && msg.hwnd == sink) {
+			RAWINPUT raw {};
+			UINT size = sizeof(raw);
+			auto got = GetRawInputData(reinterpret_cast<HRAWINPUT>(msg.lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER));
+			// hDevice == NULL: injected (SendInput/keybd_event) - not proof the hook is gone, so don't count it.
+			// Synthetic keys made this fire "Windows removed it" over and over in testing.
+			if (got != static_cast<UINT>(-1) && raw.header.dwType == RIM_TYPEKEYBOARD
+			    && raw.header.hDevice != nullptr && (raw.data.keyboard.Flags & RI_KEY_BREAK) == 0)
+			{
+				auto calls = gHookCalls.load(std::memory_order_relaxed);
+				if (calls != seenCalls) {
+					seenCalls = calls;
+					missed = 0;
+				} else if (++missed >= 4) {
+					missed = 0;
+					auto now = GetTickCount64();
+					if (now - lastReinstall >= 10000) {
+						lastReinstall = now;
+						auto* fresh = SetWindowsHookExW(WH_KEYBOARD_LL, &hookProc, GetModuleHandleW(nullptr), 0);
+						if (fresh != nullptr) {
+							UnhookWindowsHookEx(hook);
+							hook = fresh;
+							gHeld.fill({});
+							gTapCandidate = 0;
+							gHoldActive = 0;
+							qCWarning(logKeyboardHook) << "Keyboard hook stopped receiving keys (Windows removed it after"
+							                           << "a timeout); installed it again.";
+						} else {
+							qCWarning(logKeyboardHook) << "Keyboard hook lost and reinstalling failed (error" << GetLastError() << ")";
+						}
+					}
+				}
+			}
+		}
 		TranslateMessage(&msg);
 		DispatchMessageW(&msg);
 	}
 
-	if (foregroundHook != nullptr) UnhookWinEvent(foregroundHook);
+	if (sink != nullptr) {
+		RAWINPUTDEVICE off {.usUsagePage = 0x01, .usUsage = 0x06, .dwFlags = RIDEV_REMOVE, .hwndTarget = nullptr};
+		RegisterRawInputDevices(&off, 1, sizeof(off));
+		DestroyWindow(sink);
+	}
+	for (int i = 0; i < 200 && foregroundThreadId.load() == 0; i++) Sleep(5);
+	if (foregroundThreadId.load() != 0) PostThreadMessageW(foregroundThreadId.load(), WM_QUIT, 0, 0);
+	foregroundThread.join();
 	UnhookWindowsHookEx(hook);
 
 	gHeld.fill({});
@@ -423,6 +496,8 @@ bool KeyboardHook::foregroundBlocked() { return gForegroundBlocked.load(); }
 void KeyboardHook::setSnapshot(std::shared_ptr<const HookSnapshot> snapshot) {
 	gSnapshot.store(std::move(snapshot), std::memory_order_release);
 }
+
+uint32_t KeyboardHook::takePostFailures() { return gPostFailures.exchange(0, std::memory_order_relaxed); }
 
 void KeyboardHook::noteSuperChord() { gSuperChord.store(true); }
 

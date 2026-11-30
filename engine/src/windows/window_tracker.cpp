@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include <qdir.h>
 #include <qfileinfo.h>
 #include <qguiapplication.h>
 #include <qhash.h>
@@ -266,6 +267,18 @@ void TrackedWindow::refreshIdentity() {
 		exe = processImagePath(process);
 		if (appId.isEmpty()) appId = appUserModelIdOf(process);
 		CloseHandle(process);
+	}
+
+	// Steam's windows belong to its web helper (bincefcef.win64steamwebhelper.exe): report steam.exe so a pin
+	// launches Steam (the helper alone crashes when Steam is closed - V1.5 issue #7)
+	if (!exe.isEmpty() && QFileInfo(exe).fileName().compare(QStringLiteral("steamwebhelper.exe"), Qt::CaseInsensitive) == 0) {
+		auto dir = QFileInfo(exe).absoluteDir();
+		for (int up = 0; up < 4 && dir.cdUp(); up++) {
+			if (QFileInfo::exists(dir.filePath(QStringLiteral("steam.exe")))) {
+				exe = QDir::toNativeSeparators(dir.filePath(QStringLiteral("steam.exe")));
+				break;
+			}
+		}
 	}
 
 	if (appId.isEmpty() && !exe.isEmpty()) {

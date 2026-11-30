@@ -899,10 +899,35 @@ PanelWindow {
 
         if (rawTrimmed.startsWith(">")) {
             let cmd = rawTrimmed.substring(1).trim();
+            // Aether: your own launcher commands (commands.json) first; "user:<name>" marks them for executeItem
+            if (!/^aether(\s|$)/i.test(cmd)) {
+                const mine = Cae.UserExt.matching(rawTrimmed);
+                for (let ui = 0; ui < mine.length; ui++)
+                    filtered.push({
+                        name: ">" + mine[ui].name,
+                        description: mine[ui].description || "Your command",
+                        desktop_id: "",
+                        icon: "",
+                        fontIcon: "󱐋",
+                        score: 20000000 - ui,
+                        isCommand: true,
+                        command: "user:" + mine[ui].name,
+                        isCalc: false,
+                        isSearch: false,
+                        searchUrl: "",
+                        calcResult: "",
+                        isWidget: false,
+                        widgetTarget: "",
+                        isFile: false,
+                        filePath: "",
+                        isDir: false
+                    });
+            }
             if (cmd.length > 0) {
                 filtered.push({
-                    name: "> " + cmd,
-                    description: typeof I18n !== "undefined" ? I18n.t("applauncher.command_run", { cmd: cmd }) : ("Execute command: " + cmd),
+                    // Aether: Windows has no bash here - the row makes a launcher command by that name instead
+                    name: /^aether(\s|$)/i.test(cmd) ? "> " + cmd : "Make a >" + cmd + " command",
+                    description: /^aether(\s|$)/i.test(cmd) ? "Aether" : "Opens the Aether Helper: hotwire >" + cmd,
                     desktop_id: "",
                     icon: "",
                     fontIcon: "󰆍",
@@ -1098,13 +1123,16 @@ PanelWindow {
 
         if (item.isCommand) {
             // Aether: >aether opens Aether Settings, like every other shell
-            if (item.command && /^aether(\s|$)/i.test(item.command.trim())) {
+            if (item.command && item.command.indexOf("user:") === 0) {
+                Cae.UserExt.run(item.command.slice(5));
+            } else if (item.command && /^aether(\s|$)/i.test(item.command.trim())) {
                 const t = item.command.trim().slice(6).trim(); // words after it go to the Helper
                 Cae.WinSettings.ipc("aether", t ? "helper" : "settings", t ? [t] : []);
             } else if (item.command && item.command.trim().length > 0) {
                 let term = launcherWindow.terminalCommand ? launcherWindow.terminalCommand.trim() : "";
                 let fullCmd = term !== "" ? (term + " " + item.command) : item.command;
-                Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", "-c", fullCmd]);
+                void fullCmd;
+                Cae.WinSettings.ipc("aether", "helper", ["hotwire >" + item.command.trim()]);
             }
             closeLauncher();
             return;

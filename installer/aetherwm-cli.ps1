@@ -73,12 +73,23 @@ function Stop-Wm {
     Write-Host 'aetherwm stopped'
 }
 function Send-Reload {
-    $pipe = [IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -like '*hypr*.socket.sock' } | Select-Object -First 1
-    if (-not $pipe) { Write-Host 'aetherwm is not running'; exit 1 }
-    $c = New-Object IO.Pipes.NamedPipeClientStream('.', $pipe.Substring(9), [IO.Pipes.PipeDirection]::InOut)
-    $c.Connect(3000); $b = [Text.Encoding]::UTF8.GetBytes('reload'); $c.Write($b, 0, $b.Length); $c.Flush()
-    $buf = New-Object byte[] 64; $n = $c.Read($buf, 0, 64); $c.Dispose()
-    Write-Host "reload: $([Text.Encoding]::UTF8.GetString($buf, 0, $n))"
+    if (-not (Running)) { Write-Host 'aetherwm is not running - start it: aetherwm start'; exit 1 }
+    # The window manager's Hyprland socket is a named pipe called "<XDG_RUNTIME_DIR or %TEMP%>/hypr/<signature>/.socket.sock"
+    # (forward slashes). It is opened by name: listing \\.\pipe\ throws in Windows PowerShell 5.1, which made this
+    # say "not running" while status said running.
+    $sig = if ($env:HYPRLAND_INSTANCE_SIGNATURE) { $env:HYPRLAND_INSTANCE_SIGNATURE } else { 'aether' }
+    $roots = @($env:XDG_RUNTIME_DIR, [IO.Path]::GetTempPath(), [IO.Path]::GetFullPath([IO.Path]::GetTempPath())) |
+        Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\', '/').Replace('\', '/') } | Select-Object -Unique
+    foreach ($r in $roots) {
+        $c = New-Object IO.Pipes.NamedPipeClientStream('.', "$r/hypr/$sig/.socket.sock", [IO.Pipes.PipeDirection]::InOut)
+        try { $c.Connect(1500) } catch { $c.Dispose(); continue }
+        $b = [Text.Encoding]::UTF8.GetBytes('reload'); $c.Write($b, 0, $b.Length); $c.Flush()
+        $buf = New-Object byte[] 64; $n = $c.Read($buf, 0, 64); $c.Dispose()
+        Write-Host "reload: $([Text.Encoding]::UTF8.GetString($buf, 0, $n))"
+        return
+    }
+    Write-Host 'aetherwm is running but its Hyprland socket does not answer (is it in hyprland mode? try: aetherwm restart)'
+    exit 1
 }
 
 switch ($Command.ToLower()) {

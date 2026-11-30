@@ -903,6 +903,33 @@ Singleton {
         }
         let text = readFile(path);
         if (text === null) text = defaultConf;
+        // "animations:animation:windowsIn" / "animations:bezier:snappy": the line is "animation = windowsIn, 1, 4, ..."
+        // (the name is the value's first field, as parse() stores it), so match on that name
+        const named = full.match(/^(animations):(animation|bezier):([\w.\-]+)$/);
+        if (named) {
+            const nlines = text.split(/\r?\n/), nstack = [];
+            let nEnd = -1, ndone = false;
+            const nline = `${named[2]} = ${value}`;
+            for (let i = 0; i < nlines.length && !ndone; i++) {
+                const s = stripComment(nlines[i]).trim();
+                const open = s.match(/^([A-Za-z0-9_.:\-]+)\s*\{/);
+                if (open) { nstack.push(open[1]); continue; }
+                if (s.startsWith("}")) {
+                    if (nstack.join(":") === "animations") nEnd = i;
+                    nstack.pop();
+                    continue;
+                }
+                const m = s.match(/^([A-Za-z0-9_.:\-]+)\s*=\s*([^,]*)/);
+                if (m && nstack.concat([m[1]]).join(":") === `animations:${named[2]}` && m[2].trim() === named[3]) {
+                    nlines[i] = nlines[i].match(/^\s*/)[0] + nline;
+                    ndone = true;
+                }
+            }
+            if (!ndone && nEnd >= 0) nlines.splice(nEnd, 0, `    ${nline}`);
+            else if (!ndone) nlines.push("", "animations {", `    ${nline}`, "}");
+            confFile.setText(nlines.join("\n").replace(/\n*$/, "\n"));
+            return;
+        }
         const parts = full.split(":");
         const leaf = parts.pop();
         const lines = text.split(/\r?\n/);

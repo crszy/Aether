@@ -105,6 +105,22 @@ Singleton {
         return root.commands.find(c => String(c.name).toLowerCase() === n) ?? null;
     }
 
+    // for every launcher: your commands that fit what was typed. ">" alone lists them all, ">pro" or "pro"
+    // (3+ letters) matches names starting with it, then names/descriptions containing it
+    function matching(text: string): var {
+        const t = String(text ?? "").trim().toLowerCase();
+        const cmd = t.startsWith(">");
+        const q = (cmd ? t.slice(1) : t).trim();
+        if (!cmd && q.length < 3)
+            return [];
+        if (q === "")
+            return root.commands.slice(0, 30);
+        const starts = root.commands.filter(c => String(c.name).toLowerCase().startsWith(q));
+        const inside = root.commands.filter(c => !String(c.name).toLowerCase().startsWith(q)
+            && (String(c.name).toLowerCase().includes(q) || (cmd && String(c.description ?? "").toLowerCase().includes(q))));
+        return starts.concat(inside).slice(0, 30);
+    }
+
     // runs one command object from commands.json; returns "" or what went wrong
     function runCommand(c: var): string {
         if (!c)

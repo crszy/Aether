@@ -74,9 +74,163 @@ fn compile(rule: &WindowRule) -> Option<Compiled> {
 pub fn set_rules(window_rules: &[WindowRule], workspace_rules: Vec<WorkspaceRule>) -> usize {
     let compiled: Vec<Compiled> = window_rules.iter().filter_map(compile).collect();
     let count = compiled.len();
+    let has_glass = compiled.iter().any(|rule| backdrop_for(std::slice::from_ref(&rule.effect)).is_some() || caption_for(std::slice::from_ref(&rule.effect)).is_some());
     *RULES.write() = compiled;
     *WORKSPACE_RULES.write() = workspace_rules;
+    // glass rules also reach the windows that are already open (and leave the ones a removed rule had glassed)
+    if !cfg!(test) && (has_glass || !GLASSED.lock().is_empty() || !CAPTIONED.lock().is_empty()) {
+        let _ = std::thread::Builder::new().name("hypr-glass".into()).spawn(reglass_open_windows);
+    }
     count
+}
+
+// ---- Aether: glass backdrops (`windowrule = acrylic, class:...` / `mica` / `mica-alt`, `... light`, `... off`) ----
+// Windows 11's own system backdrop (DWMWA_SYSTEMBACKDROP_TYPE) behind the whole window, set from outside like
+// MicaForEveryone does. It shows where the app draws see-through pixels (eg. alacritty's window.opacity).
+
+/// windows this process gave a backdrop to (so a removed rule can take it off again)
+static GLASSED: LazyLock<Mutex<std::collections::HashMap<isize, bool>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// the backdrop the effects ask for: (DWMSBT type: 2 mica, 3 acrylic, 4 mica-alt; dark; fill), the last one wins.
+/// `fill` also extends the frame over the whole window (for apps that draw black where they mean see-through); off by
+/// default, as it makes Windows draw ghost caption buttons on borderless windows (alacritty, 2026-11-21)
+fn backdrop_for(effects: &[String]) -> Option<(i32, bool, bool)> {
+    let mut out = None;
+    for effect in effects {
+        let mut words = effect.split_whitespace();
+        let kind = match words.next().unwrap_or("").to_ascii_lowercase().as_str() {
+            "acrylic" | "glass" => 3,
+            "mica" => 2,
+            "mica-alt" | "micaalt" | "tabbed" => 4,
+            _ => continue,
+        };
+        let (mut on, mut dark, mut fill) = (true, true, false);
+        for word in words {
+            match word.to_ascii_lowercase().as_str() {
+                "0" | "off" | "false" | "no" => on = false,
+                "light" => dark = false,
+                "dark" => dark = true,
+                "fill" => fill = true,
+                _ => {}
+            }
+        }
+        out = if on { Some((kind, dark, fill)) } else { None };
+    }
+    out
+}
+
+/// effects that only change how a window looks or animates (no reason to focus it for them)
+fn is_passive(effect: &str) -> bool {
+    let name = effect.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    matches!(name.as_str(), "acrylic" | "glass" | "mica" | "mica-alt" | "micaalt" | "tabbed" | "noanim" | "animation" | "animspeed" | "caption")
+}
+
+#[repr(C)]
+struct Margins {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+}
+
+type ExtendFrame = unsafe extern "system" fn(isize, *const Margins) -> i32;
+
+/// dwmapi's DwmExtendFrameIntoClientArea (looked up at run time: the windows crate only has it with Win32_UI_Controls)
+fn extend_frame(hwnd: isize, all: bool) {
+    use windows::Win32::System::LibraryLoader::GetProcAddress;
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    static PROC: OnceLock<Option<ExtendFrame>> = OnceLock::new();
+    let proc = PROC.get_or_init(|| unsafe {
+        let module = LoadLibraryW(windows::core::w!("dwmapi.dll")).ok()?;
+        let found = GetProcAddress(module, windows::core::s!("DwmExtendFrameIntoClientArea"))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, ExtendFrame>(found))
+    });
+    if let Some(extend) = proc {
+        let m = if all { -1 } else { 0 };
+        let margins = Margins { left: m, right: m, top: m, bottom: m };
+        let _ = unsafe { extend(hwnd, &margins) };
+    }
+}
+
+/// gives `hwnd` the backdrop (or takes ours off with None)
+fn set_backdrop(hwnd: isize, backdrop: Option<(i32, bool, bool)>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE;
+    use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: i32 = 20;
+    const DWMWA_SYSTEMBACKDROP_TYPE: i32 = 38;
+    let set = |attribute: i32, value: i32| unsafe {
+        DwmSetWindowAttribute(
+            HWND(hwnd as *mut core::ffi::c_void),
+            DWMWINDOWATTRIBUTE(attribute),
+            std::ptr::addr_of!(value).cast(),
+            4,
+        )
+    };
+    match backdrop {
+        Some((kind, dark, fill)) => {
+            // the acrylic's tint follows the window's dark mode
+            let _ = set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark));
+            if fill {
+                extend_frame(hwnd, true);
+            }
+            let result = set(DWMWA_SYSTEMBACKDROP_TYPE, kind);
+            tracing::info!("hypr: backdrop {kind} for {hwnd}: {result:?}");
+            GLASSED.lock().insert(hwnd, fill);
+        }
+        None => {
+            if let Some(filled) = GLASSED.lock().remove(&hwnd) {
+                let _ = set(DWMWA_SYSTEMBACKDROP_TYPE, 0); // DWMSBT_AUTO: the app's own again
+                if filled {
+                    extend_frame(hwnd, false);
+                }
+            }
+        }
+    }
+}
+
+/// a new window: its glass rule, straight away (before the open animation's first frames where possible)
+fn glass_window(hwnd: isize) {
+    if !WindowsApi::is_window(hwnd) {
+        return;
+    }
+    let window = Window::from(hwnd);
+    let effects = effects_for(&class_candidates(window), &window.title().unwrap_or_default());
+    if let Some(backdrop) = backdrop_for(&effects) {
+        set_backdrop(hwnd, Some(backdrop));
+    }
+    if let Some(colours) = caption_for(&effects) {
+        set_caption(hwnd, Some(colours));
+    }
+}
+
+extern "system" fn collect_window(
+    hwnd: windows::Win32::Foundation::HWND,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows_core::BOOL {
+    let list = unsafe { &mut *(lparam.0 as *mut Vec<isize>) };
+    list.push(hwnd.0 as isize);
+    true.into()
+}
+
+/// the config (re)loaded: every open top-level window gets its glass rule, or loses the one we gave it
+fn reglass_open_windows() {
+    let mut hwnds: Vec<isize> = Vec::new();
+    let _ = WindowsApi::enum_windows(Some(collect_window), std::ptr::addr_of_mut!(hwnds) as isize);
+    GLASSED.lock().retain(|h, _| WindowsApi::is_window(*h));
+    for hwnd in hwnds {
+        if !WindowsApi::is_window_visible(hwnd) {
+            continue;
+        }
+        let window = Window::from(hwnd);
+        let effects = effects_for(&class_candidates(window), &window.title().unwrap_or_default());
+        match backdrop_for(&effects) {
+            Some(backdrop) => set_backdrop(hwnd, Some(backdrop)),
+            None => set_backdrop(hwnd, None),
+        }
+        set_caption(hwnd, caption_for(&effects));
+    }
 }
 
 /// `workspace = 3, gapsin:2, gapsout:8, defaultName:web, on-created-empty:kitty, monitor:DP-1, default:true`
@@ -134,6 +288,34 @@ fn class_candidates(window: Window) -> Vec<String> {
     out
 }
 
+/// Aether: a window's own animation rules (Hyprland's `windowrule = noanim` / `animation <style>`, plus Aether's
+/// `animspeed <x>`: x times faster opening / closing for that app, eg. 2 = twice as fast, 0.5 = half)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnimRule {
+    pub noanim: bool,
+    pub style: Option<String>,
+    pub speed: Option<f64>,
+}
+
+pub fn animation_rule(hwnd: isize) -> AnimRule {
+    let mut out = AnimRule::default();
+    if RULES.read().is_empty() {
+        return out;
+    }
+    let window = Window::from(hwnd);
+    let title = window.title().unwrap_or_default();
+    for effect in effects_for(&class_candidates(window), &title) {
+        let effect = effect.trim();
+        let (name, arg) = effect.split_once(char::is_whitespace).unwrap_or((effect, ""));
+        match name {
+            "noanim" => out.noanim = !matches!(arg.trim(), "0" | "off" | "false"),
+            "animation" if !arg.trim().is_empty() => out.style = Some(arg.trim().to_string()),
+            "animspeed" => out.speed = arg.trim().parse::<f64>().ok().filter(|s| *s > 0.0),
+            _ => {}
+        }
+    }
+    out
+}
 /// a window opened (ipc::on_state saw it): its rules run on the rules thread
 pub fn window_opened(hwnd: isize) {
     if RULES.read().is_empty() {
@@ -154,6 +336,7 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
         .name("hypr-rules".into())
         .spawn(move || {
             for hwnd in rx {
+                glass_window(hwnd);
                 // let komorebi finish placing it first
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 apply(&wm, hwnd);
@@ -180,6 +363,11 @@ fn apply(wm: &Arc<Mutex<WindowManager>>, hwnd: isize) {
         return;
     }
     tracing::info!("hypr: rules for {hwnd} ({}): {effects:?}", window.exe().unwrap_or_default());
+    // glass and animation rules are done elsewhere (glass_window, the animator): nothing to focus the window for
+    let effects: Vec<String> = effects.into_iter().filter(|e| !is_passive(e)).collect();
+    if effects.is_empty() {
+        return;
+    }
 
     // komorebi's commands act on the focused window: a new window normally is; make sure
     if WindowsApi::foreground_window().ok() != Some(hwnd) {
@@ -317,6 +505,17 @@ mod tests {
     }
 
     #[test]
+    fn glass_rules() {
+        let e = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(backdrop_for(&e(&["acrylic"])), Some((3, true, false)));
+        assert_eq!(backdrop_for(&e(&["mica light"])), Some((2, false, false)));
+        assert_eq!(backdrop_for(&e(&["mica-alt fill"])), Some((4, true, true)));
+        assert_eq!(backdrop_for(&e(&["acrylic", "acrylic off"])), None);
+        assert_eq!(backdrop_for(&e(&["float", "animation genie"])), None);
+        assert!(is_passive("acrylic") && is_passive("animation genie") && !is_passive("float"));
+    }
+
+    #[test]
     fn workspace_rules_parse() {
         let conf = HyprConf::parse_str("workspace = 3, gapsin:2, gapsout:8 8 8 8, defaultName:web, on-created-empty:wt.exe\nworkspace = special:magic, gapsout:50\n", std::path::Path::new("."));
         let rules = parse_workspace_rules(&conf);
@@ -332,6 +531,98 @@ mod tests {
 pub fn add_rules(window_rules: &[WindowRule]) -> usize {
     let compiled: Vec<Compiled> = window_rules.iter().filter_map(compile).collect();
     let count = compiled.len();
+    let has_glass = compiled.iter().any(|rule| backdrop_for(std::slice::from_ref(&rule.effect)).is_some() || caption_for(std::slice::from_ref(&rule.effect)).is_some());
     RULES.write().extend(compiled);
+    if has_glass {
+        let _ = std::thread::Builder::new().name("hypr-glass".into()).spawn(reglass_open_windows);
+    }
     count
+}
+
+// ---- Aether: title-bar colours (`windowrule = caption 303030 ffffff 1e1e1e, class:.*`, `caption off`; no `#` - it starts a comment) ----
+// The app's real title bar, recoloured by Windows itself (DWMWA_CAPTION_COLOR / TEXT_COLOR / BORDER_COLOR, set from
+// outside like the backdrops above) with rounded corners and dark mode - a distro's header-bar colours (Debian:
+// Adwaita's #303030 header, white title). Apps that draw their own title bar (Chrome, Electron, Store apps) keep it.
+
+/// windows this process recoloured
+static CAPTIONED: LazyLock<Mutex<std::collections::HashSet<isize>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+fn colorref(hex: &str) -> Option<u32> {
+    let hex = hex.trim().trim_start_matches('#').trim_start_matches("rgb(").trim_start_matches("rgba(").trim_end_matches(')');
+    if hex.len() < 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(&hex[..6], 16).ok()?;
+    let (r, g, b) = ((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
+    Some(r | (g << 8) | (b << 16)) // COLORREF is 0x00BBGGRR
+}
+
+/// the caption colours the effects ask for: (caption, text, border), the last one wins; `caption off` = none
+fn caption_for(effects: &[String]) -> Option<(u32, u32, u32)> {
+    let mut out = None;
+    for effect in effects {
+        let mut words = effect.split_whitespace();
+        if !words.next().unwrap_or("").eq_ignore_ascii_case("caption") {
+            continue;
+        }
+        let rest: Vec<&str> = words.collect();
+        if rest.first().is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "off" | "0" | "no" | "false")) {
+            out = None;
+            continue;
+        }
+        // Aether: a bare `caption` is what's left of `caption #303030 ..., class:...` once hyprland.conf's `#` comment
+        // ate the colours AND the class matcher - it then painted every window (light apps too) dark. Colours are
+        // written without `#` (or as `##303030`); no colour = ignore the rule.
+        let Some(caption) = rest.first().and_then(|c| colorref(c)) else {
+            tracing::warn!("windowrule caption without a colour ignored (write colours without '#', e.g. caption 303030 ffffff)");
+            continue;
+        };
+        let text = rest.get(1).and_then(|c| colorref(c)).unwrap_or(0xffffff);
+        let border = rest.get(2).and_then(|c| colorref(c)).unwrap_or(caption);
+        out = Some((caption, text, border));
+    }
+    out
+}
+
+fn set_caption(hwnd: isize, colours: Option<(u32, u32, u32)>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE;
+    use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    const DARK: i32 = 20;
+    const CORNERS: i32 = 33;
+    const BORDER: i32 = 34;
+    const CAPTION: i32 = 35;
+    const TEXT: i32 = 36;
+    const DEFAULT: u32 = 0xFFFF_FFFF; // DWMWA_COLOR_DEFAULT
+    let set = |attribute: i32, value: u32| unsafe {
+        DwmSetWindowAttribute(
+            HWND(hwnd as *mut core::ffi::c_void),
+            DWMWINDOWATTRIBUTE(attribute),
+            std::ptr::addr_of!(value).cast(),
+            4,
+        )
+    };
+    match colours {
+        Some((caption, text, border)) => {
+            let _ = set(DARK, 1);
+            let _ = set(CORNERS, 2); // DWMWCP_ROUND
+            let _ = set(CAPTION, caption);
+            let _ = set(TEXT, text);
+            let _ = set(BORDER, border);
+            CAPTIONED.lock().insert(hwnd);
+        }
+        None => {
+            if CAPTIONED.lock().remove(&hwnd) {
+                let _ = set(CAPTION, DEFAULT);
+                let _ = set(TEXT, DEFAULT);
+                let _ = set(BORDER, DEFAULT);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn caption_for_test(effect: &str) -> Option<(u32, u32, u32)> {
+    caption_for(&[effect.to_string()])
 }

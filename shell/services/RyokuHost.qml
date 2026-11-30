@@ -14,6 +14,53 @@ import qs.utils as CaeU
 Singleton {
     id: root
 
+    // A shell reload ("reload shell", a saved file) destroys the Process objects below, which ends only their direct
+    // child: the shell and helpers Ryoku's daemon had started kept running, and the reloaded Aether started a second
+    // set beside them (two Ryoku bars, extra ryogami). The PIDs survive the reload here, and once it is done the old
+    // trees are ended - only processes that are Ryoku's own (by name, or a qs/qsw running Ryoku), never anything else.
+    PersistentProperties {
+        id: persist
+
+        property var pids: []
+
+        reloadableId: "ryokuHostPids"
+        onLoaded: {
+            const old = persist.pids || [];
+            persist.pids = [];
+            root.pidsReady = true;
+            if (old.length > 0)
+                root.endTrees(old);
+            for (const p of [daemonProc, ryogami, rashinProc])
+                root.rememberPid(p);
+        }
+    }
+    property bool pidsReady: false
+
+    function rememberPid(p: var): void {
+        const id = Number(p && p.running ? p.processId : 0);
+        if (!root.pidsReady || !(id > 0) || persist.pids.indexOf(id) >= 0)
+            return;
+        persist.pids = persist.pids.concat([id]).slice(-12);
+    }
+
+    function forgetPid(p: var): void {
+        // an exited Process has no id any more: keep only the ones still running
+        const live = [daemonProc, ryogami, rashinProc].filter(x => x.running).map(x => Number(x.processId));
+        persist.pids = persist.pids.filter(id => live.indexOf(id) >= 0);
+    }
+
+    function endTrees(old: var): void {
+        const ps = "$old=@(" + old.map(n => String(Math.floor(Number(n)))).join(",") + ");" +
+            "$names='ryoku-shell.exe','ryogami.exe','ryoku-rashin.exe','ryoku-wm-hyprland.exe','qsw.exe','qs.exe';" +
+            "$all=@(Get-CimInstance Win32_Process);$hit=@($all|Where-Object{$old -contains $_.ProcessId});" +
+            "$q=New-Object Collections.Queue;$old|ForEach-Object{$q.Enqueue($_)};$seen=@{};" +
+            "while($q.Count){$p=$q.Dequeue();if($seen[$p]){continue};$seen[$p]=1;" +
+            "foreach($c in $all|Where-Object{$_.ParentProcessId -eq $p}){$q.Enqueue($c.ProcessId);$hit+=$c}};" +
+            "$hit|Where-Object{$names -contains $_.Name.ToLower() -and ($_.Name -notmatch '^qsw?[.]exe$' -or $_.CommandLine -match 'ryoku')}|" +
+            "ForEach-Object{Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}";
+        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps]);
+    }
+
     // Ryoku runs while ANY of its parts is picked in Mix & match; Ryoku shows only those parts (aether-parts.json ->
     // AetherCompat.AetherParts in Ryoku). Its lock (qylock) is its own instance and needs none of this.
     readonly property var parts: ({
@@ -156,7 +203,12 @@ Singleton {
 
         running: root.wanted && root.ryokuDir !== ""
         // it crashed or was killed while Ryoku is still picked: start it again (before, Ryoku stayed gone until Aether reloaded)
-        onExited: if (root.wanted && root.ryokuDir !== "") respawn.restart()
+        onExited: {
+            root.forgetPid(daemonProc);
+            if (root.wanted && root.ryokuDir !== "")
+                respawn.restart();
+        }
+        onProcessIdChanged: root.rememberPid(daemonProc)
         command: root.daemons ? [`${root.ryokuDir}/bin/ryoku-shell.exe`, "daemon"] : [`${root.pkg}/qs/qsw.exe`, "-p", WinSettings.ryokuShell]
         environment: root.env
         // drained: a Process with no parser leaves the child's stdout/stderr pipe unread on Windows, and the Go daemon
@@ -203,7 +255,12 @@ Singleton {
         id: rashinProc
 
         running: root.wanted && root.daemons && WinFs.FsUtils.classify(`${root.ryokuDir}/bin/ryoku-rashin.exe`) === "file"
-        onExited: if (root.wanted && root.ryokuDir !== "") respawn.restart()
+        onExited: {
+            root.forgetPid(rashinProc);
+            if (root.wanted && root.ryokuDir !== "")
+                respawn.restart();
+        }
+        onProcessIdChanged: root.rememberPid(rashinProc)
         command: [`${root.ryokuDir}/bin/ryoku-rashin.exe`, "serve", "--if-enabled"]
         environment: root.env
         // drained: a Process with no parser leaves the child's stdout/stderr pipe unread on Windows, and the Go daemon
@@ -216,7 +273,12 @@ Singleton {
         id: ryogami
 
         running: root.wanted && root.daemons && WinFs.FsUtils.classify(`${root.ryokuDir}/bin/ryogami.exe`) === "file"
-        onExited: if (root.wanted && root.ryokuDir !== "") respawn.restart()
+        onExited: {
+            root.forgetPid(ryogami);
+            if (root.wanted && root.ryokuDir !== "")
+                respawn.restart();
+        }
+        onProcessIdChanged: root.rememberPid(ryogami)
         command: [`${root.ryokuDir}/bin/ryogami.exe`, "daemon"]
         environment: root.env
         // drained: a Process with no parser leaves the child's stdout/stderr pipe unread on Windows, and the Go daemon

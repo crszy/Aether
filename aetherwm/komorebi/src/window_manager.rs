@@ -192,9 +192,7 @@ impl WindowManager {
     }
 
     #[tracing::instrument(skip(self, state))]
-    pub fn apply_state(&mut self, state: State) {
-        let mut can_apply = true;
-
+    pub fn apply_state(&mut self, mut state: State) {
         let state_monitors_len = state.monitors.elements().len();
         let current_monitors_len = self.monitors.elements().len();
         if state_monitors_len != current_monitors_len {
@@ -206,41 +204,18 @@ impl WindowManager {
             return;
         }
 
-        for monitor in state.monitors.elements() {
-            for workspace in monitor.workspaces() {
-                for container in workspace.containers() {
-                    for window in container.windows() {
-                        if window.exe().is_err() {
-                            can_apply = false;
-                            break;
-                        }
-                    }
-                }
-
-                if let Some(window) = workspace.maximized_window
-                    && window.exe().is_err()
-                {
-                    can_apply = false;
-                    break;
-                }
-
-                if let Some(container) = &workspace.monocle_container {
-                    for window in container.windows() {
-                        if window.exe().is_err() {
-                            can_apply = false;
-                            break;
-                        }
-                    }
-                }
-
-                for window in workspace.floating_windows() {
-                    if window.exe().is_err() {
-                        can_apply = false;
-                        break;
-                    }
-                }
+        // Aether: one window closed since the state was saved used to throw the whole state away, so a WM restart
+        // scattered every window across workspaces. Drop the closed ones and restore the rest.
+        let mut pruned = 0usize;
+        for monitor in state.monitors.elements_mut() {
+            for workspace in monitor.workspaces_mut() {
+                pruned += prune_closed_windows(workspace);
             }
         }
+        if pruned > 0 {
+            tracing::info!("dropped {pruned} closed window(s) from the saved state");
+        }
+        let can_apply = true;
 
         if can_apply {
             tracing::info!(
@@ -347,7 +322,11 @@ impl WindowManager {
     #[tracing::instrument]
     pub fn reload_configuration() {
         tracing::info!("reloading configuration");
-        std::thread::spawn(|| load_configuration().expect("could not load configuration"));
+        std::thread::spawn(|| {
+            if let Err(error) = load_configuration() {
+                tracing::error!("could not load configuration: {error}");
+            }
+        });
     }
 
     #[tracing::instrument(skip(self))]
@@ -465,7 +444,9 @@ impl WindowManager {
                 // a NoticeRemove, presumably because of the use of swap files?
                 EventKind::Modify(_) | EventKind::Remove(_) => {
                     std::thread::spawn(|| {
-                        load_configuration().expect("could not load configuration");
+                        if let Err(error) = load_configuration() {
+                            tracing::error!("could not load configuration: {error}");
+                        }
                     });
                 }
                 _ => {}
@@ -6009,4 +5990,64 @@ mod tests {
         assert_eq!(op.target_workspace_idx, target_workspace_idx); // 3
         assert_eq!(op.floating, floating); // false
     }
+}
+
+/// Aether: removes windows that no longer exist from a saved workspace (tiled, monocle, maximized, floating), drops
+/// containers left empty and keeps the focus indexes in range. Returns how many windows were removed.
+fn prune_closed_windows(workspace: &mut Workspace) -> usize {
+    let alive = |w: &Window| w.exe().is_ok();
+    let mut removed = 0usize;
+
+    let containers_before = workspace.containers().len();
+    for container in workspace.containers_mut().iter_mut() {
+        let before = container.windows().len();
+        container.windows_mut().retain(alive);
+        removed += before - container.windows().len();
+        if container.focused_window_idx() >= container.windows().len() {
+            container.focus_window(container.windows().len().saturating_sub(1));
+        }
+    }
+    workspace.containers_mut().retain(|c| !c.windows().is_empty());
+    let containers_now = workspace.containers().len();
+    if containers_now != containers_before {
+        // per-container sizes no longer line up with the containers; let the layout start fresh
+        workspace.resize_dimensions = vec![None; containers_now];
+        workspace.monocle_container_restore_idx = None;
+        workspace.maximized_window_restore_idx = None;
+        workspace.preselected_container_idx = None;
+        workspace.promotion_swap_container_idx = None;
+    }
+    if workspace.focused_container_idx() >= containers_now {
+        workspace.focus_container(containers_now.saturating_sub(1));
+    }
+
+    if let Some(container) = workspace.monocle_container.as_mut() {
+        let before = container.windows().len();
+        container.windows_mut().retain(alive);
+        removed += before - container.windows().len();
+        if container.windows().is_empty() {
+            workspace.monocle_container = None;
+            workspace.monocle_container_restore_idx = None;
+        } else if container.focused_window_idx() >= container.windows().len() {
+            container.focus_window(0);
+        }
+    }
+
+    if let Some(window) = workspace.maximized_window
+        && !alive(&window)
+    {
+        workspace.maximized_window = None;
+        workspace.maximized_window_restore_idx = None;
+        removed += 1;
+    }
+
+    let before = workspace.floating_windows().len();
+    workspace.floating_windows_mut().retain(alive);
+    removed += before - workspace.floating_windows().len();
+    let floating_now = workspace.floating_windows().len();
+    if workspace.focused_floating_window_idx() >= floating_now {
+        workspace.floating_windows.focus(floating_now.saturating_sub(1));
+    }
+
+    removed
 }

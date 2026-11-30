@@ -407,7 +407,7 @@ namespace AetherSetup
         Button install, browse, open;
         string installedDir;
 
-        public SetupForm() : base("Aether", "Linux desktop shells on Windows - Caelestia, end-4, DankMaterial, Noctalia and Zenith.\nAfter installing you pick your look, your bars and your title bars.")
+        public SetupForm() : base("Aether", "Linux desktop shells on Windows - Caelestia, end-4, DankMaterial, Noctalia, Zenith, Ryoku, serpantinum, DarkShadowShell and Debian GNOME.\nAfter installing you pick your look, your bars and your title bars.")
         {
             Label where = Theme.MakeLabel("Install to", 10f, Theme.Sub, false);
             where.Location = new Point(0, 0);
@@ -567,7 +567,7 @@ namespace AetherSetup
                 {
                     k.SetValue("DisplayName", "Aether Shell");
                     k.SetValue("DisplayIcon", exe);
-                    k.SetValue("DisplayVersion", "1.0");
+                    k.SetValue("DisplayVersion", "2.2.0");
                     k.SetValue("Publisher", "Aether Shell");
                     k.SetValue("InstallLocation", dir);
                     k.SetValue("UninstallString", "\"" + Path.Combine(dir, "AetherUninstall.exe") + "\"");

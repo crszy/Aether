@@ -17,6 +17,7 @@ import qs.components
 import qs.services
 import qs.utils
 import qs.modules.aether as Ae
+import qs.modules.userpanel as UP
 
 Loader {
     id: w
@@ -29,6 +30,9 @@ Loader {
     readonly property var st: screen ? ShellState.forScreen(screen) : null
 
     sourceComponent: {
+        // your own widget: "user:<Name>" = ~/.config/caelestia/user/widgets/<Name>.qml (as in the other bars)
+        if (/^user:[A-Za-z0-9][\w-]*$/.test(wid))
+            return userC;
         switch (wid) {
         case "logo": return logoC;
         case "workspaces": return wsC;
@@ -62,6 +66,17 @@ Loader {
     component Sym: MaterialIcon {
         color: AetherStyle.textMain
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    }
+
+    // ---- your own widget (user/widgets/<Name>.qml); saving the file reloads it, a mistake shows its error ----
+    Component {
+        id: userC
+        UP.UserPiece {
+            kind: "widgets"
+            name: w.wid.slice(5)
+            context: ({ vertical: false, screen: w.screen })
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        }
     }
 
     // ---- Aether logo: the dashboard ----

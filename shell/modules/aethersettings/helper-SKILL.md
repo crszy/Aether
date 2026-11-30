@@ -11,6 +11,8 @@ This zip was made by the Aether helper (`>aether export` in any launcher). It ho
 - `settings/caelestia/*.json`: Aether's settings. `windows.json` is the main one (which shell draws what, game
   mode, window manager). Secrets were removed before export.
 - `settings/noctalia/`: Noctalia's own settings, used when a part is drawn by Noctalia.
+- `user/...`: their own parts (widgets, panels, lock, osd, dashboard, desktop, mods, skins, commands.json), a copy
+  of `~/.config/caelestia/user`. build.md marks the ones that are still Aether's unchanged examples.
 - `patches/<config>/yours/...`: their copy of each file they changed; `patches/<config>/shipped/...` is the
   version Aether ships, so you can diff the two.
 

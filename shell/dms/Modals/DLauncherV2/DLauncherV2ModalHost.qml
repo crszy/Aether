@@ -188,7 +188,9 @@ Item {
     readonly property int launcherAnimationDuration: frameOwnsConnectedChrome ? Theme.popoutAnimationDuration : Theme.modalAnimationDuration
     readonly property list<real> launcherEnterCurve: frameOwnsConnectedChrome ? Theme.variantPopoutEnterCurve : Theme.variantModalEnterCurve
     readonly property list<real> launcherExitCurve: frameOwnsConnectedChrome ? Theme.variantPopoutExitCurve : Theme.variantModalExitCurve
-    readonly property color backgroundColor: connectedSurfaceOverride ? Theme.connectedSurfaceColor : Theme.floatingWindowSurface
+    // Windows has no blur behind the launcher: a see-through panel over a busy wallpaper made the result text hard to
+    // read. Without blur the panel stays at least 92% solid; with blur the user's transparency is kept as is.
+    readonly property color backgroundColor: connectedSurfaceOverride ? Theme.connectedSurfaceColor : (Theme.blurLayersActive ? Theme.floatingWindowSurface : Theme.withAlpha(Theme.floatingWindowSurface, Math.max(0.92, Theme.floatingWindowSurface.a)))
     readonly property real cornerRadius: connectedSurfaceOverride ? Theme.connectedSurfaceRadius : spotlight ? LauncherMetrics.spotlightRadius(modalWidth) : Theme.windowRadius
     readonly property real frameBottomRadius: spotlight && !connectedSurfaceOverride ? LauncherMetrics.spotlightBottomRadius(modalWidth, _contentImplicitH) : cornerRadius
     readonly property color borderColor: {

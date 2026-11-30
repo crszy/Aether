@@ -36,6 +36,12 @@ HyprlandToplevel::HyprlandToplevel(HyprlandIpc* ipc, TrackedWindow* window)
 		// the Hyprland window manager knows where every window really is
 		if (this->ipc->wmMode()) {
 			if (auto* workspace = this->ipc->wmWorkspaceForAddress(this->mAddress)) return workspace;
+			// a window the WM doesn't manage (floating, ignored) is on its own screen's workspace, not the focused one
+			// (every unmanaged window used to follow focus to whichever monitor was active)
+			this->ipc->bindableMonitorsVersion().value();
+			if (auto* monitor = this->ipc->monitorForScreen(window->bindableScreen().value())) {
+				if (auto* workspace = monitor->bindableActiveWorkspace().value()) return workspace;
+			}
 			return this->ipc->bindableFocusedWorkspace().value();
 		}
 		auto desktop = window->bindableDesktop().value();

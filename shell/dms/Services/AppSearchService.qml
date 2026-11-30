@@ -309,6 +309,18 @@ Singleton {
                 defaultTrigger: "",
                 isLauncher: false
             },
+            // Aether: ">" = your own launcher commands (commands.json) and ">aether <words>" = the Helper.
+            // Kept after ">border" / ">wallpaper" so those triggers still win.
+            "dms_aether_cmd": {
+                id: "dms_aether_cmd",
+                name: "Aether",
+                cornerIcon: "bolt",
+                comment: "Aether",
+                defaultTrigger: ">",
+                isLauncher: true,
+                viewMode: "list",
+                viewModeEnforced: true
+            },
             "dms_clipboard_search": {
                 id: "dms_clipboard_search",
                 name: I18n.tr("Clipboard"),
@@ -416,6 +428,19 @@ Singleton {
             return WinDms.borderLauncherItems(query, pluginId);
         if (pluginId === "dms_wallpaper") // Aether
             return WinDms.wallpaperLauncherItems(query, pluginId);
+        if (pluginId === "dms_aether_cmd") { // Aether: Aether Settings / the Helper, then your own commands
+            const q = (query || "").toString().trim();
+            const out = [];
+            const ask = q.replace(/^aether\b/i, "").trim();
+            if (/^aether\b/i.test(q) && ask)
+                out.push({ name: "Ask Aether: " + ask, icon: "material:auto_fix_high", comment: "Aether Helper", action: "aether:helper:" + ask, isBuiltInLauncher: true, builtInPluginId: pluginId });
+            else if (q === "" || "aether".startsWith(q.toLowerCase()) || /^aether\b/i.test(q))
+                out.push({ name: "Aether settings", icon: "material:tune", comment: "All shells' settings in one window", action: "aether:settings", isBuiltInLauncher: true, builtInPluginId: pluginId });
+            const mine = Cae.UserExt.matching(">" + q);
+            for (let i = 0; i < mine.length; i++)
+                out.push({ name: ">" + mine[i].name, icon: "material:" + (mine[i].icon || "bolt"), comment: mine[i].description || "Your command", action: "usercmd:" + mine[i].name, isBuiltInLauncher: true, builtInPluginId: pluginId });
+            return out;
+        }
         if (pluginId === "dms_power") {
             const q = (query || "").toString().trim().toLowerCase();
             return getPowerLauncherActions().filter(a => {
@@ -544,6 +569,15 @@ Singleton {
             return WinDms.setBorderColour(parts[1]);
         case "wallpaper": // Aether
             return WinDms.setWallpaperFromLauncher(parts.slice(1).join(":"));
+        case "aether": // Aether: Settings or the Helper with what was typed
+            if (parts[1] === "helper")
+                Cae.WinSettings.ipc("aether", "helper", [parts.slice(2).join(":")]);
+            else
+                Cae.WinSettings.ipc("aether", "settings", []);
+            return true;
+        case "usercmd": // Aether: one of your commands.json commands
+            Cae.UserExt.run(parts.slice(1).join(":"));
+            return true;
         case "vpn":
             {
                 const id = parts.slice(1).join(":");

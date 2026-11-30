@@ -48,6 +48,17 @@ PageScroll {
     // what all of this costs, live, while you choose it
     CostStrip {}
 
+    // which shell draws this part comes first: everything below is that shell's options
+    SectionTitle {
+        visible: !!(page.piece && page.piece.mix)
+        text: page.piece && page.piece.choices ? "Mode" : "Drawn by"
+        sub: page.piece && page.piece.choices ? "" : "Click a shell to use its version of this part. You can switch back any time."
+    }
+    ShellPicker {
+        visible: !!(page.piece && page.piece.mix)
+        piece: page.piece
+    }
+
     // which picker Super+W opens (the only place this is set that is one click from the wallpaper options)
     SegRow {
         visible: page.pieceId === "wallpaper"
@@ -177,15 +188,6 @@ PageScroll {
         visible: page.pieceId === "barall"
     }
 
-    SectionTitle {
-        visible: !!(page.piece && page.piece.mix)
-        text: page.piece && page.piece.choices ? "Mode" : "Drawn by"
-        sub: page.piece && page.piece.choices ? "" : "Click a shell to use its version of this part. You can switch back any time."
-    }
-    ShellPicker {
-        visible: !!(page.piece && page.piece.mix)
-        piece: page.piece
-    }
 
     Item {
         width: parent.width

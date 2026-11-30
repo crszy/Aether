@@ -38,6 +38,7 @@ private:
 	bool ensureRegistered(HWND hwnd);
 
 	HWND mHwnd = nullptr;
+	HWND mFailWarned = nullptr;    // the window the "failed to register" warning was already printed for
 	HWND mFallback = nullptr;      // reserved without an AppBar server (see applyWorkArea in appbar.cpp)
 	QRect mFallbackMonitor;
 	bool mRegistered = false;

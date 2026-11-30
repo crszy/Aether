@@ -45,7 +45,19 @@ EngineGeneration::EngineGeneration(const QDir& rootPath, QmlScanner scanner)
 	g_generations.insert(this->engine, this);
 
 	this->engine->setOutputWarningsToStandardError(false);
-	QObject::connect(this->engine, &QQmlEngine::warnings, this, &EngineGeneration::onEngineWarnings);
+	// Aether: once a generation is being torn down its engine is interrupted, so every binding that
+	// re-runs fails and assigns undefined. That printed one line per live object after each reload
+	// (hundreds with a long notification history) and buried real warnings from the new generation.
+	QObject::connect(this->engine, &QQmlEngine::warnings, this, [this](const QList<QQmlError>& warnings) {
+		if (!this->destroying) {
+			EngineGeneration::onEngineWarnings(warnings);
+			return;
+		}
+		QList<QQmlError> kept;
+		for (const auto& e: warnings)
+			if (!e.description().contains(QLatin1String("Unable to assign [undefined]"))) kept.append(e);
+		if (!kept.isEmpty()) EngineGeneration::onEngineWarnings(kept);
+	});
 
 	this->engine->addUrlInterceptor(&this->urlInterceptor);
 	this->engine->addImportPath("qs:@/");
@@ -302,11 +314,13 @@ EngineGenerationExt* EngineGeneration::findExtension(const void* key) {
 }
 
 void EngineGeneration::quit() {
+	qWarning() << "Exiting: the config called Qt.quit() (or an IPC kill)."; // Aether: tells a clean quit from an outside TerminateProcess
 	this->shouldTerminate = true;
 	this->destroy();
 }
 
 void EngineGeneration::exit(int code) {
+	qWarning() << "Exiting: the config called Qt.exit(" << code << ").";
 	this->shouldTerminate = true;
 	this->exitCode = code;
 	this->destroy();

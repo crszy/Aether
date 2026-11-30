@@ -1,7 +1,7 @@
 Aether
 ======
-Linux desktop shells running on Windows: Caelestia, end-4 (illogical-impulse), DankMaterialShell, Noctalia and
-Zenith, mixed however you like. Made for fun by a friend - as is, no warranty.
+Linux desktop shells running on Windows: Caelestia, end-4 (illogical-impulse), DankMaterialShell, Noctalia,
+Zenith, Ryoku, serpantinum, DarkShadowShell and a Debian GNOME desktop, mixed however you like. Made for fun by a friend - as is, no warranty.
 
 Start:      Caelestia.exe (the installer adds it to the Start menu). Run it again to open Aether settings.
 Settings:   Super+Comma. "Make it yours" in the settings sidebar runs the first-start setup again.
@@ -15,6 +15,9 @@ What is inside, and its license
   DankMaterialShell (Dux)   MIT            github.com/duxlabs-dev/dux-shell         config\dms\LICENSE
   Noctalia v4               MIT            github.com/noctalia-dev/noctalia-shell   config\noctalia\LICENSE
   Zenith                    Unlicense      github.com/zaeemali272/zenith-shell      config\zenith\LICENSE
+  Ryoku                     GPL-3.0        github.com/Ryoku-dev/ryoku               config\NOTICE.md, config\LICENSE-GPL-3.0
+  serpantinum               AGPL-3.0       github.com/ilyamiro/serpantinum          config\NOTICE.md, config\LICENSE
+  DarkShadowShell           MIT            github.com/shadowww-dev/DarkShadowShell  config\dss\LICENSE
   M3Shapes                  Apache-2.0     github.com/soramanew/m3shapes
   VirtualDesktopAccessor    MIT            github.com/Ciantic/VirtualDesktopAccessor qs\licenses\
   Qt 6.11                   LGPL-3.0       qt.io
@@ -32,4 +35,4 @@ assembler from WinLibs (binutils, GPL-3.0, with its LGPL/zlib/BSD/MIT helper DLL
 licenses and where the source code is.
 
 Screenshots and showcase videos in setup-ui\media and config\modules\rice\looks are each project's own, from its
-README / repository (Caelestia, end-4, DankMaterialShell, Noctalia, Zenith) - shown to present that project.
+README / repository (Caelestia, end-4, DankMaterialShell, Noctalia, Zenith, Ryoku, serpantinum, DarkShadowShell) - shown to present that project.

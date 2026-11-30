@@ -183,7 +183,9 @@ private:
 	void updateLayerCb() { this->updateLayer(); }
 	void updateFocus();
 	void updateFocusCb() { this->updateFocus(); }
-	void updateDimensionsCb() { this->updateDimensions(); }
+	void updateDimensionsCb() { this->onReserveDimensionsChanged(); }
+	void onReserveDimensionsChanged();
+	void leaveReserveOnly();
 	void updateFocusFlag();
 	void applyFocusFlag();
 	void focusWhenExposed();
@@ -289,6 +291,12 @@ private:
 	quint32 mFrameWaitRequest = 0;
 	int mFramesLeft = 0;
 	bool mClosing = false;
+	// Aether: a panel of 1x1 or less only reserves screen space (exclusion zones): its Qt window is never shown -
+	// a shown QQuickWindow gets its own Direct3D device (AMD: ~8 driver threads and GPU memory each, 12 such
+	// windows on 3 monitors) - and a bare native window carries the reservation instead
+	bool mReserveOnly = false;
+	bool mReserveVisible = false;
+	HWND mReserveHwnd = nullptr;
 	bool mInstantVisibility = false;
 
 	// clang-format off

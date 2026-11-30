@@ -72,9 +72,18 @@ FloatingWindow {
         if (i >= 0)
             show(i);
     }
+    // a deep link (`settingsPage <x>`) by tab id, group id, page key or the name on screen ("performance",
+    // "game mode" - the ids alone are short forms like "perf" nobody can guess)
+    function findTab(x) {
+        const s = String(x).toLowerCase();
+        let i = flat.findIndex(t => t.tab === x || t.group === x);
+        if (i < 0)
+            i = flat.findIndex(t => t.page === s || t.name.toLowerCase() === s || t.groupName.toLowerCase() === s);
+        return i;
+    }
     function open(tab) {
-        if (tab)
-            show(flat.findIndex(t => t.tab === tab || t.group === tab));
+        if (tab && findTab(tab) >= 0)
+            show(findTab(tab));
         visible = true;
         Qt.callLater(applyFrame);
     }
@@ -115,7 +124,7 @@ FloatingWindow {
         Prefs.shown = true;
         Sfx.warm();
         if (startTab) {
-            const i = flat.findIndex(t => t.tab === startTab || t.group === startTab);
+            const i = findTab(startTab);
             if (i >= 0)
                 curIdx = i;
         }

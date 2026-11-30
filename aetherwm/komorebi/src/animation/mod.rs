@@ -83,6 +83,7 @@ pub static ANIMATION_FPS: AtomicU64 = AtomicU64::new(DEFAULT_ANIMATION_FPS);
 /// How long movement animations stay suppressed after a workspace switch
 pub const WORKSPACE_SWITCH_ANIMATION_SUPPRESSION_MS: u64 = 400;
 
+
 static ANIMATION_SUPPRESSED_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 
 fn now_ms() -> u64 {

@@ -299,7 +299,13 @@ bool WinAppBar::ensureRegistered(HWND hwnd) {
 		SHAppBarMessage(ABM_REMOVE, &data);
 		data = appBarData(hwnd);
 		if (!SHAppBarMessage(ABM_NEW, &data)) {
-			qCWarning(logAppBar) << "Failed to register AppBar for window" << hwnd;
+			// reserve() retries on every layout change: warn once per window, not hundreds of times
+			if (this->mFailWarned != hwnd) {
+				this->mFailWarned = hwnd;
+				qCWarning(logAppBar) << "Failed to register AppBar for window" << hwnd << "(further failures are logged at debug level)";
+			} else {
+				qCDebug(logAppBar) << "Failed to register AppBar for window" << hwnd;
+			}
 			return false;
 		}
 		qCDebug(logAppBar) << "Replaced a stale AppBar registration for" << hwnd;

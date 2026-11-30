@@ -76,11 +76,34 @@ function findKey(ctx, k) {
     return "";
 }
 
+function showOne(x) {
+    if (x === undefined || x === null)
+        return "(none)";
+    if (typeof x !== "object")
+        return String(x);
+    var label = x.name !== undefined ? x.name : x.id !== undefined ? x.id : undefined;
+    if (label !== undefined) {
+        var extra = x.command !== undefined && x.command !== null ? [].concat(x.command).join(" ") : x.enabled === false ? "off" : "";
+        return String(label) + (extra ? " (" + extra + ")" : "");
+    }
+    try {
+        var j = JSON.stringify(x);
+        if (j && j !== "{}")
+            return j;
+    } catch (e) {}
+    return String(x).replace(/^.*::/, "").replace(/\(0x[0-9a-f]+\)$/i, "");
+}
 function show(v) {
     if (v === undefined || v === null)
         return "(none)";
+    if (typeof v === "object" && v.length !== undefined) {
+        var parts = [];
+        for (var i = 0; i < v.length; i++)
+            parts.push(showOne(v[i]));
+        return parts.length ? parts.join(", ") : "(empty)";
+    }
     if (typeof v === "object")
-        return v.length !== undefined ? (v.length ? v.join(", ") : "(empty)") : JSON.stringify(v);
+        return showOne(v);
     if (v === "")
         return "(empty)";
     return String(v);
@@ -135,33 +158,36 @@ function search(ctx, q) {
     return out;
 }
 
-var helpText = "Type what you want, or one of these:\n" +
-    "  bar noctalia · launcher dms · dock off          a part and the shell that draws it\n" +
-    "  set <key> <value> · get <key>                   any windows.json option\n" +
-    "  set launcher.actionPrefix > · get bar.*         any Caelestia option (<file>.<option>)\n" +
-    "  walls D:/Wallpapers                             one wallpaper folder for every shell\n" +
-    "  gamemode add Game.exe = off · gamemode shell dms · gamemode on\n" +
-    "  command add fora = caelestia dashboard                    your own >fora in the launcher\n" +
-    "  command remove fora · commands                  (actions below)\n" +
-    "  bind Super+D = caelestia dashboard · unbind Super+D · binds   your own shortcuts\n" +
-    "  new widget Clock · new panel/lock/osd/dashboard/desktop/mod <Name>\n" +
-    "  edit <Name> · <Name> off · <Name> on · mine     your files in ~/.config/caelestia/user\n" +
-    "  hotwire >bottom · hotwire >side left            a new panel + the launcher command that opens/closes it\n" +
-    "  kit                                             building blocks: tabs, lyrics, uptime, video, terminal box\n" +
-    "  paste panel Bottom                              the QML on your clipboard into a file (preview + undo)\n" +
-    "  share Bottom                                    one part + its commands as a zip someone can import\n" +
-    "  reload · reload shell                           rebuild your files · reload all of Aether (no restart)\n" +
-    "  skin <Name> · skin off · panel <Name>\n" +
-    "  wm general:gaps_in 10                           an AetherWM (hyprland.conf) option\n" +
-    "  ipc · ipc <target> <function> [args]            call anything the shell exposes\n" +
-    "  toggle caelestia dashboard · lock · next wallpaper   do it now\n" +
-    "  find <words> · open <page>                      where something lives\n" +
-    "  export                                          a zip + skill of your build for an AI (or a friend)\n" +
-    "  import <zip> · undo                             an Aether pack, with a preview first\n" +
-    "Actions (for command / bind): <shell> dashboard (aether, caelestia, dms, noctalia, zenith, serp, end4), launcher, session, sidebar, utilities, osd, bar,\n" +
-    "  settings, helper, game mode, lock, wallpaper picker, next wallpaper, snip, dnd, play pause,\n" +
-    "  panel <Name>, toggle panel <Name>, run <program>, open <url>, set <key> <value>, ipc <target> <function> [args]\n" +
-    "Anything else: I'll say so and can hand it to claude.ai with your build.";
+var helpText = "Just type what you want in your own words. Every change shows a preview first: Try it, then Keep or Undo.\n\n" +
+    "Pick the look\n" +
+    "  bar noctalia · launcher dms · dock off          which shell draws each part\n" +
+    "  scheme dynamic · scheme tokyonight · schemes    colours (dynamic = from your wallpaper)\n" +
+    "  walls D:/Wallpapers · skins · skin <Name>       wallpaper folder · your skins\n" +
+    "  animations · animations off                     window animations (AetherWM)\n\n" +
+    "Shortcuts and launcher commands\n" +
+    "  bind Super+D = caelestia dashboard · binds · unbind Super+D\n" +
+    "  command add fora = caelestia dashboard · commands · command remove fora\n\n" +
+    "Make your own parts\n" +
+    "  add a widget · new widget Clock · bar add user:Clock left\n" +
+    "  new panel / lock / osd / dashboard / desktop / mod <Name> · edit <Name> · <Name> off · mine\n" +
+    "  new panel <Name> like coverflow | pill | session   start from an example (plain by default)\n" +
+    "  lock preview <Name>                             see your lock screen safely (nothing locks)\n" +
+    "  hotwire >bottom                                 a new panel + a launcher command for it\n" +
+    "  paste panel Bottom · kit                        code from your clipboard · building blocks\n\n" +
+    "Do it now\n" +
+    "  caelestia dashboard · lock · next wallpaper · reload shell\n\n" +
+    "Share and back up\n" +
+    "  share my rice · share <Name> · import <zip> · undo\n\n" +
+    "Gaming\n" +
+    "  gamemode add Game.exe · gamemode on · gamemode shell off\n\n" +
+    "For tinkerers\n" +
+    "  set <key> <value> · get <key> · get bar.*        any setting by its name\n" +
+    "  wm general:gaps_in 10 · wm animation windowsIn, 1, 4, default, slide\n" +
+    "  ipc · ipc <target> <function> [args] · find <words> · open <page>\n\n" +
+    "Commands and shortcuts can: <shell> dashboard (aether, caelestia, dms, noctalia, zenith, serp, end4), launcher, session,\n" +
+    "  sidebar, settings, helper, game mode, lock, wallpaper picker, next wallpaper, snip, dnd, play pause, panel <Name>,\n" +
+    "  toggle panel <Name>, run <program>, open <url>, set <key> <value>, ipc <target> <function> [args]\n" +
+    "Something I can't do? I'll say so and can hand it to claude.ai with your build.";
 
 // ---- actions: what a command or a shortcut does. Returns a commands.json entry part ({ ipc } | { panel } | { exec } |
 // { url } | { set }) plus a label, or null.
@@ -174,7 +200,7 @@ var dashboards = [
     { id: "noctalia", re: /\bnoctalia\b/, a: { ipc: ["controlCenter", "toggle"] }, label: "Noctalia's control center", need: "noctaliaAny" },
     { id: "zenith", re: /\bzenith\b/, a: { ipc: ["zenith:menu", "dashboard"] }, label: "Zenith's dashboard", need: "zenithAny" },
     { id: "serp", re: /\bserp(antinum)?\b/, a: { ipc: ["serp:floating", "toggle"] }, label: "serpantinum's floating dashboard", need: "serpAny" },
-    { id: "end4", re: /\b(end-?4|illogical|ii)\b/, a: { ipc: ["end4:sidebarLeft", "toggle"] }, label: "end-4's left sidebar (it has no dashboard)", need: "end4Any" }
+    { id: "end4", re: /\b(end-?4|illogical|ii)\b/, a: { ipc: ["end4:sidebarLeft", "toggle"] }, label: "end-4's left sidebar (it has no dashboard)", need: "end4Bar" }
 ];
 var noDash = { dss: "DarkShadowShell", ryoku: "Ryoku", debian: "Debian GNOME" };
 function dashLoaded(d, ctx) { return !d.need || !ctx.loaded || !!ctx.loaded[d.need]; }
@@ -184,7 +210,7 @@ function dashFor(t, ctx) {
     for (var i = 0; i < dashboards.length; i++)
         if (dashboards[i].re.test(t)) {
             var d = dashboards[i];
-            return { a: d.a, label: d.label, shell: d.id, note: dashLoaded(d, ctx) ? "" : d.label + " only opens while " + d.id + " is loaded (one of its pieces picked in Mix & match). It is not loaded right now." };
+            return { a: d.a, label: d.label, shell: d.id, note: dashLoaded(d, ctx) ? "" : d.label + (d.need === "end4Bar" ? " only opens with end-4's bar (bar end4)." : " only opens while " + d.id + " is loaded (one of its pieces picked in Mix & match).") + " It is not loaded right now, so Run does nothing." };
         }
     for (var k in noDash)
         if (new RegExp("\\b" + k + "\\b").test(t))
@@ -323,8 +349,12 @@ var kitText = "Use them in any of your files - add this line at the top:  import
     "  Console { shell: \"pwsh\"; startIn: \"~\" }   a small terminal box (one command per line; not vim/ssh)\n\n" +
     "A panel can sit anywhere:  property string position: \"bottom\"   (top, left, right, top-left ... center)\n" +
     "  property real margin: 12 · property bool fullWidth: true · property real backdrop: 0 · signal close()\n" +
-    "Everything Aether's own parts use works too: Colours.palette, Players, Audio, Time, SysInfo, UserExt.runCommand({...}).\n" +
-    "Saving the file rebuilds it live. A mistake shows the line and column instead of breaking Aether.";
+    "Everything Aether's own parts use works too (import qs.services): Colours.palette, Players, Audio, Time, SysInfo (PC name,\n" +
+    "  uptime, Windows version), UserExt.runCommand({...}).\n" +
+    "CPU / memory / disk: import Caelestia.Services, then  ServiceRef { service: Cpu }  and read Cpu.percentage\n" +
+    "  (0-1; same for Memory and Storage). The ServiceRef line keeps the numbers updating while your file is shown.\n" +
+    "Saving the file rebuilds it live. A mistake in how the file is written shows the line and column instead of breaking\n" +
+    "Aether. A name that does not exist, used while it runs (ReferenceError), only shows in the log: qs log.";
 var positions = /\b(top-left|top-right|bottom-left|bottom-right|top|bottom|left|right|center|centre|middle)\b/;
 function cap(s) { s = String(s); return s.charAt(0).toUpperCase() + s.slice(1); }
 function hotwirePlan(ctx, name, rest, isAction) {
@@ -394,10 +424,29 @@ function normKeys(k) {
         return map[l] || (l.length === 1 ? l.toUpperCase() : x.charAt(0).toUpperCase() + x.slice(1));
     }).join("+");
 }
+var mods = { Super: 1, Ctrl: 1, Alt: 1, Shift: 1 };
+var namedKeys = /^(Return|Escape|Space|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Left|Right|Up|Down|Print|Pause|Minus|Equal|Plus|Comma|Period|Slash|Backslash|Semicolon|Apostrophe|Grave|BracketLeft|BracketRight|F([1-9]|1[0-9]|2[0-4])|XF86\w+|mouse:\d+|mouse_(up|down|left|right))$/i;
+function keysProblem(keys) {
+    var p = String(keys).split("+");
+    for (var i = 0; i < p.length - 1; i++)
+        if (!mods[p[i]])
+            return "\"" + p[i] + "\" isn't Super, Ctrl, Alt or Shift.";
+    var last = p[p.length - 1], glued;
+    if (!last || mods[last])
+        return "it needs a key after the modifiers, like Super+D.";
+    if (/^[A-Z0-9]$/.test(last) || namedKeys.test(last))
+        return "";
+    if ((glued = last.match(/^(super|win|windows|ctrl|control|alt|shift)\+?(.+)$/i)))
+        return "did you mean " + normKeys(p.slice(0, -1).concat([glued[1], glued[2]]).join("+")) + "? Put a + between the keys.";
+    return "\"" + last + "\" isn't a key name. Use a letter or number, F1-F24, or Return, Escape, Space, Tab, Left, Right, Up, Down, Home, End ...";
+}
 function bindPlan(ctx, keys, what) {
     if (!ctx.bindsOk)
         return { kind: "answer", title: "Can't read keybinds.json", text: "I won't overwrite a file I can't read: " + ctx.bindPath, hits: [] };
     keys = normKeys(keys);
+    var kp = what === null ? "" : keysProblem(keys);
+    if (kp)
+        return { kind: "answer", title: "\"" + keys + "\" isn't a shortcut", text: "Not a shortcut: " + kp + "\nLike: bind Super+N = caelestia dashboard", hits: [] };
     var cur = ctx.binds, binds = (cur.binds || []).slice();
     var mine = binds.filter(function (b) { return b.from !== "hyprland" && b.keys && String(b.keys).toLowerCase() === keys.toLowerCase(); });
     var rest = binds.filter(function (b) { return mine.indexOf(b) < 0; });
@@ -407,7 +456,7 @@ function bindPlan(ctx, keys, what) {
             return { kind: "answer", title: "No shortcut of yours on " + keys, text: "Built-in ones are changed in Nexus > Shortcuts.", hits: [] };
         next.binds = rest;
         return { kind: "change", title: "Remove " + keys, text: "", changes: [],
-                 files: [{ path: ctx.bindPath, label: keys, from: mine[0].command || mine[0].name || mine[0].dispatch || "?", to: "(none)", text: JSON.stringify(next, null, 2) + "\n" }] };
+                 files: [{ path: ctx.bindPath, label: keys, from: mine[0].description || mine[0].command || mine[0].name || mine[0].dispatch || "?", to: "(none)", text: JSON.stringify(next, null, 2) + "\n" }] };
     }
     var ac = action(what, ctx), b;
     if (ac && ac.question)
@@ -431,14 +480,14 @@ function bindPlan(ctx, keys, what) {
     if (!next.extends)
         next.extends = "defaults";
     return { kind: "change", title: "Shortcut " + keys, text: "Windows picks it up as soon as it is saved." + (/^(Super\+[A-Z0-9]|Alt\+(Tab|F4))$/.test(keys) ? " If a built-in one uses " + keys + ", yours wins." : ""), changes: [],
-             files: [{ path: ctx.bindPath, label: keys, from: mine.length ? (mine[0].command || mine[0].name || "?") : "(none)", to: ac.label, text: JSON.stringify(next, null, 2) + "\n" }] };
+             files: [{ path: ctx.bindPath, label: keys, from: mine.length ? (mine[0].description || mine[0].command || mine[0].name || "?") : "(none)", to: ac.label, text: JSON.stringify(next, null, 2) + "\n" }] };
 }
 
 // ---- your files in ~/.config/caelestia/user
 var kindWords = [
-    { re: /^(bar ?)?widgets?$/, k: "widgets", use: "Put \"user:NAME\" in a bar (Settings > Bar)." },
+    { re: /^(bar ?)?widgets?$/, k: "widgets", use: "Put it on the Aether bar with: bar add user:NAME left. On the Noctalia, DMS, end-4, Zenith or Ryoku bar: noctalia bar add user:NAME (and so on)." },
     { re: /^panels?$/, k: "panels", use: "Open it with: panel NAME, or a command: command add NAME = panel NAME." },
-    { re: /^(lock ?screens?|locks?)$/, k: "lock", use: "Use it with: lock user:NAME." },
+    { re: /^(lock ?screens?|locks?)$/, k: "lock", use: "See it safely with: lock preview NAME (nothing locks). Make it your lock screen design with: lock user:NAME (that only picks the design - it doesn't lock the PC)." },
     { re: /^(osds?|pop-?ups?)$/, k: "osd", use: "Use it with: osd user:NAME." },
     { re: /^(dashboard( tabs?)?|dash( tabs?)?|tabs?)$/, k: "dashboard", use: "It shows up as a tab in the dashboard." },
     { re: /^(desktop( widgets?)?)$/, k: "desktop", use: "It sits on the desktop; move it in desktop.json." },
@@ -503,6 +552,108 @@ function plan(text, ctx) {
     if (/^(reload|restart) (the )?(shell|aether|everything)$/.test(t))
         return { kind: "reload", title: "Reload Aether", text: "Reloads the whole shell in place (a second or two). Aether keeps running; nothing closes.", full: true };
 
+    // ---- looks: colour schemes (caelestia scheme set), window animations (hyprland.conf animations {})
+    if (/^(colou?r ?schemes?|schemes?|themes?|list (colou?r )?schemes)$/.test(t))
+        return { kind: "run", title: "Colour schemes", text: "Opens the scheme picker in the launcher. Or type one here: scheme dynamic (from your wallpaper), scheme tokyonight, scheme gruvbox ...", run: { ipc: ["launcherpick", "scheme"] } };
+    if (/\b(colou?rs?|scheme|theme|palette)\b.*\b(from|match(ing)?|follow(s|ing)?|based on|like)\b.*\bwall ?paper\b/.test(t) || /\bwall ?paper\b.*\bcolou?rs?\b/.test(t) || /^(dynamic|auto(matic)?) (colou?rs?|scheme|theme)$/.test(t))
+        t = "scheme dynamic", raw = "scheme dynamic";
+    if ((m = t.match(/^(?:(?:colou?r ?)?(?:scheme|theme|mode)\s+(?:to\s+)?(dark|light)(?:\s+mode)?|(dark|light)\s+(?:mode|theme))$/)))
+        return { kind: "run", title: cap(m[1] || m[2]) + " mode", text: "Same colour scheme, " + (m[1] || m[2]) + " version, on every shell.", run: { exec: ["caelestia", "scheme", "set", "-m", m[1] || m[2]] } };
+    if ((m = raw.match(/^(?:colou?r ?)?(?:scheme|theme)\s+(?:to\s+)?([A-Za-z][\w-]*)(?:\s+([A-Za-z][\w-]*))?$/i)) && !/^(add|remove|list|picker)$/i.test(m[1])) {
+        var schemeArgs = ["caelestia", "scheme", "set", "-n", m[1].toLowerCase()].concat(m[2] ? ["-f", m[2].toLowerCase()] : []);
+        return { kind: "run", title: m[1].toLowerCase() === "dynamic" ? "Colours from your wallpaper" : "Colour scheme: " + m[1] + (m[2] ? " " + m[2] : ""),
+                 text: (m[1].toLowerCase() === "dynamic" ? "Every shell takes its colours from the wallpaper (and follows it when it changes). " : "If the name isn't a scheme nothing changes - type schemes to browse them. ") +
+                       "Light or dark: Settings > Look. Your previous scheme is one click away in schemes.",
+                 run: { exec: schemeArgs } };
+    }
+    if (/^(window )?animations?( settings)?$/.test(t) || /^(how (do i|can i|to) )?(change|edit|set|tweak) (the )?(window )?animations?$/.test(t)) {
+        var anims = [];
+        for (var ak in (ctx.wmAll || {}))
+            if (/^animations:(animation|bezier):/.test(ak))
+                anims.push((ak.split(":")[1]) + " = " + ctx.wmAll[ak]);
+        return { kind: "answer", title: "Window animations (AetherWM)", hits: [],
+                 text: "On: " + show(ctx.wmGet ? (ctx.wmGet("animations:enabled") || "true") : "true") + "   (animations off · animations on)\n" +
+                       (anims.length ? "Yours now:\n  " + anims.join("\n  ") + "\n" : "") +
+                       "Change one (Hyprland's own lines, written to hyprland.conf; AetherWM applies them at once):\n" +
+                       "  wm animation windows, 1, 4, default, slide        name, on, speed (1 = 100 ms), curve, style\n" +
+                       "  wm bezier snappy, 0.2, 1, 0.3, 1                 a curve you can name in animation lines\n" +
+                       "  wm animation windowsMove, 1, 3, snappy           window moves and tiling\n" +
+                       "AetherWM animates window moves and tiling (windowsMove / windows / global); it reads the others but Windows draws its own open/close." };
+    }
+    if ((m = t.match(/^(?:window )?animations?\s+(on|off|enable|disable|enabled|disabled)$/)) || (m = t.match(/^(?:turn|switch)\s+(on|off)\s+(?:the\s+)?(?:window )?animations?$/)) || (m = t.match(/^(enable|disable)\s+(?:the\s+)?(?:window )?animations?$/))) {
+        var animOn = /^(on|enable|enabled)$/.test(m[1]);
+        return { kind: "change", title: "Window animations " + (animOn ? "on" : "off"), text: "Written to your hyprland.conf (animations { enabled }); AetherWM applies it now.", changes: [],
+                 wm: [{ key: "animations:enabled", from: ctx.wmGet ? ctx.wmGet("animations:enabled") : "", to: animOn ? "true" : "false", label: "Window animations" }] };
+    }
+    if ((m = raw.match(/^(?:wm\s+|hypr(?:land)?\s+)?(animation|bezier)\s*(?:=|:)?\s*([A-Za-z][\w.-]*)\s*(?:,\s*(.+))?$/i)) && (m[3] || /^(wm|hypr)/i.test(raw))) {
+        var akind = m[1].toLowerCase(), akey = "animations:" + akind + ":" + m[2], acur = ctx.wmGet ? ctx.wmGet(akey) : "";
+        if (!m[3])
+            return { kind: "answer", title: akind + " " + m[2], text: acur ? akind + " = " + acur : "Not set in your hyprland.conf yet. Like: wm " + akind + " " + m[2] + (akind === "bezier" ? ", 0.2, 1, 0.3, 1" : ", 1, 4, default, slide"), hits: [] };
+        var aval = m[2] + ", " + m[3].split(",").map(function (x) { return x.trim(); }).join(", ");
+        var abad = akind === "bezier" ? (aval.split(",").slice(1).length !== 4 || aval.split(",").slice(1).some(function (x) { return isNaN(parseFloat(x)); }) ? "A bezier is a name and four numbers: wm bezier snappy, 0.2, 1, 0.3, 1" : "")
+                                      : (!/^(0|1|true|false)$/.test(aval.split(",")[1].trim()) ? "The second field is on (1) or off (0): wm animation " + m[2] + ", 1, 4, default, slide" : "");
+        if (abad)
+            return { kind: "answer", title: "That " + akind + " line isn't right", text: abad, hits: [] };
+        return { kind: "change", title: "AetherWM " + akind + " " + m[2], text: "Writes \"" + akind + " = " + aval + "\" into animations { } in your hyprland.conf; AetherWM applies it now.", changes: [],
+                 wm: [{ key: akey, from: acur, to: aval, label: akind + " " + m[2] }] };
+    }
+
+    // ---- skins: a folder with style.json plus one setting
+    if (/^(skins?|my skins|list skins|what skins?( are there)?|how do (i|skins) (make|work)( a)? skins?)$/.test(t))
+        return { kind: "answer", title: "Skins", hits: [],
+                 text: "Yours: " + ((ctx.skins || []).join(", ") || "(none yet)") + (ctx.keys.aetherSkin ? "   (using " + ctx.keys.aetherSkin + ")" : "") + "\n" +
+                       "Put one on: skin <Name> · take it off: skin off\n" +
+                       "Make one: a folder " + ctx.userDir + "/skins/<Name> with a style.json of colours (copy the example in that folder), then skin <Name>. No code needed." };
+
+    // ---- share the whole rice (vs share <one part> below)
+    if (/^(share|send|export|back ?up|save)\s+(my\s+|the\s+|this\s+)?(whole\s+|full\s+|entire\s+)?(rice|setup|build|config|desktop|look|everything|theme|aether)\b/.test(t))
+        return { kind: "export", title: "Share your rice", text: "Makes one zip of your whole rice: every shell and part you picked, your settings (secrets removed), your own widgets, panels and skins, and the shell files you changed. A friend imports it with: import <the zip> (they get a preview and undo). Just one part: share <Name>." };
+
+    // ---- lock screen preview: an ordinary window, never the real lock
+    if ((m = raw.match(/^(?:show\s+|see\s+|test\s+|try\s+)?(?:(?:a|my|the)\s+)?(?:lock ?screen|lock)\s+preview(?:\s+(?:of\s+)?(?:user:)?([A-Za-z0-9][\w-]*))?$/i)) || (m = raw.match(/^preview\s+(?:(?:a|my|the)\s+)?(?:lock ?screen|lock)(?:\s+(?:user:)?([A-Za-z0-9][\w-]*))?$/i))) {
+        var locks = (ctx.user && ctx.user.lock || []).map(function (f) { return f.name; });
+        var lname = m[1] || (String(ctx.keys.mixLock || "").indexOf("user:") === 0 ? String(ctx.keys.mixLock).slice(5) : "");
+        if (!lname)
+            return { kind: "answer", title: "Which lock screen?", text: locks.length ? "Yours: " + locks.join(", ") + ". Type: lock preview " + locks[0] : "Previews work for your own lock designs. Make one: new lock MyLock, then lock preview MyLock.", hits: [] };
+        var lhit = locks.filter(function (n) { return n.toLowerCase() === lname.toLowerCase(); })[0];
+        if (!lhit)
+            return { kind: "answer", title: "No lock design " + lname, text: "Yours: " + (locks.join(", ") || "(none)") + ". Make one: new lock " + cap(lname), hits: [] };
+        return { kind: "run", title: "Preview lock screen " + lhit, text: "Shows " + lhit + " in an ordinary window: the PC is NOT locked and no password or PIN is checked. Typing fills the dots. Esc or Close preview ends it.", run: { ipc: ["lockpreview", "open", lhit] } };
+    }
+
+    // ---- "add a widget": the two steps, in words
+    if (/^(add|make|create|new|put)\s+(a\s+|my\s+|some\s+)?(own\s+|custom\s+)?widgets?(\s+(to|on)\s+(the\s+|my\s+)?bar)?$/.test(t) || /^how (do i|can i|to) (add|make) (a\s+)?(custom\s+)?widgets?/.test(t)) {
+        var wl = (ctx.user && ctx.user.widgets || []).map(function (f) { return f.name; });
+        return { kind: "answer", title: "Add a widget", hits: [],
+                 text: "1. new widget Clock   makes widgets/Clock.qml from an example and opens it (saving reloads it live)\n" +
+                       "2. bar add user:Clock left   puts it on the Aether bar (left, middle or right)\n" +
+                       "   noctalia bar add user:Clock · dms bar add user:Clock · end4 / zenith / ryoku the same   on those bars\n" +
+                       "Desktop widgets instead: new desktop <Name>.  Aether's own bar widgets: Settings > Bar." +
+                       (wl.length ? "\nYours already: " + wl.join(", ") : "") };
+    }
+
+    // ---- your widget on another shell's bar: "noctalia bar add user:Clock" (barPieces / ryokuPieces)
+    if ((m = raw.match(/^(noctalia|dms|dank|end-?4|ii|zenith|ryoku|caelestia)(?:'s)?\s+bar\s+(add|remove|take off)\s+(?:user:)?([A-Za-z0-9][\w-]*)$/i))) {
+        var bsh = m[1].toLowerCase().replace(/^dank$/, "dms").replace(/^(end-?4|ii)$/, "end4"), badd = m[2].toLowerCase() === "add";
+        var bw = (ctx.user && ctx.user.widgets || []).filter(function (f) { return f.name.toLowerCase() === m[3].toLowerCase(); })[0];
+        if (badd && !bw)
+            return { kind: "answer", title: "No widget " + m[3], text: "Make it first: new widget " + cap(m[3]) + ". Yours: " + ((ctx.user && ctx.user.widgets || []).map(function (f) { return f.name; }).join(", ") || "(none)"), hits: [] };
+        var bid = "user:" + (bw ? bw.name : m[3]);
+        if (bsh === "caelestia")
+            return { kind: "answer", title: "Caelestia's bar", hits: [], canAsk: false,
+                     text: "Caelestia's bar keeps its own list: Settings > Panels > Bar (or its shell.json, bar > entries: { \"id\": \"" + bid + "\", \"enabled\": true }). The Aether, Noctalia, DMS, end-4, Zenith and Ryoku bars take it from here: bar add " + bid + " · noctalia bar add " + bid };
+        var bkey = bsh === "ryoku" ? "ryokuPieces" : "barPieces", bcur = [].concat(ctx.keys[bkey] || []);
+        var bhas = bcur.map(function (x) { return String(x).toLowerCase(); }).indexOf(bid.toLowerCase()) >= 0;
+        if (badd && bhas)
+            return { kind: "answer", title: bid + " is already there", text: "On the " + shellName(ctx, bsh) + " bar's extra widgets: " + bcur.join(", "), hits: [] };
+        if (!badd && !bhas)
+            return { kind: "answer", title: bid + " isn't there", text: "Extra widgets now: " + (bcur.join(", ") || "(none)"), hits: [] };
+        var bnext = badd ? bcur.concat([bid]) : bcur.filter(function (x) { return String(x).toLowerCase() !== bid.toLowerCase(); });
+        var bnote = ctx.keys.mixBar === bsh ? "" : " The bar in use now is " + shellName(ctx, ctx.keys.mixBar || "caelestia") + ": type bar " + bsh + " to see it.";
+        return { kind: "change", title: shellName(ctx, bsh) + " bar: " + (badd ? "add " : "remove ") + bid, changes: [change(ctx, bkey, bnext, bsh === "ryoku" ? "Ryoku bar widgets" : "Extra widgets (Noctalia, DMS, end-4, Zenith bars)")],
+                 text: (bsh === "ryoku" ? "Shown in a small strip on Ryoku's bar." : "The Noctalia, DMS, end-4 and Zenith bars share this list (at their right end).") + bnote };
+    }
+
     // hotwire: a launcher command and a new panel it opens/closes, in one go
     if ((m = raw.match(/^hot-?wire\s+>?([A-Za-z0-9][\w-]*)\s*(?:(?:=|:)\s*(.+))?$/i)) || (m = raw.match(/^hot-?wire\s+>?([A-Za-z0-9][\w-]*)\s+(.+)$/i)))
         return hotwirePlan(ctx, m[1], m[2] || "", /^hot-?wire\s+>?[\w-]+\s*[=:]/i.test(raw));
@@ -517,7 +668,7 @@ function plan(text, ctx) {
 
     // export: "export", "send me a skill / zip of my config", "backup my build"
     if (/^export\b/.test(t) || (/\b(send|make|give|create|build)\b/.test(t) && /\b(skill|zip|config|build|rice|backup)\b/.test(t) && !/\b(bar|dock|launcher)\b/.test(t)) || /^back ?up\b/.test(t))
-        return { kind: "export", title: "Export your build", text: "Makes a small zip with build.md (every shell, part, game and file you changed), your settings with secrets removed, the files you changed, and SKILL.md that tells an AI how to help with it." };
+        return { kind: "export", title: "Export your build", text: "Makes a small zip with build.md (every shell, part, game and file you changed), your settings with secrets removed, your own parts (user/), the shell files you changed, and SKILL.md that tells an AI how to help with it." };
 
     if ((m = raw.match(/^import\s+["']?(.+?)["']?\s*$/i)))
         return { kind: "import", title: "Import a pack", path: m[1], text: "Reading the pack. Nothing changes until you press Import." };
@@ -549,13 +700,60 @@ function plan(text, ctx) {
     if ((m = raw.match(/^(?:bind|shortcut|keybind)\s+([\w+ ]+?)\s*(?:=|:|to)\s*(.+)$/i)))
         return bindPlan(ctx, m[1], m[2]);
 
+    // a widget on the Aether bar (yours or Aether's own): bar add user:Clock [left|middle|right] · bar remove clock
+    if ((m = raw.match(/^bar\s+(add|remove|take off)\s+(user:[A-Za-z0-9][\w-]*|[a-z]+)(?:\s+(?:on\s+|to\s+|at\s+)?(?:the\s+)?(left|middle|center|right|start|end))?$/i)) && ctx.abar) {
+        var addW = m[1].toLowerCase() === "add", wid = m[2], zn = ({ left: "start", start: "start", middle: "center", center: "center" })[String(m[3] || "").toLowerCase()] || "end";
+        if (/^user:/i.test(wid)) {
+            var uw = (ctx.user && ctx.user.widgets || []).filter(function (f) { return f.name.toLowerCase() === wid.slice(5).toLowerCase(); });
+            if (addW && !uw.length)
+                return { kind: "answer", title: "No widget " + wid.slice(5), text: "Make it first: new widget " + wid.slice(5) + ". Yours: " + ((ctx.user && ctx.user.widgets || []).map(function (f) { return f.name; }).join(", ") || "(none)"), hits: [] };
+            wid = "user:" + (uw.length ? uw[0].name : wid.slice(5));
+        } else if (ctx.abar.ids.indexOf(wid.toLowerCase()) < 0)
+            return { kind: "answer", title: "No bar widget " + wid, text: "The Aether bar has: " + ctx.abar.ids.join(", ") + ", and yours as user:<Name>.", hits: [] };
+        else
+            wid = wid.toLowerCase();
+        var rows = { start: "left", center: "middle", end: "right" }, inZ = ["start", "center", "end"].filter(function (z) { return ctx.abar[z].indexOf(wid) >= 0; });
+        var note = ctx.abar.inUse ? "" : "The Aether bar isn't the bar in use: type bar aether to see it. ";
+        if (addW) {
+            if (inZ.length && wid !== "spacer")
+                return { kind: "answer", title: wid + " is already on the bar", text: "On the " + rows[inZ[0]] + ". To move it: bar remove " + wid + ", then bar add " + wid + " " + (zn === "end" ? "left" : "right") + ".", hits: [] };
+            return { kind: "change", title: "Bar: add " + wid, text: note + "Saved in aether-bar.json; Settings > Bar moves it.", changes: [],
+                     abar: [{ zone: zn, from: ctx.abar[zn], to: ctx.abar[zn].concat([wid]), label: "Bar, " + rows[zn] }] };
+        }
+        if (!inZ.length)
+            return { kind: "answer", title: wid + " isn't on the bar", text: "On it now: " + ctx.abar.start.concat(ctx.abar.center, ctx.abar.end).join(", "), hits: [] };
+        return { kind: "change", title: "Bar: remove " + wid, text: note, changes: [],
+                 abar: inZ.map(function (z) { return { zone: z, from: ctx.abar[z], to: ctx.abar[z].filter(function (x) { return x !== wid; }), label: "Bar, " + rows[z] }; }) };
+    }
+
     // your files: new / edit / on / off / mine
     if (/^(mine|my (files|stuff|things)|list (my )?(files|widgets|panels|mods)|what have i (made|got))$/.test(t))
         return { kind: "answer", title: "Your own parts", text: mine(ctx) + "\n\nFolder: " + ctx.userDir, hits: [] };
-    if ((m = raw.match(/^(?:new|make|create)\s+(?:a\s+)?(.+?)\s+(?:called\s+|named\s+)?([A-Za-z0-9][\w-]*)$/i)) && kindOf(m[1])) {
+    // "new panel Foo like coverflow": start from one of Aether's examples instead of the plain starter
+    var likeM = raw.match(/^(.+?)\s+(?:like|from|as)\s+(?:the\s+)?([A-Za-z0-9][\w-]*)$/i), likeName = "", rawN = raw;
+    if (likeM && /^(?:new|make|create)\s/i.test(likeM[1])) {
+        rawN = likeM[1];
+        likeName = likeM[2].toLowerCase();
+    }
+    if ((m = rawN.match(/^(?:new|make|create)\s+(?:a\s+)?(.+?)\s+(?:called\s+|named\s+)?([A-Za-z0-9][\w-]*)$/i)) && kindOf(m[1])) {
         var kw = kindOf(m[1]), nm = m[2].charAt(0).toUpperCase() + m[2].slice(1);
         if (findUser(ctx, nm).length)
             return { kind: "answer", title: nm + " already exists", text: "Type: edit " + nm, hits: [] };
+        var exs = (ctx.templateList && ctx.templateList[kw.k]) || [];
+        var exName = function (p) { return String(p).replace(/^.*[\\/]/, "").replace(/\.qml$/i, "").replace(/^_/, ""); };
+        if (likeName) {
+            var pick = exs.filter(function (p) { var e = exName(p).toLowerCase(); return e === likeName || e === "aether" + likeName || e.indexOf(likeName) >= 0; })[0];
+            if (!pick)
+                return { kind: "answer", title: "No " + kw.k.replace(/s$/, "") + " example called " + likeName, text: exs.length ? "Examples: " + exs.map(exName).join(", ") + "\nOr leave it out for a plain one: new " + kw.k.replace(/s$/, "") + " " + nm : "There are no examples for this kind - leave it out: new " + kw.k.replace(/s$/, "") + " " + nm, hits: [] };
+            return { kind: "change", title: "New " + kw.k.replace(/s$/, "") + " " + nm + " (like " + exName(pick) + ")", text: "A copy of Aether's " + exName(pick) + " example, opened in your editor. Saving it reloads it live. " + kw.use.replace(/NAME/g, nm), changes: [],
+                     files: [{ path: ctx.userDir + "/" + kw.k + "/" + nm + ".qml", label: kw.k + "/" + nm + ".qml", from: "(none)", to: "new file", copyFrom: pick, edit: true }] };
+        }
+        if (kw.k === "panels" && ctx.starter) {
+            var others = exs.length ? " Want an example instead? new panel " + nm + " like " + exs.map(exName).map(function (e) { return e.replace(/^Aether/, "").toLowerCase(); }).join(" | ") : "";
+            return { kind: "change", title: "New panel " + nm, text: "A plain panel (a title and a line of text) opened in your editor - the list at the top of the file shows the parts you can add. Saving it reloads it live. " + kw.use.replace(/NAME/g, nm) + others, changes: [],
+                     files: [{ path: ctx.userDir + "/panels/" + nm + ".qml", label: "panels/" + nm + ".qml", from: "(none)", to: "new plain panel", edit: true,
+                               text: String(ctx.starter).replace(/__NAME__/g, nm).replace(/__POSITION__/g, "center") }] };
+        }
         return { kind: "change", title: "New " + kw.k.replace(/s$/, "") + " " + nm, text: "Starts from Aether's example and opens it in your editor. Saving it reloads it live. " + kw.use.replace(/NAME/g, nm), changes: [],
                  files: [{ path: ctx.userDir + "/" + kw.k + "/" + nm + ".qml", label: kw.k + "/" + nm + ".qml", from: "(none)", to: "new file", copyFrom: ctx.templates[kw.k] || "", edit: true }] };
     }
@@ -578,6 +776,8 @@ function plan(text, ctx) {
     }
     if ((m = raw.match(/^skin\s+(\S+)$/i))) {
         var sk2 = /^(off|none)$/i.test(m[1]) ? "" : m[1];
+        if (!sk2 && !ctx.keys.aetherSkin)
+            return { kind: "answer", title: "No skin is on", text: "Yours: " + ((ctx.skins || []).join(", ") || "(none)") + ". Put one on with: skin <Name>", hits: [] };
         if (sk2 && (ctx.skins || []).map(function (s) { return s.toLowerCase(); }).indexOf(sk2.toLowerCase()) < 0)
             return { kind: "answer", title: "No skin " + m[1], text: "Yours: " + ((ctx.skins || []).join(", ") || "(none)") + ". A skin is a folder in " + ctx.userDir + "/skins.", hits: [] };
         if (sk2)
@@ -600,12 +800,13 @@ function plan(text, ctx) {
         return { kind: "ipclist", title: "What the shell can be told to do", text: "Loading..." };
     if ((m = raw.match(/^ipc\s+(\S+)\s+(\S+)\s*(.*)$/i)))
         return { kind: "run", title: "IPC " + m[1] + " " + m[2], text: "Runs once. To keep it: command add <name> = ipc " + m[1] + " " + m[2] + (m[3] ? " " + m[3] : ""), run: { ipc: [m[1], m[2]].concat(splitArgs(m[3])) } };
-    if ((m = t.match(/^(toggle|open|show|close|hide|do|run)\s+(?:the\s+|my\s+)?(.+)$/)) || (m = t.match(/^()(lock|lock the screen|next wallpaper|random wallpaper|snip|screenshot|dnd|play ?pause)$/))) {
-        var nowA = action(m[2], ctx);
+    if ((m = t.match(/^(toggle|open|show|close|hide|do|run)\s+(?:the\s+|my\s+)?(.+)$/)) || (m = t.match(/^()(lock|lock the screen|next wallpaper|random wallpaper|snip|screenshot|dnd|play ?pause)$/)) ||
+        (m = t.match(/^()((?:aether|caelestia|dms|dank|noctalia|zenith|serp|serpantinum|end-?4|ii)(?:'s)? (?:dashboard|dash|control center))$/))) {
+        var nowA = action(m[2].replace(/\bcontrol center\b/, "dashboard"), ctx);
         if (nowA && nowA.question)
             return { kind: "answer", title: "Which dashboard?", text: nowA.question, hits: [] };
-        if (nowA && !nowA.a.set && !nowA.a.exec && (!/^(open|show)$/.test(m[1]) || (nowA.a.ipc && nowA.a.ipc[0] !== "aether") || nowA.a.panel))
-            return { kind: "run", title: nowA.label, text: "To keep it on a key: bind Super+<key> = " + m[2] + ". As a launcher command: command add <name> = " + m[2], run: nowA.a };
+        if (nowA && !nowA.a.set && !nowA.a.exec && (!/^(open|show)$/.test(m[1]) || (nowA.a.ipc && nowA.a.ipc[0] !== "aether") || nowA.a.panel || nowA.shell))
+            return { kind: "run", title: nowA.label, text: (nowA.note ? nowA.note + " " : "") + "To keep it on a key: bind Super+<key> = " + m[2] + ". As a launcher command: command add <name> = " + m[2], run: nowA.a };
     }
 
     // Caelestia's own options: get/set <file>.<option>
@@ -736,6 +937,6 @@ function prompt(ask, zip) {
     return "I use Aether, a Windows desktop built on Quickshell (ports of Caelestia, Noctalia, DMS, end-4, Ryoku and more).\n" +
         "My build is attached: " + zip.replace(/^.*[\\\/]/, "") + ". Read its SKILL.md first, then build.md.\n\n" +
         "What I want: " + ask + "\n\n" +
-        "Please give me an Aether pack zip (aether-pack.json plus files/, as SKILL.md describes) that I can import with " +
-        "\">aether import <zip>\". Keep my own changes from patches/, and tell me what you are unsure of.";
+        "Please give me an Aether pack zip (aether-pack.json plus user/ for my own parts or files/, as SKILL.md describes) that I can import with " +
+        "\">aether import <zip>\". Keep my own changes from patches/ and user/, and tell me what you are unsure of.";
 }

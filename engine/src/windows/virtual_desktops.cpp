@@ -1128,6 +1128,21 @@ void VirtualDesktops::setKomorebi(const QString& dir, const QString& whkd, bool 
 		if (!this->ext) return;
 		this->ext = false;
 		this->komorebiRetry.stop();
+		// "Turn off" used to only detach the shell: AetherWM kept running and tiling. Stop it (it restores the windows it
+		// hid) off the UI thread, since komorebic stop waits for the WM.
+		if (!this->komorebiDir.isEmpty() && QFileInfo::exists(wmClient(this->komorebiDir))) {
+			const auto stopLine = L"\"" + QDir::toNativeSeparators(wmClient(this->komorebiDir)).toStdWString() + L"\" stop";
+			std::thread([stopLine] {
+				auto line = stopLine;
+				STARTUPINFOW si {};
+				si.cb = sizeof(si);
+				PROCESS_INFORMATION pi {};
+				if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return;
+				WaitForSingleObject(pi.hProcess, 15000);
+				CloseHandle(pi.hThread);
+				CloseHandle(pi.hProcess);
+			}).detach();
+		}
 		if (this->komorebiServer != nullptr) {
 			this->komorebiServer->close();
 			this->komorebiServer->deleteLater();

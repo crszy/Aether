@@ -559,7 +559,25 @@ impl Window {
     }
 
     pub fn close(self) -> eyre::Result<()> {
-        WindowsApi::close_window(self.hwnd)
+        // Aether: its last picture shrinks away (Hyprland's windowsOut) while the rest take its space
+        crate::animation::workspace::window_closing(self.hwnd);
+        let animated = crate::animation::workspace::is_closing(self.hwnd);
+        WindowsApi::close_window(self.hwnd)?;
+        if animated {
+            // Aether: out of the layout right away, so the neighbours stretch over its shrinking picture now, not
+            // whenever a slow app (browsers take ~0.5 s) gets round to destroying it. An app that does not close
+            // after all (an "unsaved changes?" box) is tiled again.
+            let _ = crate::winevent_listener::event_tx().send(crate::window_manager_event::WindowManagerEvent::Unmanage(self));
+            let hwnd = self.hwnd;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if WindowsApi::is_window(hwnd) && WindowsApi::is_window_visible(hwnd) && !WindowsApi::is_iconic(hwnd) {
+                    let _ = crate::winevent_listener::event_tx()
+                        .send(crate::window_manager_event::WindowManagerEvent::Manage(Window::from(hwnd)));
+                }
+            });
+        }
+        Ok(())
     }
 
     pub fn maximize(self) {

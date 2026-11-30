@@ -137,6 +137,7 @@ ShellRoot {
     Splash {}
     UserPanels {}
     UserOsd {}       // your own volume / brightness pop-up (mixOsd "user:<Name>")
+    UserLockPreview {} // a safe look at your own lock screen (lockpreview open <Name>) - never locks
     UserDesktop {}   // your own desktop widgets (user/desktop)
     RyokuPieceHost {} // your bar pieces on Ryoku's bar (while Ryoku draws the bar)
     UserMods {}      // your mods: code that runs with Aether (user/mods, like Windhawk mods)

@@ -18,21 +18,26 @@ use windows::Win32::System::Com::CoInitializeEx;
 use windows::Win32::System::Com::CoUninitialize;
 use windows_core::Interface;
 
-struct ComInit();
+struct ComInit(bool);
 
 impl ComInit {
     pub fn new() -> Self {
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+        // Aether: a thread already in another COM mode (RPC_E_CHANGED_MODE) used to panic here; COM still
+        // works on it, so carry on and only undo what we did ourselves
+        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        if !ok {
+            tracing::debug!("COM was already initialised in another mode on this thread");
         }
-        Self()
+        Self(ok)
     }
 }
 
 impl Drop for ComInit {
     fn drop(&mut self) {
-        unsafe {
-            CoUninitialize();
+        if self.0 {
+            unsafe {
+                CoUninitialize();
+            }
         }
     }
 }
@@ -46,22 +51,23 @@ fn get_iservice_provider() -> IServiceProvider {
     COM_INIT.with(|_| unsafe { CoCreateInstance(&CLSID_ImmersiveShell, None, CLSCTX_ALL).unwrap() })
 }
 
-fn get_iapplication_view_collection(provider: &IServiceProvider) -> IApplicationViewCollection {
+fn get_iapplication_view_collection(provider: &IServiceProvider) -> Option<IApplicationViewCollection> {
     COM_INIT.with(|_| {
         let mut obj = std::ptr::null_mut::<c_void>();
-        unsafe {
-            provider
-                .query_service(
-                    &IApplicationViewCollection::IID,
-                    &IApplicationViewCollection::IID,
-                    &mut obj,
-                )
-                .unwrap();
+        // Aether: no panics - Explorer restarting or a different Windows build makes this fail
+        let res = unsafe {
+            provider.query_service(
+                &IApplicationViewCollection::IID,
+                &IApplicationViewCollection::IID,
+                &mut obj,
+            )
+        };
+        if res.is_err() || obj.is_null() {
+            tracing::warn!("cloak: no application view collection from Explorer's immersive shell");
+            return None;
         }
 
-        assert!(!obj.is_null());
-
-        unsafe { IApplicationViewCollection::from_raw(obj) }
+        Some(unsafe { IApplicationViewCollection::from_raw(obj) })
     })
 }
 
@@ -90,7 +96,9 @@ pub extern "C" fn SetCloak(hwnd: HWND, cloak_type: u32, flags: i32) {
             tracing::warn!("cloak: Explorer's immersive shell isn't running");
             return;
         };
-        let view_collection = get_iapplication_view_collection(&provider);
+        let Some(view_collection) = get_iapplication_view_collection(&provider) else {
+            return;
+        };
         let mut view = None;
         unsafe {
             if view_collection.get_view_for_hwnd(hwnd, &mut view).is_err() {

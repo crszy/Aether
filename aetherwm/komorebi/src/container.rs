@@ -15,6 +15,9 @@ pub struct Container {
     #[serde(default)]
     pub locked: bool,
     windows: Ring<Window>,
+    /// Aether (niri): this column's own width as a share of the screen (None = the default column width)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_width: Option<f32>,
 }
 
 impl_ring_elements!(Container, Window);
@@ -25,6 +28,7 @@ impl Default for Container {
             id: nanoid!(),
             locked: false,
             windows: Ring::default(),
+            column_width: None,
         }
     }
 }
@@ -46,6 +50,7 @@ impl Container {
             id: "PRESELECT".to_string(),
             locked: false,
             windows: Default::default(),
+            column_width: None,
         }
     }
 
