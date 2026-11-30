@@ -7,7 +7,7 @@ $root = 'C:\Users\Administrator\Desktop\CaelestiaWin'
 $here = $PSScriptRoot
 $dist = "$root\dist"
 $csc  = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$ico  = "$root\dotfiles\caelestia-launcher\aether.ico"
+$ico  = "$root\dotfiles\caelestia-launcher\out\caelestia.ico"
 $refs = '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', '/r:System.Web.Extensions.dll'
 
 if (-not $NoStage) { & "$here\stage-aether.ps1" }

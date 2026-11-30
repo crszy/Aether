@@ -567,7 +567,7 @@ namespace AetherSetup
                 {
                     k.SetValue("DisplayName", "Aether Shell");
                     k.SetValue("DisplayIcon", exe);
-                    k.SetValue("DisplayVersion", "2.2.0");
+                    k.SetValue("DisplayVersion", "2.3.0");
                     k.SetValue("Publisher", "Aether Shell");
                     k.SetValue("InstallLocation", dir);
                     k.SetValue("UninstallString", "\"" + Path.Combine(dir, "AetherUninstall.exe") + "\"");

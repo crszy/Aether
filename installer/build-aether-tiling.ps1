@@ -128,6 +128,9 @@ if (-not (Test-Path $conf) -and (Test-Path "$src\starter-hyprland.conf")) {
     Copy-Item "$src\starter-hyprland.conf" $conf
     Say "Wrote a starter $conf (Alt+H/J/K/L focus, Alt+Shift moves, Alt+1-5 workspaces, Alt+O overview)." Green
 }
+# InfiniteDesk is its own setup now (~/.config/aetherwm/mode = infinitedesk); its config ships next to hyprland.conf
+$desk = Join-Path (Split-Path $conf) 'infinitedesk.conf'
+if (-not (Test-Path $desk) -and (Test-Path "$src\starter-infinitedesk.conf")) { Copy-Item "$src\starter-infinitedesk.conf" $desk }
 
 # the setting is still called "komorebi" inside windows.json (older Aether versions read that key)
 $settings = @{ komorebi = $binFwd; hyprlandWm = $true; hyprlandAlt = $true }
