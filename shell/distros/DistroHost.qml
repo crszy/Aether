@@ -115,8 +115,8 @@ Scope {
         }
     }
 
-    Variants {   // the taskbar (Dash to Dock) on the main monitor
-        model: root.full && root.gnome ? Quickshell.screens.filter(s => Cae.WinSettings.isMainScreen(s)) : []
+    Variants {   // the taskbar (Dash to Dock) on every monitor, each showing only its own screen's apps
+        model: root.full && root.gnome ? Quickshell.screens : []
         GnomeDock {
             required property var modelData
             screen: modelData

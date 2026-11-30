@@ -26,7 +26,19 @@ PanelWindow {
     WlrLayershell.namespace: "aether-gnome-dock"
 
     readonly property var own: ["qs", "qsw", "quickshell"]
-    readonly property var running: ToplevelManager.toplevels.values.filter(t => t && t.appId && !own.includes(t.appId.toLowerCase()) && !t.parent)
+    // this screen's windows only: each monitor's dock shows the apps open on that monitor, not every monitor's.
+    // A window the tracker has not placed on a screen yet counts everywhere, so a fresh start is not an empty dock
+    readonly property var running: {
+        const all = ToplevelManager.toplevels.values.filter(t => t && t.appId && !own.includes(t.appId.toLowerCase()) && !t.parent);
+        if (!win.screen)
+            return all;
+        let placed = 0;
+        for (let i = 0; i < all.length; i++)
+            placed += (all[i].screens || []).length;
+        if (placed === 0)
+            return all;
+        return all.filter(t => (t.screens || []).some(s => s && s.name === win.screen.name));
+    }
     readonly property var apps: {
         const out = [];
         const add = key => {

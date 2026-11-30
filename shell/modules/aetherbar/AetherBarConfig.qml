@@ -290,6 +290,7 @@ Singleton {
     property alias dockRunning: adapter.dockRunning
     property alias dockPos: adapter.dockPos        // "bottom" (a bar of apps along the bottom, like Ambxst's) | "left"
     property alias dockKeep: adapter.dockKeep      // pinned out: stays shown instead of hiding until the edge is touched
+    property alias dockHere: adapter.dockHere      // each dock shows only its own screen's apps (and the dot of a pinned app only where it is open)
     // the bar and dock slide away while a fullscreen app has focus, and back when it leaves
     property alias fsHide: adapter.fsHide
     // dashboard
@@ -436,6 +437,7 @@ Singleton {
             property bool dockRunning: true
             property string dockPos: "bottom"
             property bool dockKeep: false
+            property bool dockHere: true
             property bool fsHide: true
             property bool lyricsBubbles: true
             property bool lyricsFx: true

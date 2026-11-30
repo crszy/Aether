@@ -17,8 +17,12 @@ import Quickshell.Windows as Win
 import qs.services
 import qs.utils
 
+// One dock per monitor. The model is Quickshell.screens, not Screens.screens: that one is filtered through
+// GlobalConfig, which is still loading when this is created, so it can hold a single screen and the other
+// monitors' docks were never made (the bar, created a moment later, got all of them). Quickshell.screens is
+// complete from the first frame, and tells us when a monitor is plugged in.
 Variants {
-    model: Screens.screens
+    model: Quickshell.screens
 
     Scope {
         id: dock
@@ -56,8 +60,39 @@ Variants {
             onTriggered: dock.reveal = false
         }
 
+        // the windows this dock counts: with dockHere, only the ones on this screen and on its current
+        // workspace, so each screen's dock shows its own apps (nothing from another monitor or workspace).
+        // Pinned apps stay on every dock; their dot lights only where the app is open.
+        function here() {
+            const all = ToplevelManager.toplevels.values;
+            if (!cfg.dockHere)
+                return all;
+            const name = dock.modelData.name;
+            // the window tracker places every toplevel on a screen. Right after start it has placed none:
+            // filtering then would empty every dock, so show them all until it does
+            let placed = 0;
+            for (let i = 0; i < all.length; i++)
+                placed += (all[i].screens || []).length;
+            if (placed === 0)
+                return all;
+            const onScreen = all.filter(t => (t.screens || []).some(x => x && x.name === name));
+            // the workspace: AetherWM / Hyprland lists each workspace's windows. Without a window manager
+            // there is no list (or an empty one everywhere), then the screen alone decides
+            const mon = Hypr.monitorFor(dock.modelData);
+            const ws = mon ? mon.activeWorkspace : null;
+            if (!ws || !ws.toplevels)
+                return onScreen;
+            let known = 0;
+            const wss = Hypr.workspaces.values;
+            for (let i = 0; i < wss.length; i++)
+                known += wss[i].toplevels ? wss[i].toplevels.values.length : 0;
+            if (known === 0)
+                return onScreen;
+            const inWs = ws.toplevels.values.map(h => h.wayland).filter(x => !!x);
+            return onScreen.filter(t => inWs.indexOf(t) >= 0);
+        }
         function apps() {
-            const tl = cfg.dockRunning ? ToplevelManager.toplevels.values : [];
+            const tl = cfg.dockRunning ? here() : [];
             const pinned = [];
             const running = [];
             const used = {};

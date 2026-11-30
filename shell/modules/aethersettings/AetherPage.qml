@@ -295,6 +295,7 @@ PageScroll {
         SliderRow { label: "Icon size"; from: 32; to: 64; step: 1; unit: " px"; value: page.cfg.dockIcon; onCommitted: v => page.cfg.dockIcon = Math.round(v) }
         ToggleRow { label: "Icons grow under the mouse"; checked: page.cfg.dockMagnify; onToggled: v => page.cfg.dockMagnify = v }
         ToggleRow { label: "Show open apps too"; desc: "Not just the ones you pinned"; checked: page.cfg.dockRunning; onToggled: v => page.cfg.dockRunning = v }
+        ToggleRow { visible: page.cfg.dockRunning; label: "Only this screen's apps"; desc: "Each screen's dock shows the apps open on that screen and its current workspace; pinned apps stay on every dock, their dot lights where they're open"; checked: page.cfg.dockHere; onToggled: v => page.cfg.dockHere = v }
 
         SectionTitle { text: "Pinned apps"; sub: "Right-click an app in the dock to pin or unpin it. × here unpins." }
         T {
