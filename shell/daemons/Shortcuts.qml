@@ -265,6 +265,13 @@ Scope {
                 AS.AetherSettings.current.close();
             if (RiceFactory.current)
                 RiceFactory.current.visible = false;
+            AB.AetherBarConfig.dashOpen = false;   // the Aether dash too: it would come back over Settings
+        }
+
+        // reload the shell (same as the Helper's "reload shell" Reload button); the name is not "reload" so it
+        // can never be read as a qs command
+        function reloadShell(): void {
+            Quickshell.reload(false);
         }
 
         // the Aether dashboard: home | music | lyrics | walls | system (same tab again closes it)

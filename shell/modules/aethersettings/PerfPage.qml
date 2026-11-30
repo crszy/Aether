@@ -219,7 +219,7 @@ PageScroll {
 
             Repeater {
                 model: [
-                    { name: "Caelestia shell", ram: page.cost.shellRamMB, cpu: page.cost.shellCpuPct, gpu: page.cost.shellGpuPct, vram: page.cost.vramShellMB, strong: false },
+                    { name: page.cost.helperCount > 0 ? "Caelestia shell + " + page.cost.helperCount + (page.cost.helperCount === 1 ? " helper" : " helpers") : "Caelestia shell", ram: page.cost.shellRamMB, cpu: page.cost.shellCpuPct, gpu: page.cost.shellGpuPct, vram: page.cost.vramShellMB, strong: false },
                     { name: "AetherWM", ram: page.cost.wmRamMB, cpu: page.cost.wmCpuPct, gpu: page.cost.wmGpuPct, vram: page.cost.vramWmMB, strong: false },
                     { name: "Aether together", ram: page.cost.aetherRamMB, cpu: page.cost.aetherCpuPct, gpu: page.aetherGpu, vram: page.cost.aetherVramMB, strong: true },
                     { name: "Whole machine", ram: page.cost.memPct, cpu: -1, gpu: page.cardBusy, vram: page.cost.vramMB, strong: false }

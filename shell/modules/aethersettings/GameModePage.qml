@@ -140,18 +140,18 @@ PageScroll {
 
     SectionTitle {
         text: "Games"
-        sub: "Game mode turns on while any of these runs, even when it is not fullscreen or focused. Separate them with commas; add \"= shell\" to pick a shell for that game (off, caelestia, noctalia, dms). Press Enter to save."
+        sub: "Game mode turns on while any of these runs - this works with \"Turn on by itself\" off too, and even when the game is not fullscreen or focused. Separate them with commas; add \"= shell\" to pick a shell for that game (off, caelestia, noctalia, dms). Saved when you press Enter or click away."
     }
     Field {
         width: parent.width
         text: Cae.WinSettings.gmGames
-        placeholder: "FortniteClient-Win64-Shipping.exe = off, VALORANT-Win64-Shipping.exe"
-        onAccepted: Cae.WinSettings.gmGames = text
+        placeholder: "Empty - for example: MyGame.exe, OtherGame.exe = off"
+        onEditingFinished: if (text !== Cae.WinSettings.gmGames) Cae.WinSettings.gmGames = text
     }
 
     SectionTitle {
         text: "Your own commands"
-        sub: "A PowerShell command that runs hidden, eg. Stop-Process -Name Discord. Press Enter to save; leave empty for nothing."
+        sub: "A PowerShell command that runs hidden, eg. Stop-Process -Name Discord. Saved when you press Enter or click away; leave empty for nothing."
     }
     T {
         text: "When game mode turns on"
@@ -162,7 +162,7 @@ PageScroll {
         width: parent.width
         text: Cae.WinSettings.gmCmdOn
         placeholder: "Nothing"
-        onAccepted: Cae.WinSettings.gmCmdOn = text
+        onEditingFinished: if (text !== Cae.WinSettings.gmCmdOn) Cae.WinSettings.gmCmdOn = text
     }
     T {
         text: "When game mode turns off"
@@ -173,6 +173,6 @@ PageScroll {
         width: parent.width
         text: Cae.WinSettings.gmCmdOff
         placeholder: "Nothing"
-        onAccepted: Cae.WinSettings.gmCmdOff = text
+        onEditingFinished: if (text !== Cae.WinSettings.gmCmdOff) Cae.WinSettings.gmCmdOff = text
     }
 }

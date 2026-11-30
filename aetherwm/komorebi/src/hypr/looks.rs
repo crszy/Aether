@@ -66,6 +66,12 @@ fn workspace_kind(style: &str) -> Option<WorkspaceAnimationKind> {
     })
 }
 
+/// A windows leaf's style for opening / closing: Hyprland's popin / slide / gnomed / fade; empty = Aether's popin 80%
+fn window_style(style: &str) -> String {
+    let style = style.trim();
+    if style.is_empty() { "popin 80%".into() } else { style.into() }
+}
+
 /// Hyprland's speed is in deciseconds (1 = 100 ms)
 fn duration(speed: f32) -> u64 {
     (speed.max(0.1) * 100.0).round() as u64
@@ -98,6 +104,17 @@ pub fn apply(wm: &Arc<Mutex<WindowManager>>, conf: &HyprConf) {
             if let Some(curve) = bezier(conf, &a.curve) {
                 windows.bezier = Some(curve);
             }
+        }
+        // Aether: opening (windowsIn) and closing (windowsOut) - popin / slide / gnomed / fade, like Hyprland
+        if let Some(a) = leaf(conf, &["windowsIn", "windows", "global"]) {
+            windows.open_style = Some(if a.enabled { window_style(&a.style) } else { "none".into() });
+            windows.open_duration = Some(duration(a.speed));
+            windows.open_bezier = bezier(conf, &a.curve);
+        }
+        if let Some(a) = leaf(conf, &["windowsOut", "windows", "global"]) {
+            windows.close_style = Some(if a.enabled { window_style(&a.style) } else { "none".into() });
+            windows.close_duration = Some(duration(a.speed));
+            windows.close_bezier = bezier(conf, &a.curve);
         }
         crate::animation::workspace::set_window_config(Some(windows));
     } else {

@@ -70,7 +70,7 @@ void HyprExtras::message(const QString& message) {
     }
 
     makeRequest(message, [](bool success, const QByteArray& res) {
-        if (!success) {
+        if (!success && !res.isEmpty()) { // empty = connect failure, makeRequest already said so
             qCWarning(lcHypr) << "message: request error:" << QString::fromUtf8(res);
         }
     });
@@ -82,7 +82,7 @@ void HyprExtras::batchMessage(const QStringList& messages) {
     }
 
     makeRequest(u"[[BATCH]]"_s + messages.join(u";"_s), [](bool success, const QByteArray& res) {
-        if (!success) {
+        if (!success && !res.isEmpty()) { // empty = connect failure, makeRequest already said so
             qCWarning(lcHypr) << "batchMessage: request error:" << QString::fromUtf8(res);
         }
     });
@@ -109,7 +109,7 @@ void HyprExtras::applyOptions(const QVariantHash& options) {
     makeRequest(request, [this](bool success, const QByteArray& res) {
         if (success) {
             refreshOptions();
-        } else {
+        } else if (!res.isEmpty()) {
             qCWarning(lcHypr) << "applyOptions: request error" << QString::fromUtf8(res);
         }
     });
@@ -160,7 +160,12 @@ void HyprExtras::refreshDevices() {
 
 void HyprExtras::socketError(QLocalSocket::LocalSocketError error) const {
     if (!m_socketValid) {
-        qCWarning(lcHypr) << "socketError: unable to connect to Hyprland event socket:" << error;
+        // Windows: we retry every 2 s while AetherWM is off - say it once, not every try
+        if (m_warnedUnreachable)
+            return;
+        m_warnedUnreachable = true;
+        qCWarning(lcHypr) << "socketError: unable to connect to Hyprland event socket:" << error
+                          << "(AetherWM off? retrying quietly every 2 s)";
     } else {
         qCWarning(lcHypr) << "socketError: Hyprland event socket error:" << error;
     }
@@ -172,6 +177,11 @@ void HyprExtras::socketStateChanged(QLocalSocket::LocalSocketState state) {
     }
 
     m_socketValid = state == QLocalSocket::ConnectedState;
+    if (m_socketValid) {
+        if (m_warnedUnreachable)
+            qCInfo(lcHypr) << "Hyprland event socket connected.";
+        m_warnedUnreachable = false;
+    }
 
     // Windows: the Hyprland window manager (komorebi --hyprland) is started by the shell, so it may come up after
     // us, or restart - keep trying every 2 s while disconnected
@@ -233,8 +243,13 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
         socket->flush();
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this, [=](QLocalSocket::LocalSocketError err) {
-        qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
+    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this, [=, this](QLocalSocket::LocalSocketError err) {
+        // Windows: no AetherWM = server not found on every poll; say it once until a request works again
+        if (err != QLocalSocket::ServerNotFoundError || !m_warnedUnreachable) {
+            if (err == QLocalSocket::ServerNotFoundError)
+                m_warnedUnreachable = true;
+            qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
+        }
         callback(false, {});
         socket->close();
     });

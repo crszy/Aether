@@ -11,6 +11,8 @@ Singleton {
     property var current: null
     // what the Helper page should answer when it opens (>aether <words>); the page clears it
     property string pending: ""
+    // the Helper's undo list lives here so closing the settings window doesn't forget it
+    property var helperUndo: []
 
     function ask(text: string): void {
         root.pending = text || "";

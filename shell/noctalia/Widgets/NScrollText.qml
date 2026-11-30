@@ -204,9 +204,11 @@ Item {
     topRightRadius: fadeCornerRadius
     bottomRightRadius: fadeCornerRadius
     gradient: Gradient {
+      // Aether: the start of the text is only faded once it has scrolled away - otherwise the mask cut the first
+      // letter in half (the A of "Aether" showed as a slash)
       GradientStop {
         position: 0.0
-        color: "transparent"
+        color: scrollContainer.x < -0.5 ? "transparent" : "white"
       }
       GradientStop {
         position: fadeExtent

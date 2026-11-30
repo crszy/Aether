@@ -48,7 +48,21 @@ Item {
               Cae.WinSettings.ipc("aether", "settings", []);
             }
           }
-        ];
+        ].concat(Cae.UserExt.matching(">").map(function (c) {
+          // Aether: your own launcher commands (commands.json)
+          return {
+            "name": ">" + c.name,
+            "description": c.description || "Your command",
+            "icon": iconMode === "tabler" ? "bolt" : "system-run",
+            "isTablerIcon": true,
+            "isImage": false,
+            "onActivate": function () {
+              if (launcher && launcher.close)
+                launcher.close();
+              Cae.UserExt.run(c.name);
+            }
+          };
+        }));
   }
 
   function getResults(query) {

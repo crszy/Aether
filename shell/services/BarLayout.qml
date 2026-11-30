@@ -60,7 +60,50 @@ Singleton {
             if (root.catalog[i].id === id)
                 return root.catalog[i];
         }
+        // your own widget (~/.config/caelestia/user/widgets/<Name>.qml): only the Aether bar draws those
+        if (String(id).indexOf("user:") === 0 && UserExt.validName(String(id).slice(5)))
+            return { id: id, label: String(id).slice(5), icon: "widgets", aether: id, dsc: null, user: true };
         return null;
+    }
+
+    // user:<Name> widgets put on the Aether bar outside this editor (Helper "bar add user:X", by hand) join the
+    // layout in the same zone, and ones taken off there leave it - so a later edit here never drops or revives them.
+    function adoptUsers(): bool {
+        const a = BarFiles.aether;
+        if (!root.layout || !a)
+            return false;
+        let changed = false;
+        for (let z = 0; z < root.zones.length; z++) {
+            const name = root.zones[z];
+            const onBar = Array.isArray(a[name]) ? a[name] : [];
+            for (let i = 0; i < onBar.length; i++) {
+                const id = String(onBar[i]);
+                if (id.indexOf("user:") === 0 && root.inLayout(id) === "") {
+                    root.layout[name].push(id);
+                    changed = true;
+                }
+            }
+        }
+        const all = [].concat(a.start || [], a.center || [], a.end || []);
+        for (let z = 0; z < root.zones.length; z++) {
+            const items = root.layout[root.zones[z]];
+            for (let i = items.length - 1; i >= 0; i--) {
+                if (String(items[i]).indexOf("user:") === 0 && all.indexOf(items[i]) < 0) {
+                    items.splice(i, 1);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    Connections {
+        target: BarFiles
+
+        function onAetherChanged(): void {
+            if (root.adoptUsers())
+                root.save();
+        }
     }
 
     function label(id: string): string {
@@ -73,6 +116,8 @@ Singleton {
         const s = root.spec(id);
         if (!s)
             return "not a known widget";
+        if (s.user)
+            return "your widget - Aether bar only";
         if (s.aether && s.dsc)
             return "";
         return s.aether ? "Aether only" : "DarkShadowShell only";
@@ -95,6 +140,11 @@ Singleton {
         for (let i = 0; i < root.catalog.length; i++) {
             if (root.inLayout(root.catalog[i].id) === "")
                 out.push(root.catalog[i].id);
+        }
+        const mine = UserExt.widgetNames || [];
+        for (let i = 0; i < mine.length; i++) {
+            if (root.inLayout("user:" + mine[i]) === "")
+                out.push("user:" + mine[i]);
         }
         return out;
     }
@@ -262,6 +312,10 @@ Singleton {
                     center: Array.isArray(j.center) ? j.center : [],
                     end: Array.isArray(j.end) ? j.end : []
                 };
+                if (root.adoptUsers()) {   // keep user:<Name> widgets the Aether bar already shows
+                    root.save();
+                    return;
+                }
                 root.translate();   // edited by hand? the bars follow too
             } catch (e) {
                 root.layout = null;

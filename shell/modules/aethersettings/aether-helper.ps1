@@ -28,6 +28,12 @@ $meta = Join-Path $aeDir '.aether'
 $caeDir = Join-Path $cfgHome 'caelestia'
 $userDir = Join-Path $caeDir 'user'
 # where a pack entry goes: "@user\..." = your own parts, everything else = the Aether shell
+# .NET, not Get-FileHash: that one is missing when PSModulePath comes from a PowerShell 7 session
+function Get-Sha([string]$p) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $f = [IO.File]::OpenRead($p)
+    try { return [BitConverter]::ToString($sha.ComputeHash($f)) } finally { $f.Dispose(); $sha.Dispose() }
+}
 function Target([string]$rel) {
     if ($rel -like '@user\*') { return Join-Path $userDir $rel.Substring(6) }
     return Join-Path $aeDir $rel
@@ -147,6 +153,24 @@ function Export-Build {
         }
     }
 
+    # your own parts (~/.config/caelestia/user): widgets, panels, lock, osd, skins, commands.json - the QML an AI
+    # needs to see to help. Text files only (no media), JSON cleaned like the settings. .aether\ is Aether's own copy.
+    $parts = @()
+    if (Test-Path -LiteralPath $userDir) {
+        $uRoot = [IO.Path]::GetFullPath($userDir).TrimEnd('\') + '\'
+        $exDir = Join-Path $userDir '.aether\examples'
+        Get-ChildItem -LiteralPath $userDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+            $rel = [IO.Path]::GetFullPath($_.FullName).Substring($uRoot.Length)
+            if ($rel -like '.aether\*' -or $_.Length -gt 512KB -or $_.Extension -notmatch '^\.(qml|js|json|txt|md)$') { return }
+            $dst = Join-Path $work "user\$rel"
+            if ($_.Extension -eq '.json') { Copy-Clean $_.FullName $dst }
+            else { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath $_.FullName $dst }
+            $ex = Join-Path $exDir $rel
+            $same = (Test-Path -LiteralPath $ex) -and ((Get-Sha $ex) -eq (Get-Sha $_.FullName))
+            $parts += @{ rel = $rel; same = $same }
+        }
+    }
+
     # build.md: everything about this build in one page
     $md = New-Object Text.StringBuilder
     [void]$md.AppendLine("# My Aether build ($stamp)")
@@ -181,6 +205,13 @@ function Export-Build {
         [void]$md.AppendLine("Copies are in patches/$name/yours, with Aether's own version in patches/$name/shipped.")
         [void]$md.AppendLine('')
     }
+    [void]$md.AppendLine('## Your own parts (~/.config/caelestia/user, copies in user/)')
+    if (-not $parts.Count) { [void]$md.AppendLine('- none') }
+    foreach ($p in ($parts | Sort-Object { $_.rel })) {
+        $tag = if ($p.same) { ' (the example Aether ships, unchanged)' } else { '' }
+        [void]$md.AppendLine("- ``$($p.rel)``$tag")
+    }
+    [void]$md.AppendLine('')
     $lu = Join-Path $meta 'last-update.txt'
     if (Test-Path $lu) {
         [void]$md.AppendLine('## Last Aether update')

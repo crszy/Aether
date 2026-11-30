@@ -23,6 +23,8 @@
 2. Run it. Everything Aether replaces is backed up, and uninstalling puts it back.
 3. Open the launcher (`Super`, then type) and type `>aether` for Settings.
 
+New to this? Read **[Getting started](docs/GETTING-STARTED.md)**.
+
 Questions, rices to share, bugs: **[join the Discord](https://discord.gg/hGdR8GHPEM)**.
 
 ## Showcase

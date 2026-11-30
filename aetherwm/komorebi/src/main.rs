@@ -195,6 +195,9 @@ struct Opts {
     /// With --hyprland: every SUPER bind also works with ALT (SUPER keeps working)
     #[clap(long)]
     hyprland_alt: bool,
+    /// Aether: niri mode - read ~/.config/niri/config.kdl (scrollable columns), written with defaults when missing
+    #[clap(long)]
+    niri: bool,
     /// Level of log output verbosity
     #[clap(long, value_enum, default_value_t=LogLevel::Info)]
     log_level: LogLevel,
@@ -345,7 +348,10 @@ fn main() -> eyre::Result<()> {
 
     listen_for_commands(wm.clone());
 
-    if opts.hyprland {
+    if opts.niri {
+        komorebi::niri::set_mode(true);
+    }
+    if opts.hyprland || opts.niri {
         komorebi::hypr::start(wm.clone(), opts.hyprland_alt);
     }
 

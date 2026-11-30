@@ -210,6 +210,19 @@ bool onlyBelow(HWND hwnd, Pred allowed) {
 	return true;
 }
 
+// Whether inserting hwnd after `insertAfter` moves it DOWN: insertAfter is already below it.
+// Windows resolves HWND_BOTTOM to a concrete window before WM_WINDOWPOSCHANGING, so the bottom-layer
+// guard has to tell lowering from raising by position, not by the special handle (2026-11-28).
+bool insertLowers(HWND hwnd, HWND insertAfter) {
+	if (insertAfter == nullptr || insertAfter == HWND_TOP || insertAfter == HWND_TOPMOST) return false;
+	for (auto* below = GetWindow(hwnd, GW_HWNDNEXT); below != nullptr;
+	     below = GetWindow(below, GW_HWNDNEXT))
+	{
+		if (below == insertAfter) return true;
+	}
+	return false;
+}
+
 bool positionUnchanged(const WINDOWPOS* pos) {
 	constexpr UINT unchanged = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
 	constexpr UINT shownOrHidden = SWP_SHOWWINDOW | SWP_HIDEWINDOW;
@@ -476,6 +489,13 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 
 	this->bcExclusionEdge.setBinding([this] { return this->bAnchors.value().exclusionEdge(); });
 
+	// a reserve-only panel that grows past 1x1 is a real panel: show it (onReserveDimensionsChanged checks)
+	auto reserveGrew = [this] {
+		if (this->mReserveOnly && this->mReserveVisible) this->onReserveDimensionsChanged();
+	};
+	QObject::connect(this, &ProxyWindowBase::implicitWidthChanged, this, reserveGrew);
+	QObject::connect(this, &ProxyWindowBase::implicitHeightChanged, this, reserveGrew);
+
 	auto* host = DesktopHost::instance();
 	auto queued = Qt::QueuedConnection;
 	QObject::connect(
@@ -501,6 +521,10 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 
 WinPanelWindow::~WinPanelWindow() {
 	this->releaseNativeState();
+	if (this->mReserveHwnd != nullptr) {
+		this->appBar.remove();
+		DestroyWindow(this->mReserveHwnd);
+	}
 }
 
 ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
@@ -508,6 +532,8 @@ ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
 	if (old == nullptr) return nullptr;
 
 	this->appBar.adopt(old->appBar);
+	this->mReserveHwnd = old->mReserveHwnd; // the reservation's window goes with it (reload)
+	old->mReserveHwnd = nullptr;
 	this->blur->adopt(old->blur);
 	this->mEmbedParent = old->mEmbedParent;
 	this->mEmbedInsertAfter = old->mEmbedInsertAfter;
@@ -658,10 +684,64 @@ void WinPanelWindow::setScreen(QuickshellScreenInfo* screen) {
 bool WinPanelWindow::aboveWindows() const { return this->bLayer.value() > PanelLayer::Bottom; }
 
 bool WinPanelWindow::isVisibleDirect() const {
+	if (this->mReserveOnly) return this->mReserveVisible;
 	return !this->mClosing && this->ProxyWindowBase::isVisibleDirect();
 }
 
+void WinPanelWindow::leaveReserveOnly() {
+	if (!this->mReserveOnly) return;
+	this->appBar.remove();
+	if (this->mReserveHwnd != nullptr) {
+		DestroyWindow(this->mReserveHwnd);
+		this->mReserveHwnd = nullptr;
+	}
+	this->mReserveOnly = false;
+	this->mReserveVisible = false;
+	this->bBackerVisibility = false;
+}
+
+void WinPanelWindow::onReserveDimensionsChanged() {
+	if (this->mReserveOnly && this->mReserveVisible) {
+		auto anchors = this->bAnchors.value();
+		if ((anchors.horizontalConstraint() && anchors.verticalConstraint()) || this->implicitWidth() > 1
+		    || this->implicitHeight() > 1)
+		{
+			this->setVisibleDirect(true); // leaves reserve mode and shows the real window
+			return;
+		}
+	}
+	this->updateDimensions();
+}
+
 void WinPanelWindow::setVisibleDirect(bool visible) {
+	// Aether: a 1x1 (or smaller) panel only reserves space - see mReserveOnly.
+	// A panel anchored on all four sides fills its screen whatever its implicit size (DMS's launcher is 0x0 and
+	// anchored everywhere): it was taken for a reserve-only panel and never showed.
+	auto fillAnchors = this->bAnchors.value();
+	auto fillsScreen = fillAnchors.horizontalConstraint() && fillAnchors.verticalConstraint();
+	// reserve-only was decided too early (shown before its anchors/size were set, e.g. DSS's editor that loads with
+	// editing already on): it is a real panel after all, drop the reservation and show it normally
+	if (this->mReserveOnly && visible && (fillsScreen || this->implicitWidth() > 1 || this->implicitHeight() > 1)) {
+		this->leaveReserveOnly();
+	}
+	if (this->mReserveOnly || (visible && !fillsScreen && this->implicitWidth() <= 1 && this->implicitHeight() <= 1)) {
+		this->mReserveOnly = true;
+		if (visible == this->mReserveVisible) return;
+		this->mReserveVisible = visible;
+		if (visible) {
+			if (this->window == nullptr) this->createWindow();
+			if (this->mReserveHwnd == nullptr) {
+				this->mReserveHwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"quickshell-reserve", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+			}
+			this->bBackerVisibility = true;
+		} else {
+			this->appBar.remove();
+			this->bBackerVisibility = false;
+		}
+		this->scheduleUpdateDimensions();
+		return;
+	}
+
 	if (!visible) {
 		if (this->mClosing) return;
 
@@ -737,7 +817,10 @@ void WinPanelWindow::setFocusable(bool focusable) {
 	this->setKeyboardFocus(focusable ? PanelKeyboardFocus::OnDemand : PanelKeyboardFocus::None);
 }
 
-HWND WinPanelWindow::hwnd() const { return hwndOf(this->window); }
+HWND WinPanelWindow::hwnd() const {
+	if (this->mReserveOnly) return this->mReserveVisible ? this->mReserveHwnd : nullptr;
+	return hwndOf(this->window);
+}
 
 void WinPanelWindow::onSurfaceCreated() { this->nativeInit(); }
 
@@ -1569,7 +1652,7 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 			// in the topmost band every z-order change passes: the guard only keeps a bottom surface from rising.
 			const bool stillTopmost = (GetWindowLongPtrW(msg->hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
 			if (!stillTopmost && !(pos->flags & SWP_NOZORDER) && pos->hwndInsertAfter != HWND_BOTTOM
-			    && pos->hwndInsertAfter != HWND_NOTOPMOST) {
+			    && pos->hwndInsertAfter != HWND_NOTOPMOST && !insertLowers(msg->hwnd, pos->hwndInsertAfter)) {
 				if (this->bLayer == PanelLayer::Background) pos->hwndInsertAfter = HWND_BOTTOM;
 				else pos->flags |= SWP_NOZORDER;
 			}

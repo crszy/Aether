@@ -503,6 +503,14 @@ impl WindowManager {
                         }
                     }
 
+                    // Aether: a window komorebi has never seen grows in (windowsIn) on its first placement
+                    if proceed
+                        && !matches!(event, WindowManagerEvent::Uncloak(_, _))
+                        && !self.known_hwnds.contains_key(&window.hwnd)
+                    {
+                        crate::animation::workspace::note_new_window(window.hwnd);
+                    }
+
                     if let Some((m_idx, w_idx)) = self.known_hwnds.get(&window.hwnd)
                         && let Some(focused_workspace_idx) = self
                             .monitors()

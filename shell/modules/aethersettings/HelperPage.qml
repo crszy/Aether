@@ -13,6 +13,8 @@ import qs.services as Cae
 import "catalog.js" as Cat
 import "schema.js" as Schema
 import "helper.js" as H
+import qs.modules.aetherbar as AB
+import "../aetherbar/AetherWidgets.js" as AW
 
 PageScroll {
     id: page
@@ -20,9 +22,15 @@ PageScroll {
     property var win: null
     property var cards: []          // newest first: { n, plan, state, note, data }
     property int nextId: 1
-    property var undoStack: []      // { kind: "keys", changes: [{key, from}], wall } | { kind: "pack", name }
+    property var undoStack: AetherSettings.helperUndo   // { kind: "keys", changes: [{key, from}], wall } | { kind: "pack", name }
+    onUndoStackChanged: AetherSettings.helperUndo = undoStack   // kept in the singleton: survives closing the window
     property int previewing: -1     // card n whose change is live and counting down
     property int countdown: 0
+    // something covering Settings (the panel you are trying, a dash, another app): the countdown waits, and you get
+    // at least 10 s once you are back - a change is never put back while you cannot see its Keep button
+    readonly property bool away: !page.Window.active
+    onAwayChanged: if (!away && page.previewing >= 0 && page.countdown < 10)
+        page.countdown = 10
     property var job: null          // the script call running now: { n, action }
     readonly property string script: Quickshell.shellPath("modules/aethersettings/aether-helper.ps1")
     readonly property var examples: ["bar noctalia", "command add notes = run notepad.exe", "bind Super+D = caelestia dashboard", "mine", "get launcher.*", "ipc", "find blur", "export", "help"]
@@ -31,6 +39,14 @@ PageScroll {
         keysFile.reload();
         let keys = {};
         try { keys = JSON.parse(keysFile.text()) || {}; } catch (e) { keys = {}; }
+        // the file can lag a just-made change (Keep saves it a moment later): what is in memory now wins
+        Object.keys(keys).forEach(k => {
+            if (k === "pinHash" || k === "pinSalt")
+                return;
+            const v = Cae.WinSettings.keyValue(k);
+            if (v !== undefined && typeof v !== "function")
+                keys[k] = v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
+        });
         const bindText = Cae.HyprConf.readFile(Cae.HyprConf.keybindsPath);
         let binds = { extends: "defaults", binds: [] }, bindsOk = true;
         if (bindText !== null && String(bindText).trim()) {
@@ -42,13 +58,16 @@ PageScroll {
                  cmds: Cae.UserExt.fileCommands, cmdPath: Cae.UserExt.dir + "/commands.json", cmdError: Cae.UserExt.commandsError,
                  binds: binds, bindsOk: bindsOk, bindPath: Cae.HyprConf.keybindsPath,
                  qsCall: "\"" + (pkg ? pkg + "/qs/qs.exe" : "qs") + "\" ipc -p \"" + Quickshell.shellPath("shell.qml") + "\" call",
-                 user: userFiles(), userDir: Cae.UserExt.dir, templates: templates(), skins: listDir(Cae.UserExt.dir + "/skins", true).map(e => e.name),
+                 user: userFiles(), userDir: Cae.UserExt.dir, templates: templates(), templateList: templateList(), skins: listDir(Cae.UserExt.dir + "/skins", true).map(e => e.name),
                  starter: readText(Quickshell.shellPath("modules/userpanel/starters/panel.qml")) ?? "",
                  clip: String(Quickshell.clipboardText ?? ""),
-                 cfg: flatCfg(), wmGet: k => String(Cae.HyprConf.opt(k, "") ?? ""),
+                 cfg: flatCfg(), wmGet: k => String(Cae.HyprConf.opt(k, "") ?? ""), wmAll: Object.assign({}, Cae.HyprConf.options),
+                 // the Aether bar's three rows (aether-bar.json), for "bar add user:Name"
+                 abar: { start: AB.AetherBarConfig.start.slice(), center: AB.AetherBarConfig.center.slice(), end: AB.AetherBarConfig.end.slice(),
+                         inUse: Cae.WinSettings.mixBar === "aether", ids: AW.list.map(x => x.id) },
                  // which shells are loaded right now (their dashboards only exist then)
                  loaded: { dmsAny: Cae.WinSettings.dmsAny, noctaliaAny: Cae.WinSettings.noctaliaAny, zenithAny: Cae.WinSettings.zenithAny,
-                           serpAny: Cae.WinSettings.serpAny, end4Any: Cae.WinSettings.end4Any, dssAny: Cae.WinSettings.dssAny } };
+                           serpAny: Cae.WinSettings.serpAny, end4Any: Cae.WinSettings.end4Any, end4Bar: Cae.WinSettings.mixBar === "end4", dssAny: Cae.WinSettings.dssAny } };
     }
 
     // ~/.config/caelestia/user/<kind>/*.qml, switched-off ones (_Name.qml) too
@@ -64,6 +83,15 @@ PageScroll {
                 const base = e.name.replace(/\.qml$/i, "");
                 return { name: base.replace(/^_/, ""), on: base.charAt(0) !== "_", path: d + "/" + e.name };
             });
+        });
+        return out;
+    }
+    // every example per kind ("new panel Foo like coverflow" picks one by name)
+    function templateList() {
+        const out = {};
+        userKinds.forEach(k => {
+            const d = Quickshell.shellPath("modules/userpanel/template/" + k);
+            out[k] = listDir(d, false).filter(e => /\.qml$/i.test(e.name)).map(e => d + "/" + e.name);
         });
         return out;
     }
@@ -139,10 +167,25 @@ PageScroll {
         }
         w.setText(text);
     }
+    // your editor for that file type; Notepad when Windows has none for it (a fresh PC has nothing for .qml and
+    // showed the "How do you want to open this file?" box instead)
     function editFile(p) {
-        Qt.openUrlExternally("file:///" + String(p).replace(/\\/g, "/"));
+        const f = "'" + String(p).replace(/\//g, "\\").replace(/'/g, "''") + "'";
+        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+            "$f = " + f + "; $x = [IO.Path]::GetExtension($f); " +
+            "if ((cmd /c assoc $x 2>$null) -or (Test-Path ('HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/FileExts/' + $x + '/UserChoice'))) { Start-Process $f } " +
+            "else { Start-Process notepad.exe -ArgumentList $f }"]);   // Notepad reads its whole command line as one path
     }
-    function runAction(a) {
+    function runAction(a0) {
+        // a card's plan comes back through the delegate as a QML copy: its lists are no longer JS arrays, and
+        // UserExt.runCommand checks Array.isArray - so the Run button did nothing. Make plain arrays again.
+        const list = v => typeof v === "string" ? v : Array.prototype.slice.call(v).map(String);
+        const a = a0 ? Object.assign({}, a0) : null;
+        if (a && a.ipc)
+            a.ipc = list(a.ipc);
+        if (a && a.exec)
+            a.exec = list(a.exec);
+        console.info("[helper] run " + JSON.stringify(a));
         if (a && a.ipc && a.ipc[0] === "drawers")
             Cae.WinSettings.ipc("drawers", a.ipc[1], a.ipc.slice(2));   // through qs so the right screen opens it
         else
@@ -197,7 +240,12 @@ PageScroll {
     // a change: apply it now, revert by itself unless you press Keep
     // applies everything a plan changes and returns what puts it back
     function applyPlan(p) {
-        const e = { kind: "keys", changes: [], wall: null, cfg: [], files: [], renames: [], wm: [], labels: [] };
+        const e = { kind: "keys", changes: [], wall: null, cfg: [], files: [], renames: [], wm: [], abar: [], labels: [] };
+        (p.abar || []).forEach(z => {
+            e.abar.push({ zone: z.zone, from: AB.AetherBarConfig.zone(z.zone).slice() });
+            e.labels.push(z.label);
+            AB.AetherBarConfig.setZone(z.zone, z.to);
+        });
         (p.changes || []).forEach(ch => {
             e.changes.push({ key: ch.key, from: Cae.WinSettings.keyValue(ch.key) });
             e.labels.push(Cat.human(ch.key));
@@ -292,6 +340,7 @@ PageScroll {
             Cae.HyprConf.writeOwn(Cae.HyprConf.path, entry.wmText);
         else
             (entry.wm || []).slice().reverse().filter(w => w.from !== "").forEach(w => Cae.HyprConf.setOption(w.key, w.from));
+        (entry.abar || []).slice().reverse().forEach(z => AB.AetherBarConfig.setZone(z.zone, z.from));
         (entry.renames || []).slice().reverse().forEach(r => WinFs.FsUtils.renamePath(r.path, r.name));
         (entry.files || []).slice().reverse().forEach(f => {
             if (f.old === null)
@@ -380,7 +429,7 @@ PageScroll {
             const cmdOld = addPackCommands(m);
             Cae.UserExt.rescan();   // a pack's user/ files may be in folders made just now
             page.undoStack = page.undoStack.concat([{ kind: "pack", name: r.name, cmdOld: cmdOld }]);
-            setCard(j.n, { state: "kept", note: "Imported \"" + r.name + "\": " + r.files + " files" + (entry.keys ? ", " + entry.keys + " settings" : "") +
+            setCard(j.n, { state: "kept", note: "Imported \"" + r.name + "\": " + r.files + (r.files === 1 ? " file" : " files") + (entry.keys ? ", " + entry.keys + " settings" : "") +
                            (cmdOld !== null ? ", launcher " + m.commands.map(c => ">" + c.name).join(" ") : "") + ". Type undo to put it all back." });
         } else if (j.action === "undo") {
             let s = null;
@@ -391,7 +440,7 @@ PageScroll {
                 if (s.wallpaperDir !== undefined && s.wallpaperDir !== null)
                     CaeCfg.GlobalConfig.paths.wallpaperDir = s.wallpaperDir;
             }
-            setCard(j.n, { state: "done", note: "Put back \"" + (r.name || "the pack") + "\": " + r.files + " files" + (s ? " and its settings." : ".") });
+            setCard(j.n, { state: "done", note: "Put back \"" + (r.name || "the pack") + "\": " + r.files + (r.files === 1 ? " file" : " files") + (s ? " and its settings." : ".") });
         }
     }
 
@@ -457,6 +506,10 @@ PageScroll {
             CaeCfg.GlobalConfig.paths.wallpaperDir = String(m.wallpaperDir).replace(/\\/g, "/");
     }
 
+    // window closed while a change was being tried: put it back (as the countdown would have)
+    Component.onDestruction: if (page.previewing >= 0) {
+        try { page.revert(page.card(page.previewing).data); } catch (e) {}
+    }
     Component.onCompleted: if (AetherSettings.pending) {
         const t = AetherSettings.pending;
         AetherSettings.pending = "";
@@ -518,6 +571,8 @@ PageScroll {
         interval: 1000
         repeat: true
         onTriggered: {
+            if (page.away)
+                return;
             page.countdown--;
             if (page.countdown <= 0 && page.previewing >= 0)
                 page.drop(page.previewing);
@@ -640,7 +695,8 @@ PageScroll {
                         .concat((cardBox.p.cfg || []).map(c => ({ label: c.label, from: c.from, to: c.to })))
                         .concat((cardBox.p.wm || []).map(w => ({ label: w.label, from: w.from === "" ? "(not set)" : w.from, to: w.to })))
                         .concat((cardBox.p.files || []).map(f => ({ label: f.label, from: f.from, to: f.to })))
-                        .concat((cardBox.p.renames || []).map(r => ({ label: r.label, from: r.was, to: r.now }))) : []
+                        .concat((cardBox.p.renames || []).map(r => ({ label: r.label, from: r.was, to: r.now })))
+                        .concat((cardBox.p.abar || []).map(z => ({ label: z.label, from: z.from.join(", ") || "(empty)", to: z.to.join(", ") || "(empty)" }))) : []
                     T {
                         required property var modelData
                         width: body.width
@@ -712,7 +768,7 @@ PageScroll {
                 T {
                     width: parent.width
                     visible: cardBox.st === "asking"
-                    text: "This makes a zip of your build (settings with passwords and the PIN removed, and the shell files you changed), copies a prompt to your clipboard and opens claude.ai in your browser. Nothing is sent until you attach the zip and press send yourself. OK?"
+                    text: "This makes a zip of your build (settings with passwords and the PIN removed, your own parts in user/, and the shell files you changed), copies a prompt to your clipboard and opens claude.ai in your browser. Nothing is sent until you attach the zip and press send yourself. OK?"
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
                 }
@@ -720,7 +776,7 @@ PageScroll {
                 T {
                     width: parent.width
                     visible: text.length > 0
-                    text: cardBox.st === "preview" ? "Live now. Putting it back in " + page.countdown + " s unless you keep it." : cardBox.modelData.note
+                    text: cardBox.st === "preview" ? (page.away ? "Live now. Paused while this window is covered - " : "Live now. Putting it back in ") + page.countdown + " s unless you keep it." : cardBox.modelData.note
                     font.pixelSize: 13
                     font.weight: Font.Medium
                     color: cardBox.st === "error" ? "#ffb4ab" : M3.primary

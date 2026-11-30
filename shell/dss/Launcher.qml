@@ -112,6 +112,12 @@ PanelWindow {
             out.push({ kind: "aether", name: "Aether Settings", sub: Tr.t("All shells' settings in one window") })
         else if (/^>\s*aether\s+\S/i.test(query.trim())) // Aether: >aether <words> asks the Helper
             out.push({ kind: "aether", ask: query.trim().replace(/^>\s*aether\s+/i, ""), name: "Ask Aether", sub: query.trim().replace(/^>\s*aether\s+/i, "") })
+        // your own launcher commands (~/.config/caelestia/user/commands.json): ">name"
+        if (!/^>\s*aether/i.test(query.trim())) {
+            const uc = Cae.UserExt.matching(query)
+            for (let i = 0; i < uc.length; i++)
+                out.push({ kind: "user", name: ">" + uc[i].name, sub: uc[i].description || Tr.t("Your command"), cmd: uc[i].name })
+        }
         const c = q !== "" ? calc(query) : null
         if (c !== null) out.push({ kind: "calc", name: "= " + c, sub: Tr.t("Press Enter to copy the result"), val: c })
         // "10 km in mi", "100 usd pln": units and money (Conv.qml; the rates are fetched only when you type money)
@@ -120,13 +126,15 @@ PanelWindow {
             const cvr = Conv.parse(query)
             if (cvr) out.push({ kind: "calc", name: "= " + cvr.text, sub: cvr.from + "  ·  " + Tr.t("Press Enter to copy the result"), val: cvr.val })
         }
-        for (let i = 0; i < list.length && i < 80; i++)
+        // ">" in front = commands only (yours, >aether): no apps, so ">aether" never offers a Windows app named Aether
+        const cmdMode = /^\s*>/.test(query)
+        for (let i = 0; !cmdMode && i < list.length && i < 80; i++)
             out.push({ kind: "app", name: list[i].e.name, sub: list[i].e.genericName || list[i].e.comment || "", entry: list[i].e, id: list[i].e.id })
         // files in your home (rice-tools files), after a few letters; "/" in front: only files
         const fq = query.trim().replace(/^\//, "").trim()
         if (fq === filesFor) for (let i = 0; i < files.length; i++)
             out.push({ kind: "file", name: files[i].name, sub: files[i].where, path: files[i].path, dir: files[i].dir })
-        if (q !== "") out.push({ kind: "web", name: "Search the web for \"" + query.trim() + "\"", sub: Tr.t("DuckDuckGo"), q: query.trim() })
+        if (q !== "" && !cmdMode) out.push({ kind: "web", name: "Search the web for \"" + query.trim() + "\"", sub: Tr.t("DuckDuckGo"), q: query.trim() })
         if (query.trim().indexOf("/") === 0) { for (let i = out.length - 1; i >= 0; i--) if (out[i].kind !== "file") out.splice(i, 1) }
         results = out
         resetScroll()
@@ -204,6 +212,7 @@ PanelWindow {
         try { Sfx.play("select") } catch (e) { }
         try {
             if (r.kind === "aether") Cae.WinSettings.ipc("aether", r.ask ? "helper" : "settings", r.ask ? [r.ask] : [])
+            else if (r.kind === "user") Cae.UserExt.run(r.cmd)
             else if (r.kind === "app") { r.entry.execute(); bump(r.id) }
             else if (r.kind === "calc") DssWin.run(["bash", "-c", "printf %s \"$1\" | wl-copy", "_", r.val])
             else if (r.kind === "web") DssWin.run(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(r.q)])

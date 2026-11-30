@@ -1,4 +1,4 @@
-﻿# Puts together what Aether's installer installs, in dist\Aether, from the working install (CaelestiaShell,
+# Puts together what Aether's installer installs, in dist\Aether, from the working install (CaelestiaShell,
 # kept current by the deploy) plus the extras. Then make-installer.ps1 packs it into AetherSetup.exe.
 #   powershell -File stage-aether.ps1
 $ErrorActionPreference = 'Stop'
@@ -12,10 +12,22 @@ if (Test-Path $dist) { Get-ChildItem $dist -Force | Remove-Item -Recurse -Force 
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 # 1. the program (no machine-specific Python venv, no logs, no stray folders)
-robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\C:UsersAdministrator" /XF deploy.log *.pdb *.ilk *.before-* qs-hooktest.exe qs-jobtest.exe | Out-Null
+robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\C:UsersAdministrator" "$live\config\build" /XF deploy.log *.pdb *.ilk *.before-* *.old-* *.running-* *.prev-spawn.exe *local-command-caveat* qs-hooktest.exe qs-jobtest.exe | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 # a folder left by a mistyped path once (it holds a copy of a Noctalia plugin list) - never shipped
 Get-ChildItem -LiteralPath $dist -Directory | Where-Object { $_.Name -like 'C*Users*' } | Remove-Item -Recurse -Force
+# the top folder ships only known files: anything else there (a saved chat export, old exe copies, logs) is the
+# developer's own and stays out. Folders are kept; NOTICE.txt / source.zip / AetherUninstall.exe are added later.
+$rootKeep = 'Caelestia.exe', 'README.txt'
+Get-ChildItem -LiteralPath $dist -File -Force | Where-Object { $rootKeep -notcontains $_.Name } | ForEach-Object {
+    "left out of the installer: $($_.Name)"
+    Remove-Item -LiteralPath $_.FullName -Force
+}
+# saved chat exports (date-stamped .txt) anywhere in the tree are the developer's own too
+Get-ChildItem -LiteralPath $dist -Recurse -File -Filter '*.txt' | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}-\d{6}-' } | ForEach-Object {
+    "left out of the installer: $($_.FullName.Substring($dist.Length + 1))"
+    Remove-Item -LiteralPath $_.FullName -Force
+}
 
 # 2. the Visual C++ runtime next to qs.exe (friends' PCs may not have it; app-local copies are allowed)
 $crt = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT' -Directory |
@@ -34,7 +46,7 @@ $tiling = "$dist\extras\aether-tiling"
 robocopy "$root\aether-tiling" $tiling /E /NFL /NDL /NJH /NJS /NP /XD target* media .git "$root\aether-tiling\fork-patches\before-aetherwm" /XF demo.mp4 *.before-* AGENTS.md   # every Rust build folder (target, target-gnu2...) and the demo media stay out | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy (tiling) failed ($LASTEXITCODE)" }
 Copy-Item "$here\build-aether-tiling.ps1" "$tiling\"
-Copy-Item "$here\starter-hyprland.conf" "$tiling\"
+Copy-Item "$here\starter-hyprland.conf", "$here\starter-infinitedesk.conf" "$tiling\"
 # GNU assembler (5 MB, GPL - source links in its README): lets the build run without Visual Studio
 Copy-Item "$here\gnu-as" "$tiling\gnu-as" -Recurse -Force
 
@@ -56,7 +68,7 @@ function Pack($dir, $zip) {
 $tilingSrc = "$dist\extras\aether-tiling-src"
 Move-Item $tiling $tilingSrc
 New-Item -ItemType Directory -Force $tiling | Out-Null
-foreach ($f in 'LICENSE.md', 'README.md', 'build-aether-tiling.ps1', 'starter-hyprland.conf', 'HYPRLAND-PLAN.md') { Move-Item "$tilingSrc\$f" "$tiling\" -ErrorAction SilentlyContinue }
+foreach ($f in 'LICENSE.md', 'README.md', 'build-aether-tiling.ps1', 'starter-hyprland.conf', 'starter-infinitedesk.conf', 'HYPRLAND-PLAN.md') { Move-Item "$tilingSrc\$f" "$tiling\" -ErrorAction SilentlyContinue }
 Pack $tilingSrc "$tiling\source.zip"
 Pack $srcOut "$dist\source.zip"
 

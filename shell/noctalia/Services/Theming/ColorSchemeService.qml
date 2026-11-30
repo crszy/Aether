@@ -8,6 +8,7 @@ import Quickshell.Io
 import qs.noctalia.Commons
 import qs.noctalia.Services.Theming
 import qs.noctalia.Services.UI
+import qs.services as Cae
 
 Singleton {
   id: root
@@ -21,6 +22,41 @@ Singleton {
   // Last successfully parsed predefined scheme JSON (full object). Used to refresh app templates
   // on wallpaper changes without re-running applyScheme (avoids rewriting colors.json when unchanged).
   property var lastPredefinedSchemeData: null
+  // Aether: while Noctalia is on its default scheme (or "wallpaper colours"), it wears Aether's one colour scheme
+  // (caelestia scheme set ..., the Helper's "light mode", wallpaper colours) like every other shell. Picking another
+  // scheme in Noctalia's own Settings keeps that one instead.
+  readonly property bool followAether: !!Settings.data.colorSchemes.useWallpaperColors || getBasename(Settings.data.colorSchemes.predefinedScheme || "") === "Noctalia (default)"
+
+  function writeAetherColors() {
+    const p = Cae.Colours.palette;
+    if (!p || !p.m3primary)
+      return;
+    writeColorsToDisk({
+      mPrimary: p.m3primary, mOnPrimary: p.m3onPrimary,
+      mSecondary: p.m3secondary, mOnSecondary: p.m3onSecondary,
+      mTertiary: p.m3tertiary, mOnTertiary: p.m3onTertiary,
+      mError: p.m3error, mOnError: p.m3onError,
+      mSurface: p.m3surface, mOnSurface: p.m3onSurface,
+      mSurfaceVariant: p.m3surfaceContainer, mOnSurfaceVariant: p.m3onSurfaceVariant,
+      mOutline: p.m3outlineVariant, mShadow: p.m3shadow,
+      mHover: p.m3tertiary, mOnHover: p.m3onTertiary
+    });
+  }
+
+  Connections {
+    target: Cae.Colours.palette
+    function onM3primaryChanged() { aetherColorsTimer.restart(); }
+    function onM3surfaceChanged() { aetherColorsTimer.restart(); }
+  }
+
+  onFollowAetherChanged: if (followAether) aetherColorsTimer.restart()
+
+  Timer {
+    id: aetherColorsTimer
+    interval: 400
+    onTriggered: if (root.followAether) root.writeAetherColors()
+  }
+
   readonly property string gtkRefreshScript: (Quickshell.shellDir + "/noctalia") + "/Scripts/python/src/theming/gtk-refresh.py"
 
   // prefer-light/prefer-dark only; GTK template post_hook still runs full gtk-refresh.
@@ -207,7 +243,10 @@ Singleton {
             variant = data.light || data.dark;
           }
         }
-        writeColorsToDisk(variant);
+        if (root.followAether)
+          root.writeAetherColors();   // Aether: the shared scheme, not Noctalia's navy default
+        else
+          writeColorsToDisk(variant);
         lastPredefinedSchemeData = data;
         Logger.i("ColorScheme", "Applying color scheme:", getBasename(path));
 

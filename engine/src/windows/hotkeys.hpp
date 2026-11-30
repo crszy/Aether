@@ -128,7 +128,7 @@ private:
 	void runDispatch(const Bind& bind);
 	void runExec(const Bind& bind) const;
 	void runIpc(const Bind& bind);
-	void runReload();
+	void runReload(int attempt = 0);
 
 	[[nodiscard]] QString userFilePath() const;
 	[[nodiscard]] QString defaultFilePath() const;

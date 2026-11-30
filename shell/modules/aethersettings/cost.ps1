@@ -6,12 +6,49 @@
 #   vram/vramShell/vramWm        GPU-local memory in MB
 #   memPct                       whole machine RAM in use
 #   top/topGpu                   busiest process that is NOT Aether (a game, usually)
+#   helpers/helperRam            the shell's helper children (counted inside shellRam/Cpu/Gpu too)
 # One Get-Counter call (~2 s) answers all the GPU questions; CPU is the delta measured across that call,
 # so there is no extra sleep and the window is longer than the old 0.6 s.
 $ErrorActionPreference = 'SilentlyContinue'
 
 $shells = @(Get-Process -Name qsw, quickshell, Caelestia -ErrorAction SilentlyContinue)
 $wm = @(Get-Process -Name aetherwm -ErrorAction SilentlyContinue)
+
+# The shell's own helpers are part of its cost: widgets and services start PowerShell/cmd children (a bar widget
+# polling a sensor runs one per monitor), and Ryoku's daemons. Only helper-type programs below the shell count -
+# never an app the launcher started (that is the user's app, not Aether) - and never this script itself.
+$helperNames = @('powershell.exe', 'pwsh.exe', 'cmd.exe', 'conhost.exe', 'wscript.exe', 'cscript.exe', 'node.exe',
+    'ryoku-shell.exe', 'ryogami.exe', 'ryoku-rashin.exe', 'ryoku-wm-hyprland.exe')
+$helperCount = 0
+$ramHelpers = 0
+if ($shells.Count -gt 0) {
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $kids = @{}
+    foreach ($p in $all) {
+        $pp = [int]$p.ParentProcessId
+        if (-not $kids.ContainsKey($pp)) { $kids[$pp] = New-Object System.Collections.ArrayList }
+        [void]$kids[$pp].Add($p)
+    }
+    $seen = @{}
+    $queue = New-Object System.Collections.Queue
+    foreach ($s in $shells) { $queue.Enqueue([int]$s.Id); $seen[[int]$s.Id] = 1 }
+    $helpers = @()
+    while ($queue.Count -gt 0) {
+        $id = $queue.Dequeue()
+        if (-not $kids.ContainsKey($id)) { continue }
+        foreach ($c in $kids[$id]) {
+            $cid = [int]$c.ProcessId
+            if ($seen.ContainsKey($cid) -or $cid -eq $PID) { continue }
+            $seen[$cid] = 1
+            if ($helperNames -contains ([string]$c.Name).ToLower()) { $helpers += $c; $queue.Enqueue($cid) }
+        }
+    }
+    $helperCount = $helpers.Count
+    if ($helperCount -gt 0) {
+        $ramHelpers = [math]::Round((($helpers | Measure-Object WorkingSetSize -Sum).Sum) / 1MB)
+        $shells = @($shells) + @(Get-Process -Id @($helpers | ForEach-Object { [int]$_.ProcessId }) -ErrorAction SilentlyContinue)
+    }
+}
 $shellIds = @($shells | ForEach-Object { $_.Id })
 $wmIds = @($wm | ForEach-Object { $_.Id })
 
@@ -133,4 +170,5 @@ if ($mm.Count -gt 0) { $memPct = [math]::Round($mm[0].CookedValue) }
     wmRam = $ramWm; wmCpu = $cpuWm; wmGpu = $gpuWm
     gpu = $gpu; vram = $vram; vramShell = $vramShell; vramWm = $vramWm
     memPct = $memPct; top = $top; topGpu = $topGpu
+    helpers = $helperCount; helperRam = $ramHelpers
 } | ConvertTo-Json -Compress

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services as Cae
 import "../Settings"
 
 pragma Singleton
@@ -293,6 +294,24 @@ QtObject {
 
         let results = [];
 
+        // Aether: ">aether" opens Aether Settings (">aether <words>" asks the Helper), like every other shell,
+        // and ">name" runs your own launcher commands (commands.json)
+        let aq = query.trim();
+        if (/^>\s*aether\b/i.test(aq)) {
+            let ask = aq.replace(/^>\s*aether\b/i, "").trim();
+            displayedApps = [{ isAether: true, ask: ask, name: ask ? "Ask Aether: " + ask : "Aether settings",
+                genericName: ask ? "Aether Helper" : "All shells' settings in one window", icon: "preferences-system", id: "aether", score: 1000000 }];
+            return;
+        }
+        let mine = Cae.UserExt.matching(aq);
+        for (let ui = 0; ui < mine.length; ui++)
+            results.push({ isUser: true, cmd: mine[ui].name, name: ">" + mine[ui].name, nameLower: ">" + mine[ui].name.toLowerCase(),
+                genericName: mine[ui].description || "Your command", icon: "system-run", id: "user:" + mine[ui].name, score: 900000 - ui });
+        if (aq.startsWith(">")) {
+            displayedApps = results.slice(0, 7);
+            return;
+        }
+
         // Math calculation - only evaluate if query starts with a number or math operator
         if (/^[\d\(\.\-\+]/.test(q)) {
             let mathRes = evalMath(query);
@@ -397,6 +416,18 @@ QtObject {
             execProc.command = ["sh", "-c", "echo -n '" + appItem.result + "' | wl-copy 2>/dev/null || true"];
             execProc.running = true;
             close();
+            return;
+        }
+
+        if (appItem.isAether) {
+            close();
+            Cae.WinSettings.ipc("aether", appItem.ask ? "helper" : "settings", appItem.ask ? [appItem.ask] : []);
+            return;
+        }
+
+        if (appItem.isUser) {
+            close();
+            Cae.UserExt.run(appItem.cmd);
             return;
         }
 

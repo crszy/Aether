@@ -58,6 +58,9 @@ public:
 
 	static void setSnapshot(std::shared_ptr<const HookSnapshot> snapshot);
 
+	// Number of hook events PostMessageW failed to deliver since the last call. Read on the UI thread.
+	[[nodiscard]] static uint32_t takePostFailures();
+
 	static bool sendKey(uint8_t vk);
 	static bool sendChord(uint8_t mods, uint8_t vk, int times = 1);
 	static void noteSuperChord();

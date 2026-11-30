@@ -28,6 +28,8 @@ Singleton {
     property int memPct: -1        // whole machine RAM in use
     property string topName: ""    // busiest process that is not Aether
     property int topGpuPct: -1
+    property int helperCount: 0    // the shell's helper children (widget scripts...), already inside shellRam/Cpu/Gpu
+    property int helperRamMB: 0
     property bool sampled: false
 
     // what Aether itself holds: what a game does not get
@@ -80,6 +82,8 @@ Singleton {
         root.memPct = root.num(j, "memPct", root.memPct);
         root.topGpuPct = root.num(j, "topGpu", root.topGpuPct);
         root.topName = typeof j.top === "string" ? j.top : "";
+        root.helperCount = Math.max(0, root.num(j, "helpers", 0));
+        root.helperRamMB = Math.max(0, root.num(j, "helperRam", 0));
         root.sampled = true;
     }
 

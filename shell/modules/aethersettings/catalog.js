@@ -51,7 +51,7 @@ var pieces = {
     session: { name: "Session", icon: "power_settings_new", desc: "Lock, log out, restart",
         options: [{ shell: "caelestia", file: "session.json" }, { shell: "noctalia", section: "sessionMenu" }] },
     look: { name: "Look & colours", icon: "palette", desc: "Fonts, roundness, transparency, colours",
-        options: [{ shell: "caelestia", file: "appearance.json" }, { shell: "caelestia", file: "border.json" }, { shell: "noctalia", section: "ui" }, { shell: "noctalia", section: "colorSchemes" }] },
+        options: [{ shell: "caelestia", file: "appearance.json", title: "Caelestia · fonts, roundness, see-through" }, { shell: "caelestia", file: "border.json", title: "Caelestia · screen border" }, { shell: "noctalia", section: "ui", title: "Noctalia · fonts and sizes" }, { shell: "noctalia", section: "colorSchemes", title: "Noctalia · colour schemes" }] },
     audio: { name: "Audio", icon: "volume_up", desc: "Volume steps, visualiser",
         options: [{ shell: "noctalia", section: "audio" }, { shell: "caelestia", file: "services.json" }] },
     general: { name: "General", icon: "settings", desc: "Everything else",

@@ -316,7 +316,8 @@ void HyprlandIpc::syncMonitors(bool initial) {
 			added.append(monitor);
 		}
 
-		monitor->updateFromScreen(static_cast<qint32>(i));
+		// in WM mode a known screen keeps the WM's monitor number (wmApply sets it)
+		monitor->updateFromScreen(this->mWmMode && !added.contains(monitor) ? monitor->bindableId().value() : static_cast<qint32>(i));
 		ordered.append(monitor);
 	}
 
@@ -725,6 +726,9 @@ void HyprlandIpc::wmApply(const QByteArray& monitors, const QByteArray& workspac
 			}
 		}
 		if (match == nullptr && id >= 0 && id < ours.length()) match = ours[id];
+		// the WM's monitor number is what "focusmonitor N" means: Hyprland.monitors must carry it, not Qt's screen
+		// order (with a screen left of the primary the two differ and the shells focused the wrong monitor)
+		if (match != nullptr && match->bindableId().value() != id) match->updateFromScreen(id);
 		monitorOf.insert(id, match);
 		activeOf.insert(id, m["activeWorkspace"].toObject()["id"].toInt());
 		if (m["focused"].toBool()) {
@@ -802,7 +806,13 @@ void HyprlandIpc::wmLeave() {
 	this->mWmMode = false;
 	auto old = std::exchange(this->mAllWorkspaces, {});
 	this->wmClientWorkspace.clear();
-	for (auto* monitor: this->mMonitors.valueList()) monitor->restoreBindings();
+	{
+		qint32 i = 0;
+		for (auto* monitor: this->mMonitors.valueList()) {
+			monitor->restoreBindings();
+			monitor->updateFromScreen(i++); // back to Qt's screen order
+		}
+	}
 	this->bFocusedWorkspace = nullptr;
 	this->syncWorkspaces(false);
 	this->bWmVersion = this->bWmVersion.value() + 1;

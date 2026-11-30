@@ -1,5 +1,5 @@
 // caelestia.exe: the `caelestia` command Caelestia's QML runs, for Windows.
-// Runs <package>\cli\venv\Scripts\pythonw.exe -m caelestia <args> with PYTHONPATH=<package>\cli\src,
+// Runs <package>\cli\python\pythonw.exe (bundled; falls back to cli\venv) -m caelestia <args> with PYTHONPATH=<package>\cli\src,
 // passing stdin/stdout/stderr straight through (the shell reads `scheme list` etc. from stdout) and returning
 // the exit code. Built for the Windows subsystem and starting pythonw, so no console window ever flashes.
 // Lives in <package>\qs\, next to qs.exe.
@@ -24,7 +24,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     wchar_t self[MAX_PATH]; GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring dir(self); dir = dir.substr(0, dir.find_last_of(L'\\'));          // <package>\qs
     std::wstring pkg = dir.substr(0, dir.find_last_of(L'\\'));                      // <package>
-    std::wstring py = pkg + L"\\cli\\venv\\Scripts\\pythonw.exe";
+    // the bundled embeddable Python ships with the package (its python312._pth already lists ..\src and
+    // Lib\site-packages); a dev venv is only a fallback. Without either, scheme/wallpaper/record all fail.
+    std::wstring py = pkg + L"\\cli\\python\\pythonw.exe";
+    if (GetFileAttributesW(py.c_str()) == INVALID_FILE_ATTRIBUTES)
+        py = pkg + L"\\cli\\venv\\Scripts\\pythonw.exe";
     SetEnvironmentVariableW(L"PYTHONPATH", (pkg + L"\\cli\\src").c_str());
     SetEnvironmentVariableW(L"PYTHONIOENCODING", L"utf-8");
     SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
@@ -52,8 +56,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        DWORD err = GetLastError();
+        HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+        if (h && h != INVALID_HANDLE_VALUE) {
+            std::wstring msg = L"caelestia: cannot start " + exe + L" (error " + std::to_wstring(err) +
+                L"). Reinstall Aether: the bundled cli\\python folder is missing.\n";
+            int n = WideCharToMultiByte(CP_UTF8, 0, msg.c_str(), -1, nullptr, 0, nullptr, nullptr);
+            std::string u(n > 0 ? n - 1 : 0, '\0');
+            if (n > 1) WideCharToMultiByte(CP_UTF8, 0, msg.c_str(), -1, u.data(), n, nullptr, nullptr);
+            DWORD w; WriteFile(h, u.data(), static_cast<DWORD>(u.size()), &w, nullptr);
+        }
         return 127;
+    }
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);

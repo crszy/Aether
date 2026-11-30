@@ -347,6 +347,37 @@ Singleton {
             result.push(webSearchResultObject);
         }
 
+        ///// Aether: ">aether" and your own ">commands" (commands.json), above apps /////
+        const aq = root.query.trim();
+        if (/^>\s*aether\b/i.test(aq)) {
+            const ask = aq.replace(/^>\s*aether\b/i, "").trim();
+            result.push(resultComp.createObject(null, {
+                name: ask ? "Ask Aether: " + ask : "Aether settings",
+                verb: Translation.tr("Open"),
+                type: ask ? "Aether Helper" : "Aether",
+                iconName: ask ? 'auto_fix_high' : 'tune',
+                iconType: LauncherSearchResult.IconType.Material,
+                execute: () => {
+                    Cae.WinSettings.ipc("aether", ask ? "helper" : "settings", ask ? [ask] : []);
+                }
+            }));
+        } else {
+            const mine = Cae.UserExt.matching(aq);
+            for (let i = 0; i < mine.length; i++) {
+                const cname = mine[i].name;
+                result.push(resultComp.createObject(null, {
+                    name: ">" + cname,
+                    verb: Translation.tr("Run"),
+                    type: mine[i].description || "Your command",
+                    iconName: mine[i].icon || 'bolt',
+                    iconType: LauncherSearchResult.IconType.Material,
+                    execute: () => {
+                        Cae.UserExt.run(cname);
+                    }
+                }));
+            }
+        }
+
         //////////////// Apps //////////////////
         result = result.concat(appResultObjects);
 

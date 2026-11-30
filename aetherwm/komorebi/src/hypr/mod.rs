@@ -265,7 +265,15 @@ pub fn adopt_unmanaged(wm: &WindowManager, window: crate::Window) -> bool {
         return false;
     }
     tracing::info!("hypr: managing {} ({}) - it was not tiled", window.hwnd, window.exe().unwrap_or_default());
-    let _ = crate::winevent_listener::event_tx().send(crate::window_manager_event::WindowManagerEvent::Manage(window));
+    // Never block here: the caller holds the window manager lock, and the event queue (20 slots) is drained by the
+    // thread that needs that lock - a blocking send into a full queue froze AetherWM for good at start (no binds,
+    // no hypr IPC, "aetherwm reload: not running"). A full queue gets the event from a short-lived thread instead.
+    let tx = crate::winevent_listener::event_tx();
+    if let Err(crossbeam_channel::TrySendError::Full(event)) = tx.try_send(crate::window_manager_event::WindowManagerEvent::Manage(window)) {
+        std::thread::spawn(move || {
+            let _ = tx.send(event);
+        });
+    }
     true
 }
 

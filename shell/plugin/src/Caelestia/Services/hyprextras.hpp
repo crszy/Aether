@@ -46,6 +46,7 @@ private:
     QString m_eventSocket;
     QLocalSocket* m_socket;
     bool m_socketValid;
+    mutable bool m_warnedUnreachable = false;
     bool m_usingLua = false;
 
     QVariantHash m_options;

@@ -5,11 +5,14 @@
 //! wallpaper into the WorkerW that appears. On Windows 11 24H2+ that WorkerW is a child of Progman, under the
 //! icons (SHELLDLL_DefView). We make the same: a Progman at the very bottom of the z-order covering every screen,
 //! a hidden SHELLDLL_DefView child (hidden so Aether's own desktop layer doesn't treat it as the icons), and the
-//! WorkerW child on 0x052C. Nothing is made when a real Progman exists (Explorer is the shell).
+//! WorkerW child on 0x052C. Nothing is made while a real Progman exists (Explorer is the shell); a watcher makes it
+//! when Explorer quits mid-session and removes it when Explorer comes back.
 //! `aether { desktop_window = false }` turns it off. com/mod.rs ignores this window when it checks for Explorer (it
 //! used to crash on it).
 
 use std::sync::Once;
+use std::sync::atomic::AtomicIsize;
+use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::LRESULT;
@@ -20,6 +23,13 @@ use windows::Win32::UI::WindowsAndMessaging::DispatchMessageW;
 use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
 use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 use windows::Win32::UI::WindowsAndMessaging::GetMessageW;
+use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
+use windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW;
+use windows::Win32::UI::WindowsAndMessaging::HWND_BROADCAST;
+use windows::Win32::UI::WindowsAndMessaging::WM_CLOSE;
+use windows::Win32::UI::WindowsAndMessaging::WM_DESTROY;
 use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
 use windows::Win32::UI::WindowsAndMessaging::SetWindowPos;
 use windows::Win32::UI::WindowsAndMessaging::TranslateMessage;
@@ -107,6 +117,11 @@ extern "system" fn progman_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_DESTROY => {
+            OURS.store(0, Ordering::SeqCst);
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
         WM_DISPLAYCHANGE => {
             let (x, y, w, h) = screen();
             unsafe {
@@ -123,72 +138,140 @@ extern "system" fn child_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: 
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-/// Makes the stand-in desktop window once, on its own thread, unless Explorer's Progman is there
-pub fn ensure() {
-    START.call_once(|| {
-        if unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) }.is_ok() {
-            tracing::info!("progman: Explorer's desktop window is there, not making one");
-            return;
+/// Our stand-in Progman (0 = none). Set by its own thread, cleared on WM_DESTROY.
+static OURS: AtomicIsize = AtomicIsize::new(0);
+
+/// a Progman made by another process (Explorer) exists
+fn foreign_progman() -> bool {
+    let mut after: Option<HWND> = None;
+    loop {
+        let Ok(h) = (unsafe { FindWindowExW(None, after, w!("Progman"), PCWSTR::null()) }) else { return false };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+        if pid != std::process::id() {
+            return true;
         }
-        std::thread::spawn(|| unsafe {
-            let Ok(h_module) = WindowsApi::module_handle_w() else { return };
-            let progman_class = WNDCLASSW {
+        after = Some(h);
+    }
+}
+
+fn register_classes() {
+    static CLASSES: Once = Once::new();
+    CLASSES.call_once(|| unsafe {
+        let Ok(h_module) = WindowsApi::module_handle_w() else { return };
+        let progman_class = WNDCLASSW {
+            hInstance: h_module.into(),
+            lpszClassName: w!("Progman"),
+            lpfnWndProc: Some(progman_proc),
+            hbrBackground: WindowsApi::create_solid_brush(0),
+            ..Default::default()
+        };
+        let _ = WindowsApi::register_class_w(&progman_class);
+        for class in [w!("WorkerW"), w!("SHELLDLL_DefView")] {
+            let c = WNDCLASSW {
                 hInstance: h_module.into(),
-                lpszClassName: w!("Progman"),
-                lpfnWndProc: Some(progman_proc),
+                lpszClassName: class,
+                lpfnWndProc: Some(child_proc),
                 hbrBackground: WindowsApi::create_solid_brush(0),
                 ..Default::default()
             };
-            let _ = WindowsApi::register_class_w(&progman_class);
-            for class in [w!("WorkerW"), w!("SHELLDLL_DefView")] {
-                let c = WNDCLASSW {
-                    hInstance: h_module.into(),
-                    lpszClassName: class,
-                    lpfnWndProc: Some(child_proc),
-                    hbrBackground: WindowsApi::create_solid_brush(0),
-                    ..Default::default()
-                };
-                let _ = WindowsApi::register_class_w(&c);
+            let _ = WindowsApi::register_class_w(&c);
+        }
+    });
+}
+
+/// Makes the stand-in on its own thread (which runs its message loop until it is closed). Returns once it exists
+/// (true) or failed (false). `announce`: Explorer went away during this session, so programs that drew on its
+/// desktop (Wallpaper Engine) lost their window - send "TaskbarCreated" like a starting Explorer does, so they look
+/// for the desktop again.
+fn make(announce: bool) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    std::thread::spawn(move || unsafe {
+        register_classes();
+        let Ok(h_module) = WindowsApi::module_handle_w() else {
+            let _ = tx.send(false);
+            return;
+        };
+        let (x, y, w, h) = screen();
+        let Ok(progman) = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("Progman"),
+            w!("Program Manager"),
+            WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
+            x,
+            y,
+            w,
+            h,
+            None,
+            None,
+            Some(h_module.into()),
+            None,
+        ) else {
+            tracing::warn!("progman: could not make the desktop window");
+            let _ = tx.send(false);
+            return;
+        };
+        // hidden: Wallpaper Engine looks for it, Aether's desktop layer only uses visible icons
+        let _ = CreateWindowExW(
+            Default::default(),
+            w!("SHELLDLL_DefView"),
+            w!(""),
+            WS_CHILD,
+            0,
+            0,
+            0,
+            0,
+            Some(progman),
+            None,
+            Some(h_module.into()),
+            None,
+        );
+        let _ = SetWindowPos(progman, Some(HWND_BOTTOM), x, y, w, h, SWP_NOACTIVATE);
+        OURS.store(progman.0 as isize, Ordering::SeqCst);
+        tracing::info!("progman: made a desktop window for Wallpaper Engine");
+        let _ = tx.send(true);
+        if announce {
+            let msg = RegisterWindowMessageW(w!("TaskbarCreated"));
+            if msg != 0 {
+                let _ = PostMessageW(Some(HWND_BROADCAST), msg, WPARAM(0), LPARAM(0));
+                tracing::info!("progman: Explorer had quit - sent TaskbarCreated so desktop programs reattach");
             }
-            let (x, y, w, h) = screen();
-            let Ok(progman) = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Progman"),
-                w!("Program Manager"),
-                WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
-                x,
-                y,
-                w,
-                h,
-                None,
-                None,
-                Some(h_module.into()),
-                None,
-            ) else {
-                tracing::warn!("progman: could not make the desktop window");
-                return;
-            };
-            // hidden: Wallpaper Engine looks for it, Aether's desktop layer only uses visible icons
-            let _ = CreateWindowExW(
-                Default::default(),
-                w!("SHELLDLL_DefView"),
-                w!(""),
-                WS_CHILD,
-                0,
-                0,
-                0,
-                0,
-                Some(progman),
-                None,
-                Some(h_module.into()),
-                None,
-            );
-            let _ = SetWindowPos(progman, Some(HWND_BOTTOM), x, y, w, h, SWP_NOACTIVATE);
-            tracing::info!("progman: made a desktop window for Wallpaper Engine");
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    });
+    rx.recv().unwrap_or(false)
+}
+
+/// Starts (once) a watcher that keeps the stand-in desktop window in step with Explorer: made whenever no
+/// Explorer Progman exists - also when Explorer quits after AetherWM started (it used to be checked only once at
+/// start, so closing Explorer later left Wallpaper Engine with nowhere to draw) - and removed when Explorer's
+/// comes back.
+pub fn ensure() {
+    START.call_once(|| {
+        std::thread::spawn(|| {
+            let mut explorer_seen = false;
+            let mut failed = false;
+            loop {
+                let ours = OURS.load(Ordering::SeqCst);
+                if foreign_progman() {
+                    if !explorer_seen {
+                        tracing::info!("progman: Explorer's desktop window is there, not making one");
+                    }
+                    explorer_seen = true;
+                    if ours != 0 {
+                        tracing::info!("progman: Explorer's desktop window is back, removing ours");
+                        unsafe {
+                            let _ = PostMessageW(Some(HWND(ours as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+                        }
+                    }
+                } else if ours == 0 && !failed {
+                    failed = !make(explorer_seen);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
             }
         });
     });
