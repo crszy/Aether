@@ -105,8 +105,169 @@ Singleton {
         }
     }
 
+    // runtime only: the notch island (expanded or not, which tab) and the side rail's open panel
+    property bool islandOpen: false
+    property string islandTab: "media"
+    property var islandScreen: null
+    function toggleIsland(tab, screen) {
+        if (islandOpen && (tab === undefined || tab === islandTab) && (screen === undefined || screen === islandScreen)) {
+            islandOpen = false;
+            return;
+        }
+        if (tab !== undefined)
+            islandTab = tab;
+        if (screen !== undefined)
+            islandScreen = screen;
+        islandOpen = true;
+    }
+    // where the notch widget sits on each screen's bar ({x: centre, h: bar bottom}); the island lines up with it
+    property var notchSlots: ({})
+    function setNotchSlot(screenName, slot) {
+        const o = Object.assign({}, notchSlots);
+        if (slot)
+            o[screenName] = slot;
+        else
+            delete o[screenName];
+        notchSlots = o;
+    }
+    // the slide-out panel (apps / forecast / stats / today widgets): which, on which screen, and where it hangs from:
+    // panelEdge = the edge of the bar the button is on (top / left / right), panelAt = the button's centre along
+    // that edge, panelInset = how far the bar reaches into the screen
+    property string railPanel: ""        // "" = closed, else apps / forecast / stats / today
+    property var railScreen: null
+    property string panelEdge: "left"
+    property real panelAt: 0
+    property real panelInset: 60
+    function toggleRail(item, screen, edge, at, inset) {
+        item = item === "weather" ? "forecast" : item === "system" ? "stats" : item;
+        if (railPanel === item && (screen === undefined || screen === railScreen)) {
+            railPanel = "";
+            return;
+        }
+        if (screen !== undefined)
+            railScreen = screen;
+        if (edge !== undefined) {
+            panelEdge = edge;
+            panelAt = at || 0;
+            panelInset = inset || 60;
+        }
+        railPanel = item;
+    }
+    property bool barReloading: false     // "Reload bar" in the bar's right-click menu drops the bar for a moment
+    property bool barClosed: false        // "Close bar": gone until Settings brings it back or the shell restarts
+    function reloadBar() {
+        barReloading = true;
+        file.reload();
+        reloadT.restart();
+    }
+    Timer {
+        id: reloadT
+        interval: 250
+        onTriggered: root.barReloading = false
+    }
+
+    // named desktops (Windows virtual desktops = workspaces) and a wallpaper per desktop
+    function deskName(n) {
+        const v = deskNames[n - 1];
+        return v && v !== "" ? v : "Desktop " + n;
+    }
+    function setDeskName(n, name) {
+        const l = deskNames.slice();
+        while (l.length < n)
+            l.push("");
+        l[n - 1] = String(name || "").trim();
+        adapter.deskNames = l;
+    }
+    function deskWall(n) {
+        return deskWalls[n - 1] || "";
+    }
+    function setDeskWall(n, path) {
+        const l = deskWalls.slice();
+        while (l.length < n)
+            l.push("");
+        l[n - 1] = String(path || "");
+        adapter.deskWalls = l;
+    }
+    property string baseWall: ""          // runtime: the wallpaper of desktops that have none of their own
+    function setAllWalls(path) {          // one wallpaper on every desktop
+        baseWall = String(path || "");
+        adapter.deskWalls = [];
+    }
+    // forget the name / wallpaper of a removed desktop, the ones after it move down one
+    function dropDesk(n) {
+        const a = deskNames.slice();
+        const b = deskWalls.slice();
+        if (a.length >= n)
+            a.splice(n - 1, 1);
+        if (b.length >= n)
+            b.splice(n - 1, 1);
+        adapter.deskNames = a;
+        adapter.deskWalls = b;
+    }
+
+    // ready-made looks; every piece stays separate, so a preset only flips options you can change one by one after
+    // the notch and the side rail are parts of Aether's bar (2026-11-30): the notch is a widget ("notch") in any zone,
+    // the side rail is a second Aether bar on the left / right edge with its own three zones and look
+    function applyPreset(name) {
+        if (name === "notch") {
+            adapter.position = "top";
+            adapter.style = "notch";
+            adapter.barHeight = 34;
+            adapter.gap = 6;
+            adapter.start = ["desktops"];
+            adapter.center = ["notch"];
+            adapter.end = ["rings", "spacer", "tray", "volume", "notifs", "power"];
+            adapter.notchBanner = true;
+            adapter.deskToast = true;
+            adapter.rail = false;
+            adapter.dock = false;
+        } else if (name === "rail") {
+            adapter.position = "top";
+            adapter.style = "minimal";
+            adapter.barHeight = 30;
+            adapter.gap = 4;
+            adapter.start = [];
+            adapter.center = ["datetime"];
+            adapter.end = ["tray", "power"];
+            adapter.rail = true;
+            adapter.railStyle = "black";
+            adapter.railStart = [];
+            adapter.railItems = ["apps", "forecast", "stats", "today"];
+            adapter.railEnd = [];
+            adapter.barMenu = true;
+            adapter.dock = false;
+        } else {
+            adapter.position = "top";
+            adapter.style = "floating";
+            adapter.barHeight = 38;
+            adapter.gap = 8;
+            adapter.rail = false;
+            adapter.deskToast = false;
+            adapter.dock = true;
+            resetLayout();
+        }
+    }
+    // config files from before 2026-11-30 had the notch and the rail as windows of their own
+    function migrate() {
+        if (adapter.inbar)
+            return;
+        if (adapter.notch && !has("notch")) {
+            const c = center.slice();
+            const clock = c.filter(i => i === "clock" || i === "datetime");
+            adapter.center = ["notch"].concat(c.filter(i => i !== "clock" && i !== "datetime"));
+            if (clock.length > 0)
+                adapter.end = clock.concat(end);
+        }
+        adapter.notch = false;
+        adapter.railItems = railItems.map(i => i === "weather" ? "forecast" : i === "system" ? "stats" : i);
+        // the island dock hides on the left edge: with a rail there they fought over it
+        if (adapter.rail && !adapter.railRight)
+            adapter.dock = false;
+        adapter.inbar = true;
+    }
+
     // bar
-    property alias style: adapter.style            // "floating" (Ryoku rail) | "full" (edge to edge) | "islands" (one pill per zone, DSS)
+    property alias style: adapter.style            // "floating" | "full" | "islands" (a pill per zone) | "notch" (black pills, the centre hangs from the edge) | "minimal" (no background)
     property alias barHeight: adapter.barHeight
     property alias gap: adapter.gap                // space around a floating bar
     property alias radius: adapter.radius
@@ -119,15 +280,51 @@ Singleton {
     property alias clock24h: adapter.clock24h
     property alias clockDate: adapter.clockDate
     property alias reserve: adapter.reserve        // keep windows out from under the bar
+    property alias position: adapter.position      // "top" | "left" | "right"
+    readonly property bool vertical: position === "left" || position === "right"
     // dock
     property alias dock: adapter.dock
     property alias dockApps: adapter.dockApps
     property alias dockIcon: adapter.dockIcon
     property alias dockMagnify: adapter.dockMagnify
     property alias dockRunning: adapter.dockRunning
+    property alias dockPos: adapter.dockPos        // "bottom" (a bar of apps along the bottom, like Ambxst's) | "left"
+    property alias dockKeep: adapter.dockKeep      // pinned out: stays shown instead of hiding until the edge is touched
+    // the bar and dock slide away while a fullscreen app has focus, and back when it leaves
+    property alias fsHide: adapter.fsHide
     // dashboard
     property alias lyricsBubbles: adapter.lyricsBubbles
     property alias lyricsFx: adapter.lyricsFx
+    // notch island: the "notch" widget on a top bar is a black island hanging from the top edge, in line with the bar
+    readonly property bool notch: hasAny("notch")
+    property alias notchAll: adapter.notchAll        // on every screen (else the main one)
+    property alias notchTabs: adapter.notchTabs      // media / today / walls / weather, in this order
+    property alias notchBanner: adapter.notchBanner  // new notifications drop out of the notch
+    property alias notchColor: adapter.notchColor    // "black" (the rival island) | "bar" (matches the Aether bar) | "accent"
+    property alias islandEach: adapter.islandEach    // Islands shape: every widget its own island (else one per group)
+    property alias islandGap: adapter.islandGap      // space between the islands
+    // side rail: a second Aether bar down the left (or right) edge; any widget fits in its zones
+    property alias rail: adapter.rail
+    property alias railStart: adapter.railStart      // top zone
+    property alias railItems: adapter.railItems      // middle zone (apps / forecast / stats / today by default)
+    property alias railEnd: adapter.railEnd          // bottom zone
+    property alias railRight: adapter.railRight
+    property alias railReserve: adapter.railReserve
+    property alias railStyle: adapter.railStyle      // "black" (one solid pill, the rival look) or any bar style
+    property alias railWidth: adapter.railWidth
+    property alias railGap: adapter.railGap
+    // the rail moves to the other side when the main bar already takes its edge
+    readonly property string railEdge: {
+        const e = railRight ? "right" : "left";
+        return e !== position ? e : (railRight ? "left" : "right");
+    }
+    // desktops
+    property alias deskNames: adapter.deskNames
+    property alias deskWalls: adapter.deskWalls
+    property alias deskToast: adapter.deskToast      // the desktop's name pops up at the bottom when you switch
+    // bar behaviour
+    property alias barMenu: adapter.barMenu          // right-click the bar: Task Manager, screenshot, auto-hide, reload, close
+    property alias autoHide: adapter.autoHide
     // tray
     property alias trayHidden: adapter.trayHidden    // tray icons tucked into the overflow (right-click one to toggle)
     property alias trayCompact: adapter.trayCompact  // show only an arrow; the icons open in a small panel
@@ -138,22 +335,36 @@ Singleton {
         adapter.trayHidden = isTrayHidden(id) ? trayHidden.filter(a => a !== id) : trayHidden.concat([id]);
     }
 
+    // zones: start / center / end (the main bar), railStart / railItems / railEnd (the side rail)
     function zone(name) {
-        return name === "start" ? start : name === "center" ? center : end;
+        return name === "start" ? start : name === "center" ? center : name === "railStart" ? railStart
+            : name === "railItems" ? railItems : name === "railEnd" ? railEnd : end;
     }
     function setZone(name, list) {
         if (name === "start")
             adapter.start = list;
         else if (name === "center")
             adapter.center = list;
+        else if (name === "railStart")
+            adapter.railStart = list;
+        else if (name === "railItems")
+            adapter.railItems = list;
+        else if (name === "railEnd")
+            adapter.railEnd = list;
         else
             adapter.end = list;
     }
     function has(id) {
         return start.indexOf(id) >= 0 || center.indexOf(id) >= 0 || end.indexOf(id) >= 0;
     }
+    function railHas(id) {
+        return rail && (railStart.indexOf(id) >= 0 || railItems.indexOf(id) >= 0 || railEnd.indexOf(id) >= 0);
+    }
+    function hasAny(id) {
+        return has(id) || railHas(id);
+    }
     function addWidget(id, zoneName) {
-        if (has(id) && id !== "spacer")
+        if (zone(zoneName).indexOf(id) >= 0 && id !== "spacer")
             return;
         setZone(zoneName, zone(zoneName).concat([id]));
     }
@@ -189,10 +400,15 @@ Singleton {
         path: root.path
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.loaded = true
+        onLoaded: {
+            root.migrate();
+            root.loaded = true;
+        }
         onLoadFailed: err => {
-            if (err === FileViewError.FileNotFound)
+            if (err === FileViewError.FileNotFound) {
+                adapter.inbar = true;
                 writeAdapter();
+            }
             root.loaded = true;
         }
         onAdapterUpdated: writeAdapter()
@@ -212,15 +428,41 @@ Singleton {
             property bool clock24h: true
             property bool clockDate: true
             property bool reserve: true
+            property string position: "top"
             property bool dock: true
             property list<string> dockApps: []
             property int dockIcon: 44
             property bool dockMagnify: true
             property bool dockRunning: true
+            property string dockPos: "bottom"
+            property bool dockKeep: false
+            property bool fsHide: true
             property bool lyricsBubbles: true
             property bool lyricsFx: true
             property list<string> trayHidden: []
             property bool trayCompact: true
+            property bool notch: false
+            property bool notchAll: false
+            property list<string> notchTabs: ["media", "today", "walls", "weather"]
+            property bool notchBanner: true
+            property string notchColor: "black"
+            property bool islandEach: true
+            property int islandGap: 6
+            property bool rail: false
+            property list<string> railStart: []
+            property list<string> railItems: ["apps", "forecast", "stats", "today"]
+            property list<string> railEnd: []
+            property string railStyle: "black"
+            property int railWidth: 52
+            property int railGap: 8
+            property bool inbar: false
+            property bool railRight: false
+            property bool railReserve: true
+            property list<string> deskNames: []
+            property list<string> deskWalls: []
+            property bool deskToast: false
+            property bool barMenu: true
+            property bool autoHide: false
         }
     }
 }

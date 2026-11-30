@@ -172,12 +172,32 @@ function Expand-Tokens([string]$s) {
 }
 # Small Windows fixes for known shells (assets/shell-patches.json, by repo link): each is a "find" -> "replace" in
 # one file, applied after every download / pull. Already applied or changed by the author = left alone.
-function Apply-Patches([string]$dir, [string]$url) {
+function Get-PatchEntry([string]$url) {
     $file = Join-Path $PSScriptRoot 'shell-patches.json'
-    if (-not (Test-Path $file)) { return }
+    if (-not (Test-Path $file)) { return $null }
     $key = ($url.ToLower() -replace '[?#].*$', '' -replace '\.git$', '' -replace '/+$', '')
-    $entry = @((Get-Content -Raw $file | ConvertFrom-Json).shells | Where-Object { ($_.url.ToLower() -replace '/+$', '') -eq $key }) | Select-Object -First 1
+    return @((Get-Content -Raw $file | ConvertFrom-Json).shells | Where-Object { ($_.url.ToLower() -replace '/+$', '') -eq $key }) | Select-Object -First 1
+}
+# Whole files swapped for Windows versions ("files": [{from, to, why}], from = under assets\shell-files): put back to
+# the repo's own copy before a git pull so the pull never trips over them; Apply-Patches swaps them in again after.
+function Restore-Replaced([string]$dir, [string]$url) {
+    $entry = Get-PatchEntry $url
+    foreach ($c in @(if ($entry) { $entry.files })) {
+        Run-Git @('-C', $dir, 'checkout', '--', $c.to) | Out-Null
+    }
+}
+function Apply-Patches([string]$dir, [string]$url) {
+    $entry = Get-PatchEntry $url
     $list = @(if ($entry) { $entry.patches })
+    foreach ($c in @(if ($entry) { $entry.files })) {
+        $src = Join-Path (Join-Path $PSScriptRoot 'shell-files') ($c.from -replace '/', '\')
+        $to = Join-Path $dir ($c.to -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        if ((Test-Path -LiteralPath $to) -and ([IO.File]::ReadAllText($to) -eq [IO.File]::ReadAllText($src))) { continue }
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        Copy-Item -LiteralPath $src $to -Force
+        Write-Output "Windows fix: $($c.why)"
+    }
     # keys Linux gets from Hyprland's config (Super -> the shell's launcher): Aether's Quickshell reads them from
     # <config>/defaults/windows/keybinds.json; Super+Escape always goes back to Aether. A file there already is kept.
     # a shell with no wallpaper of its own ("wallpaper": true): AetherWallpaper.qml next to its shell.qml shows yours
@@ -219,6 +239,7 @@ try {
         if ($source.kind -eq 'git') {
             if (-not (Get-Git)) { Fail "This config is a git clone and git could not be installed" }
             Write-Output "git pull"
+            Restore-Replaced $dest $source.url
             if ((Run-Git @('-C', $dest, 'pull', '--ff-only', '--autostash')) -ne 0) { Fail "git pull failed - your changes are untouched" }
             Apply-Patches $dest $source.url
         } else {

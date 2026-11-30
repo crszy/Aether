@@ -78,8 +78,27 @@ ShellRoot {
         Drawers {}
     }
     LazyLoader {   // the Aether shell's bar (Ryoku-style rail) - while Mix & match > Bar is "aether"
-        active: !WinSettings.distroMode && WinSettings.mixBar === "aether"
+        active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed
         AetherBar {}
+    }
+    // Parts of the Aether bar: the side rail (a second bar), the panels its apps / forecast / stats / today
+    // widgets open, and the island its Notch and Island widgets grow into
+    LazyLoader {
+        active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed && AetherBarConfig.rail
+        AetherRail {}
+    }
+    LazyLoader {
+        active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed
+        AetherPanel {}
+    }
+    LazyLoader {
+        active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed && (AetherBarConfig.hasAny("notch") || AetherBarConfig.hasAny("island"))
+        AetherIsland {}
+    }
+    // named desktops: work with whichever bar you use
+    LazyLoader {
+        active: !WinSettings.distroMode && (AetherBarConfig.deskToast || AetherBarConfig.deskWalls.length > 0 || AetherBarConfig.has("desktops"))
+        AetherDesks {}
     }
     LazyLoader {   // the Aether shell's island dock on the left edge - while Mix & match > Dock is "aether"
         active: !WinSettings.distroMode && WinSettings.mixDock === "aether"
