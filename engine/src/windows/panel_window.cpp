@@ -451,6 +451,26 @@ bool WinProxiedWindow::nativeEvent(const QByteArray& eventType, void* message, q
 	return this->ProxiedWindow::nativeEvent(eventType, message, result);
 }
 
+namespace {
+// The reserve-only stand-in has no Qt window, so Windows' "reposition your AppBar" has to be handed to its panel,
+// or a reservation stacked behind another bar stays there after that bar is gone.
+LRESULT CALLBACK reserveWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+	auto* panel = reinterpret_cast<WinPanelWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+
+	if (panel != nullptr && message == WinAppBar::callbackMessage()) {
+		MSG msg {};
+		msg.hwnd = hwnd;
+		msg.message = message;
+		msg.wParam = wParam;
+		msg.lParam = lParam;
+		qintptr result = 0;
+		if (panel->handleNativeMessage(&msg, &result)) return result;
+	}
+
+	return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+} // namespace
+
 WinPanelWindow::WinPanelWindow(QObject* parent)
     : ProxyWindowBase(parent)
     , blur(new PanelBlur(this)) {
@@ -514,6 +534,8 @@ ProxiedWindow* WinPanelWindow::retrieveWindow(QObject* oldInstance) {
 	this->appBar.adopt(old->appBar);
 	this->mReserveHwnd = old->mReserveHwnd; // the reservation's window goes with it (reload)
 	old->mReserveHwnd = nullptr;
+	if (this->mReserveHwnd != nullptr)
+		SetWindowLongPtrW(this->mReserveHwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 	this->blur->adopt(old->blur);
 	this->mEmbedParent = old->mEmbedParent;
 	this->mEmbedInsertAfter = old->mEmbedInsertAfter;
@@ -678,6 +700,12 @@ void WinPanelWindow::setVisibleDirect(bool visible) {
 			if (this->window == nullptr) this->createWindow();
 			if (this->mReserveHwnd == nullptr) {
 				this->mReserveHwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"quickshell-reserve", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+				SetWindowLongPtrW(this->mReserveHwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+				SetWindowLongPtrW(
+				    this->mReserveHwnd,
+				    GWLP_WNDPROC,
+				    reinterpret_cast<LONG_PTR>(&reserveWindowProc)
+				);
 			}
 			this->bBackerVisibility = true;
 		} else {
