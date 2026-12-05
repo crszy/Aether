@@ -119,7 +119,7 @@ Item {
             Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", root.helperScript, "--open-guide"]);
             root.firstLaunchFinished();
         }
-        function onClosed() {
+        function onDismissed() {
             startLoader.active = false;
             Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", root.helperScript, "--open-guide"]);
             root.firstLaunchFinished();

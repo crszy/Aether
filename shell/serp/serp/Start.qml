@@ -14,7 +14,7 @@ PanelWindow {
     id: window
 
     signal finished()
-    signal closed()
+    signal dismissed() // was closed(), which clashes with the window's own closed signal
 
     WlrLayershell.namespace: "welcome-guide"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -632,7 +632,7 @@ PanelWindow {
         ScriptAction {
             script: {
                 window.finished();
-                window.closed();
+                window.dismissed();
                 window.visible = false;
             }
         }
