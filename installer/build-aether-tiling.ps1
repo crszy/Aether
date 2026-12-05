@@ -64,7 +64,6 @@ $ErrorActionPreference = 'Continue'   # rustup reports progress on stderr; Power
 $ErrorActionPreference = 'Stop'
 $rustBin = Join-Path (& rustup run $toolchain rustc --print sysroot).Trim() 'lib\rustlib\x86_64-pc-windows-gnu\bin'
 if (-not (Test-Path "$rustBin\self-contained\dlltool.exe")) { Say "Rust's GNU toolchain is incomplete ($rustBin) - check your internet and run this again." Red; Finish 1 }
-if (-not (Test-Path "$src\gnu-as\as.exe")) { Say "gnu-as\as.exe is missing next to this script - reinstall Aether." Red; Finish 1 }
 
 # ---- 2. build ----
 if (-not (Test-Path "$src\Cargo.toml") -and (Test-Path "$src\source.zip")) {
@@ -84,6 +83,8 @@ if (-not (Test-Path "$src\Cargo.toml") -and (Test-Path "$src\source.zip")) {
         $zip.Dispose()
     }
 }
+# after the unpack: in the installed package gnu-as\ only exists inside source.zip
+if (-not (Test-Path "$src\gnu-as\as.exe")) { Say "gnu-as\as.exe is missing next to this script - reinstall Aether." Red; Finish 1 }
 # half the cores: building on all of them can make the PC unresponsive
 $jobs = [Math]::Max(1, [int]([Environment]::ProcessorCount / 2))
 # the build lives outside the program folder: updating Aether (which replaces that folder) keeps the window manager
@@ -94,7 +95,13 @@ New-Item -ItemType Directory -Force "$out\tools" | Out-Null
 Copy-Item "$src\gnu-as\*" "$out\tools\" -Force
 Copy-Item "$rustBin\self-contained\dlltool.exe" "$out\tools\dlltool.exe" -Force
 $env:RUSTFLAGS = "-C dlltool=$out\tools\dlltool.exe"
-$env:PATH = "$rustBin\self-contained;$env:PATH"   # GNU linker bits that ship with the toolchain
+# another MinGW on PATH (Scoop, MSYS2, WinLibs...) makes rustc drop its self-contained linking and then fail on
+# crt2.o / -lkernel32: leave out every PATH folder with its own gcc, for this build only
+$otherGcc = { param($dir) $dir -and ((Test-Path (Join-Path $dir 'gcc.exe')) -or (Test-Path (Join-Path $dir 'x86_64-w64-mingw32-gcc.exe'))) }
+$kept = foreach ($dir in ($env:PATH -split ';')) {
+    if (& $otherGcc $dir) { Say "Leaving $dir out of PATH for the build (it has its own MinGW)." DarkGray } else { $dir }
+}
+$env:PATH = "$rustBin\self-contained;" + (($kept | Where-Object { $_ }) -join ';')   # GNU linker bits that ship with the toolchain
 Push-Location $src
 try {
     Say "Building AetherWM with $jobs jobs (the first build takes a few minutes)..." Cyan
@@ -133,13 +140,18 @@ $desk = Join-Path (Split-Path $conf) 'infinitedesk.conf'
 if (-not (Test-Path $desk) -and (Test-Path "$src\starter-infinitedesk.conf")) { Copy-Item "$src\starter-infinitedesk.conf" $desk }
 
 # the setting is still called "komorebi" inside windows.json (older Aether versions read that key)
-$settings = @{ komorebi = $binFwd; hyprlandWm = $true; hyprlandAlt = $true }
+# hyprlandAlt is left as you had it (it defaults to on)
+$settings = @{ komorebi = $binFwd; hyprlandWm = $true }
 $qs = Join-Path $pkg 'qs\qs.exe'
 $shell = Join-Path $env:USERPROFILE '.config\quickshell\aether\shell.qml'   # your copy of Aether's config (Caelestia.exe makes it)
 if (-not (Test-Path $shell)) { $shell = Join-Path $pkg 'config\shell.qml' }
 if (Get-Process qsw -ErrorAction SilentlyContinue) {
     # the running Aether applies them at once (and starts the window manager)
-    foreach ($k in 'hyprlandAlt', 'hyprlandWm', 'komorebi') { & $qs ipc -p $shell call windows set $k "$($settings[$k])" | Out-Null }
+    # booleans as lowercase "true": "$true" in PowerShell is "True"
+    foreach ($k in 'hyprlandWm', 'komorebi') {
+        $value = if ($settings[$k] -is [bool]) { "$($settings[$k])".ToLower() } else { "$($settings[$k])" }
+        & $qs ipc -p $shell call windows set $k $value | Out-Null
+    }
 } else {
     # Aether is not running: write them into its settings file; they apply when it starts
     $file = Join-Path $env:USERPROFILE '.config\caelestia\windows.json'

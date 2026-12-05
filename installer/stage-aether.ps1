@@ -12,7 +12,7 @@ if (Test-Path $dist) { Get-ChildItem $dist -Force | Remove-Item -Recurse -Force 
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 # 1. the program (no machine-specific Python venv, no logs, no stray folders)
-robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\C:UsersAdministrator" "$live\config\build" /XF deploy.log *.pdb *.ilk *.before-* *.old-* *.running-* *.prev-spawn.exe *local-command-caveat* qs-hooktest.exe qs-jobtest.exe | Out-Null
+robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\C:UsersAdministrator" "$live\config\build" "$live\config\Microsoft" /XF deploy.log *.pdb *.ilk *.before-* *.old-* *.running-* *.prev-spawn.exe *local-command-caveat* qs-hooktest.exe qs-jobtest.exe | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 # a folder left by a mistyped path once (it holds a copy of a Noctalia plugin list) - never shipped
 Get-ChildItem -LiteralPath $dist -Directory | Where-Object { $_.Name -like 'C*Users*' } | Remove-Item -Recurse -Force
@@ -23,6 +23,8 @@ Get-ChildItem -LiteralPath $dist -File -Force | Where-Object { $rootKeep -notcon
     "left out of the installer: $($_.Name)"
     Remove-Item -LiteralPath $_.FullName -Force
 }
+# PowerShell module caches that land in the config (Microsoft\Windows\PowerShell\ModuleAnalysisCache) are this PC's own
+Get-ChildItem -LiteralPath "$dist\config" -Recurse -Directory -Filter Microsoft | Where-Object { Test-Path "$($_.FullName)\Windows\PowerShell" } | Remove-Item -Recurse -Force
 # saved chat exports (date-stamped .txt) anywhere in the tree are the developer's own too
 Get-ChildItem -LiteralPath $dist -Recurse -File -Filter '*.txt' | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}-\d{6}-' } | ForEach-Object {
     "left out of the installer: $($_.FullName.Substring($dist.Length + 1))"
