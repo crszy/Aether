@@ -205,20 +205,19 @@ void NetworkConnectivityBackend::refreshEthernet() {
 	}
 
 	auto ethernetUp = false;
+	auto wifiUp = false;
 	if (result == ERROR_SUCCESS) {
 		for (auto* curr = addresses; curr != nullptr; curr = curr->Next) {
-			if (curr->IfType == IF_TYPE_ETHERNET_CSMACD && curr->OperStatus == IfOperStatusUp
-			    && curr->FirstGatewayAddress != nullptr)
-			{
-				ethernetUp = true;
-				break;
-			}
+			if (curr->OperStatus != IfOperStatusUp || curr->FirstGatewayAddress == nullptr) continue;
+			if (curr->IfType == IF_TYPE_ETHERNET_CSMACD) ethernetUp = true;
+			else if (curr->IfType == IF_TYPE_IEEE80211) wifiUp = true;
 		}
 	} else {
 		qCDebug(logConnectivity) << "GetAdaptersAddresses failed:" << result;
 	}
 
 	this->mOwner->backendSetEthernetConnected(ethernetUp);
+	this->mOwner->backendSetWifiLinkUp(wifiUp);
 }
 
 void NetworkConnectivityBackend::handleConnectivityChanged() { this->refreshConnectivity(); }

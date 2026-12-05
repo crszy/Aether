@@ -1,5 +1,6 @@
 #include "network_wifi.hpp"
 
+#include <algorithm>
 #include <unordered_map>
 
 #include <qcoreapplication.h>
@@ -109,6 +110,31 @@ QString buildProfileXml(const QString& ssid, const QString& password, bool secur
 	    .arg(escapedSsid, hexSsid, authEncryption, sharedKey);
 }
 
+// Picks the WLAN interface to follow: a connected one if any (index 0 can be a disconnected USB dongle or a
+// virtual adapter while the connection is on another), keeping `current` when it is connected too.
+// isState is not behind the location permission, unlike the SSID and network list queries.
+bool pickInterface(HANDLE handle, const GUID* current, GUID& guid, bool& connected) {
+	PWLAN_INTERFACE_INFO_LIST ifaceList = nullptr;
+	if (WlanEnumInterfaces(handle, nullptr, &ifaceList) != ERROR_SUCCESS || ifaceList == nullptr) {
+		return false;
+	}
+
+	auto found = false;
+	connected = false;
+	for (DWORD i = 0; i < ifaceList->dwNumberOfItems; i++) {
+		const auto& info = ifaceList->InterfaceInfo[i]; // NOLINT
+		auto isConnected = info.isState == wlan_interface_state_connected;
+		auto isCurrent = current != nullptr && IsEqualGUID(info.InterfaceGuid, *current);
+		if (!found || (isConnected && (!connected || isCurrent))) {
+			guid = info.InterfaceGuid;
+			connected = isConnected;
+			found = true;
+		}
+	}
+	WlanFreeMemory(ifaceList);
+	return found;
+}
+
 } // namespace
 
 NetworkWifiBackend::NetworkWifiBackend(Network* owner): mOwner(owner) {}
@@ -137,16 +163,8 @@ void NetworkWifiBackend::open() {
 		GUID guid {};
 		auto hasAdapter = false;
 		if (result == ERROR_SUCCESS && handle != nullptr) {
-			PWLAN_INTERFACE_INFO_LIST ifaceList = nullptr;
-			if (WlanEnumInterfaces(handle, nullptr, &ifaceList) == ERROR_SUCCESS
-			    && ifaceList != nullptr)
-			{
-				if (ifaceList->dwNumberOfItems > 0) {
-					guid = ifaceList->InterfaceInfo[0].InterfaceGuid;
-					hasAdapter = true;
-				}
-				WlanFreeMemory(ifaceList);
-			}
+			auto connected = false;
+			hasAdapter = pickInterface(handle, nullptr, guid, connected);
 		}
 
 		QMetaObject::invokeMethod(
@@ -355,6 +373,13 @@ void NetworkWifiBackend::refreshCurrentConnection() {
 		return;
 	}
 
+	// Follow whichever adapter holds the connection (a dongle can connect after the built-in card was picked).
+	GUID guid {};
+	auto interfaceConnected = false;
+	if (pickInterface(this->mHandle, &this->mInterfaceGuid, guid, interfaceConnected)) {
+		this->mInterfaceGuid = guid;
+	}
+
 	DWORD size = 0;
 	PVOID data = nullptr;
 	auto result = WlanQueryInterface(
@@ -368,6 +393,7 @@ void NetworkWifiBackend::refreshCurrentConnection() {
 	);
 	if (result == ERROR_ACCESS_DENIED) {
 		this->mOwner->backendSetNeedsLocationPermission(true);
+		this->reportConnectionWithoutDetails(interfaceConnected);
 		return;
 	}
 	if (result != ERROR_SUCCESS || data == nullptr) {
@@ -389,6 +415,40 @@ void NetworkWifiBackend::refreshCurrentConnection() {
 	WlanFreeMemory(data);
 
 	this->mOwner->backendSetCurrentConnection(ssid, bssid, quality, security, connected, connecting);
+}
+
+// Windows 11 24H2 and later deny the SSID and network list to desktop apps unless location access is on,
+// which left activeSsid empty and every bar showing "no Wi-Fi" on a working connection. The interface
+// state and the IP link need no permission, so report the connection under a generic name instead.
+void NetworkWifiBackend::reportConnectionWithoutDetails(bool interfaceConnected) {
+	auto connected = interfaceConnected || this->mOwner->wifiLinkUp();
+	if (!connected) {
+		this->mOwner->backendSetCurrentConnection({}, {}, 0, {}, false, false);
+		return;
+	}
+
+	auto quality = 70; // unknown: a fair signal reads better than "no bars" on a working link
+	DWORD size = 0;
+	PVOID data = nullptr;
+	if (WlanQueryInterface(
+	        this->mHandle,
+	        &this->mInterfaceGuid,
+	        wlan_intf_opcode_rssi,
+	        nullptr,
+	        &size,
+	        &data,
+	        nullptr
+	    ) == ERROR_SUCCESS
+	    && data != nullptr)
+	{
+		if (size >= sizeof(LONG)) {
+			auto rssi = static_cast<int>(*static_cast<LONG*>(data));
+			if (rssi < 0) quality = std::clamp(2 * (rssi + 100), 0, 100);
+		}
+		WlanFreeMemory(data);
+	}
+
+	this->mOwner->backendSetCurrentConnection(QStringLiteral("Wi-Fi"), {}, quality, {}, true, false);
 }
 
 void NetworkWifiBackend::connectToNetwork(
@@ -536,15 +596,11 @@ void NetworkWifiBackend::handleAcmNotification(DWORD code) {
 		this->mOwner->backendUpdateAvailableNetworks({});
 		break;
 	case wlan_notification_acm_interface_arrival: {
-		PWLAN_INTERFACE_INFO_LIST ifaceList = nullptr;
-		if (WlanEnumInterfaces(this->mHandle, nullptr, &ifaceList) == ERROR_SUCCESS
-		    && ifaceList != nullptr)
-		{
-			if (ifaceList->dwNumberOfItems > 0) {
-				this->mInterfaceGuid = ifaceList->InterfaceInfo[0].InterfaceGuid;
-				this->mHasAdapter = true;
-			}
-			WlanFreeMemory(ifaceList);
+		GUID guid {};
+		auto connected = false;
+		if (pickInterface(this->mHandle, nullptr, guid, connected)) {
+			this->mInterfaceGuid = guid;
+			this->mHasAdapter = true;
 		}
 		this->mOwner->backendSetWifiAdapterPresent(this->mHasAdapter);
 		if (this->mHasAdapter) {

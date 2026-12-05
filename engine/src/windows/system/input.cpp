@@ -39,6 +39,14 @@ bool scanCodeForEvdevKeycode(int keycode, ScanCode& out) {
 	case 109: out = {0x51, true}; return true;
 	case 110: out = {0x52, true}; return true;
 	case 111: out = {0x53, true}; return true;
+	// media keys (the radial menu's simulate-hotkey): mute, volume down/up, next, play/pause, previous, stop
+	case 113: out = {0x20, true}; return true;
+	case 114: out = {0x2E, true}; return true;
+	case 115: out = {0x30, true}; return true;
+	case 163: out = {0x19, true}; return true;
+	case 164: out = {0x22, true}; return true;
+	case 165: out = {0x10, true}; return true;
+	case 166: out = {0x24, true}; return true;
 	case 125: out = {0x5B, true}; return true;
 	case 126: out = {0x5C, true}; return true;
 	case 127: out = {0x5D, true}; return true;

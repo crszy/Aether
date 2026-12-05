@@ -58,6 +58,7 @@ private:
 	static void WINAPI notificationCallback(PWLAN_NOTIFICATION_DATA data, PVOID context);
 	void handleAcmNotification(DWORD code);
 	void handleMsmNotification(DWORD code);
+	void reportConnectionWithoutDetails(bool interfaceConnected);
 
 	Network* mOwner;
 	HANDLE mHandle = nullptr;

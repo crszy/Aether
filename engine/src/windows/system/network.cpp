@@ -108,6 +108,14 @@ void Network::backendSetHasInternet(bool hasInternet) {
 
 void Network::backendSetEthernetConnected(bool connected) { this->bEthernetConnected = connected; }
 
+// The IP side often comes up after the WLAN "connected" notification (DHCP), so re-read the connection
+// when it changes: without location permission this link is all the Wi-Fi backend has to go on.
+void Network::backendSetWifiLinkUp(bool up) {
+	if (up == this->mWifiLinkUp) return;
+	this->mWifiLinkUp = up;
+	this->mWifi->refreshCurrentConnection();
+}
+
 void Network::backendSetWifiAdapterPresent(bool present) { this->bWifiAdapterPresent = present; }
 
 void Network::backendSetWifiRadioOn(bool on) {

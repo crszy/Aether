@@ -86,9 +86,12 @@ public:
 	Q_INVOKABLE void setWifiListVisible(bool visible);
 
 	[[nodiscard]] bool wifiListVisible() const { return this->mWifiListVisible; }
+	// A Wi-Fi adapter is up with a gateway (from the IP helper API, which needs no location permission).
+	[[nodiscard]] bool wifiLinkUp() const { return this->mWifiLinkUp; }
 
 	void backendSetHasInternet(bool hasInternet);
 	void backendSetEthernetConnected(bool connected);
+	void backendSetWifiLinkUp(bool up);
 	void backendSetWifiAdapterPresent(bool present);
 	void backendSetWifiRadioOn(bool on);
 	void backendSetWifiScanning(bool scanning);
@@ -129,6 +132,7 @@ private:
 	ObjectModel<NetworkWifiNetwork> mNetworks {this};
 
 	bool mWifiListVisible = false;
+	bool mWifiLinkUp = false;
 	QElapsedTimer mLastScan; // throttles hardware scans, see Network::scanWifiNetworks
 
 	// clang-format off
