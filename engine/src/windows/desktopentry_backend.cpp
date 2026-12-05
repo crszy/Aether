@@ -158,6 +158,17 @@ QStringList WindowsDesktopEntryBackend::watchPaths() {
 	return paths;
 }
 
+// Store / packaged apps make no Start Menu shortcut, so installing one while Aether runs changed nothing watched
+// above and the launcher only listed it after a restart (#6). Each package gets its own folder here for this user
+// as it is installed, and loses it when removed. Only the folder itself is watched: its subfolders hold the apps'
+// own data, which changes all the time.
+QStringList WindowsDesktopEntryBackend::shallowWatchPaths() {
+	auto paths = QStringList();
+	auto localAppData = qEnvironmentVariable("LocalAppData");
+	if (!localAppData.isEmpty()) paths << localAppData + QStringLiteral("/Packages");
+	return paths;
+}
+
 QList<ParsedDesktopEntryData> WindowsDesktopEntryBackend::scan() {
 	auto results = QList<ParsedDesktopEntryData>();
 

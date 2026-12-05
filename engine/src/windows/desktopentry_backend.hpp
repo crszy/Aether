@@ -15,6 +15,7 @@ class WindowsDesktopEntryBackend: public DesktopEntryBackend {
 public:
 	QList<ParsedDesktopEntryData> scan() override;
 	QStringList watchPaths() override;
+	QStringList shallowWatchPaths() override;
 	void execute(const QVector<QString>& command, const QString& workingDirectory) override;
 	QString aliasFor(const QString& name) override;
 

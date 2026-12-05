@@ -54,6 +54,9 @@ public:
 
 	virtual QStringList watchPaths() = 0;
 
+	/// Folders watched for entries being added or removed, without their subfolders
+	virtual QStringList shallowWatchPaths() { return {}; }
+
 	virtual void execute(const QVector<QString>& command, const QString& workingDirectory) = 0;
 
 	virtual QString aliasFor(const QString& /*name*/) { return QString(); }

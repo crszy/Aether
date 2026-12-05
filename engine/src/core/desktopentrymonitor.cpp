@@ -67,6 +67,11 @@ void DesktopEntryMonitor::startMonitoring() {
 			if (watchParents) addPathAndParents(paths, path);
 			DesktopEntryMonitor::scanAndWatch(paths, path);
 		}
+		if (auto* backend = DesktopEntryManager::backend()) {
+			for (const auto& path: backend->shallowWatchPaths()) {
+				if (QDir(path).exists()) paths.append(path);
+			}
+		}
 		paths.removeDuplicates();
 
 		QMetaObject::invokeMethod(
