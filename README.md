@@ -3,42 +3,81 @@
 </p>
 
 <p align="center">
-  <img src="docs/logo.png" alt="Aether logo" width="96"><br>
+  <img src="docs/logo.png" alt="Aether logo" width="112"><br><br>
   <b>Linux rices on Windows, yeah</b><br>
-  Real Quickshell desktop shells plus a Hyprland-style tiling window manager, running natively on Windows.
+  <sub>Real Quickshell desktop shells and a Hyprland-style tiling window manager, running natively on Windows.</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/crszy/aether/releases/latest"><img src="https://img.shields.io/github/v/release/crszy/aether?label=download&color=8b7cf6" alt="Download"></a>
-  <a href="https://discord.gg/hGdR8GHPEM"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10/11">
+  <a href="https://github.com/crszy/aether/releases/latest"><img src="https://img.shields.io/github/v/release/crszy/aether?style=for-the-badge&label=download&labelColor=1e1b2e&color=c4b5fd" alt="Download"></a>
+  <a href="https://discord.gg/hGdR8GHPEM"><img src="https://img.shields.io/badge/discord-join-a5f3fc?style=for-the-badge&labelColor=1e1b2e&logo=discord&logoColor=a5f3fc" alt="Discord"></a>
+  <img src="https://img.shields.io/badge/windows-10%20%2F%2011-e9d5ff?style=for-the-badge&labelColor=1e1b2e&logo=windows&logoColor=e9d5ff" alt="Windows 10/11">
+  <a href="https://github.com/crszy/aether/stargazers"><img src="https://img.shields.io/github/stars/crszy/aether?style=for-the-badge&labelColor=1e1b2e&color=f5d0fe" alt="Stars"></a>
 </p>
 
----
+<p align="center">
+  <a href="#-install">Install</a> ·
+  <a href="#-the-shells">The shells</a> ·
+  <a href="#-whats-new-in-24">What's new</a> ·
+  <a href="#-what-you-get">What you get</a> ·
+  <a href="#credits">Credits</a>
+</p>
 
-## Install
+<br>
+
+<p align="center">
+  <img src="docs/media/shells.gif" alt="The shells Aether runs, one after another" width="88%">
+</p>
+
+## ✦ Install
 
 1. Download **AetherSetup.exe** from the [latest release](https://github.com/crszy/aether/releases/latest)
    (or `Aether-portable.zip` if you don't want an installer).
 2. Run it. Everything Aether replaces is backed up, and uninstalling puts it back.
 3. Open the launcher (`Super`, then type) and type `>aether` for Settings.
 
-New to this? Read **[Getting started](docs/GETTING-STARTED.md)**.
+New to this? Read **[Getting started](docs/GETTING-STARTED.md)**. Questions, rices to share, bugs:
+**[join the Discord](https://discord.gg/hGdR8GHPEM)**.
 
-Questions, rices to share, bugs: **[join the Discord](https://discord.gg/hGdR8GHPEM)**.
+## ✦ The shells
 
-## Showcase
+Pick one in Settings, or take each part from a different one. These pictures are each shell's own look, from its
+project; on Windows they come with your wallpaper and colours.
 
-<!-- Clips go in docs/media/ (GIF or MP4, recorded on a neutral wallpaper). -->
+<table>
+  <tr>
+    <td align="center"><img src="installer/setup-ui/media/caelestia/desk.jpg" width="240"><br><b>Caelestia</b><br><sub>Aether's own shell</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/end4/desk.jpg" width="240"><br><b>end-4</b><br><sub>illogical-impulse</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/dms/desk.jpg" width="240"><br><b>DankMaterialShell</b><br><sub>Material 3, widgets</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/noctalia/desk.jpg" width="240"><br><b>Noctalia</b><br><sub>soft and quiet</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="installer/setup-ui/media/zenith/desk.jpg" width="240"><br><b>Zenith</b><br><sub>dashboard + panels</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/ryoku/1.jpg" width="240"><br><b>Ryoku</b><br><sub>clean, big clock</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/serp/1.jpg" width="240"><br><b>Serpantinum</b><br><sub>wallpaper carousel</sub></td>
+    <td align="center"><img src="installer/setup-ui/media/dss/1.jpg" width="240"><br><b>DarkShadowShell</b><br><sub>audio-reactive</sub></td>
+  </tr>
+</table>
 
-| Shells | AetherWM tiling |
-| --- | --- |
-| *Caelestia, end-4, DMS, Noctalia, Ryoku and Zenith, mixed and matched* | *Open at the mouse, Hyprland-style open/close/move animations* |
+## ✦ What's new in 2.4
 
-## What you get
+- **Radial menu** (opt-in, `Ctrl+Alt+Space`): a pie menu around the mouse in the spirit of
+  [Kando](https://github.com/kando-menu/kando). It reads Kando's `menus.json` and themes as they are, opens with a
+  shatter-into-depth effect, and has its own Tasks, Wallpapers, Media and Power panels that grow out of the menu.
+- **New Aether Settings**: a splash opening, Aether colours taken from your wallpaper, a working preview, and live
+  liquid glass that bends and softens what is behind the window.
+- **AetherWM**: `Alt+1..9` land on desktop 1..9 of the monitor you are on; games are never tiled; the hotkey
+  watchdog keeps `Alt+number` working; `Super+S` is free again.
+- **Snipping tool** rebuilt: fast, no overlapping loops, Aether's milky animation.
+- **Fixes**: Wi-Fi icon showing "no Wi-Fi" while connected, a file dragged from Explorer leaving its picture stuck on
+  screen, the top notch now matches the bar, the desktop toast shows only on the active monitor, and
+  #10 #13 #15 #17 #19 #21 #23 #25 #27.
 
-- **Real Linux shells.** Caelestia (Aether's own shell), end-4's illogical-impulse, DankMaterialShell, Noctalia, Ryoku
-  and Zenith: their bars, docks, launchers, lock screens, OSDs, notifications and desktop widgets, ported to Windows.
+## ✦ What you get
+
+- **Real Linux shells.** Caelestia (Aether's own shell), end-4's illogical-impulse, DankMaterialShell, Noctalia, Ryoku,
+  Zenith, Serpantinum and DarkShadowShell: their bars, docks, launchers, lock screens, OSDs, notifications and desktop
+  widgets, ported to Windows.
 - **Mix & match.** Take each part from a different shell: a DMS bar, a Noctalia dock, a Caelestia launcher, a Ryoku
   lock screen...
 - **AetherWM.** Tiling that reads Hyprland's own config (`~/.config/hypr/hyprland.conf`): keybinds, gaps, borders,
@@ -51,7 +90,7 @@ Questions, rices to share, bugs: **[join the Discord](https://discord.gg/hGdR8GH
 - **Your own pieces.** Drop a QML file into `~/.config/caelestia/user` and it becomes a widget, panel, lock screen,
   dashboard tab or mod, reloaded live. Any `~/.config/quickshell/<name>` config runs like `qs -c <name>` on Linux.
 
-## AetherWM from a terminal
+## ✦ AetherWM from a terminal
 
 ```
 aetherwm status
@@ -60,7 +99,7 @@ aetherwm reload                # after editing hyprland.conf
 aetherwm stop
 ```
 
-## In this repo
+## ✦ In this repo
 
 | Folder | What it is |
 | --- | --- |
@@ -90,6 +129,7 @@ Aether stands on these projects, go support them:
 [Ryoku](https://github.com/Ryoku-dev/ryoku) ·
 [Zenith](https://github.com/zaeemali272/zenith-shell) ·
 [Hyprland](https://github.com/hyprwm/Hyprland) ·
+[Kando](https://github.com/kando-menu/kando) (the radial menu's ideas and menu format) ·
 [komorebi](https://github.com/LGUG2Z/komorebi) by LGUG2Z, which AetherWM began as a fork of
 (via [cipheroute's fork](https://github.com/cipheroute/komorebi)).
 

@@ -12,3 +12,6 @@ __pycache__/
 *.ilk
 *.before-*
 *.aether-new
+
+# PowerShell module caches (this PC only)
+**/Microsoft/Windows/PowerShell/
