@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
-// More: the things that still live in other windows (your own shells, the store, configs), and each shell's own
-// settings window.
+// More: shortcuts to the Store pages, the first-start setup, and each shell's own settings window.
 import QtQuick
 import qs.services as Cae
 import qs.modules.rice as Rice
@@ -11,10 +10,10 @@ PageScroll {
     property var win: null
 
     readonly property var links: [
-        { icon: "folder_special", name: "Your shells", desc: "Shells you made or imported", act: () => Rice.RiceFactory.open("yours") },
-        { icon: "storefront", name: "Store", desc: "Get more shells, looks and parts", act: () => Rice.RiceFactory.open("store") },
-        { icon: "description", name: "Config files", desc: "Every settings file, raw", act: () => Rice.RiceFactory.open("configs") },
-        { icon: "restart_alt", name: "Setup again", desc: "Run the first-start picker again", act: () => Rice.RiceFactory.open("setup") },
+        { icon: "storefront", name: "AetherStore", desc: "Get more shells, looks and parts", act: () => page.win.open("store") },
+        { icon: "extension", name: "Your pieces", desc: "Your own bar widgets, desktop widgets, lock screens, skins", act: () => page.win.open("yours") },
+        { icon: "folder_code", name: "Quickshell configs", desc: "Edit, update, run or reset a config", act: () => page.win.open("configs") },
+        { icon: "restart_alt", name: "Setup again", desc: "Run the first-start picker again (its own window)", act: () => Rice.RiceFactory.open("setup") },
         { icon: "tune", name: "Caelestia settings", desc: "Caelestia's own settings window", act: () => Cae.WinSettings.ipc("nexus", "openCaelestia", []) },
         { icon: "settings", name: "Noctalia settings", desc: "Noctalia's own settings window", act: () => Cae.WinSettings.ipc("settings", "open", []) }
     ]

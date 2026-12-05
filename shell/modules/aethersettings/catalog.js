@@ -80,6 +80,8 @@ var groups = [
     { id: "serp", name: "serpantinum", icon: "widgets", tabs: [{ id: "serp", name: "serpantinum", icon: "widgets", page: "serp" }] },
     // DarkShadowShell (MIT): its bar, desktop widgets and dock settings (~/.config/rice/bar.json, desktop.json)
     { id: "dss", name: "DarkShadowShell", icon: "dark_mode", tabs: [{ id: "dss", name: "Bar & island", icon: "dark_mode", page: "dss" }, { id: "dsswidgets", name: "Desktop widgets", icon: "widgets", page: "dsswidgets" }, { id: "dssdock", name: "Dock", icon: "dock_to_bottom", page: "dssdock" }, { id: "dsswm", name: "Windows & tiling", icon: "desktop_windows", page: "dsswm" }, { id: "dsskeys", name: "Keybinds", icon: "keyboard", page: "dsskeys" }, { id: "dssmon", name: "Monitors", icon: "monitor", page: "dssmon" }] },
+    // AetherStore and your own code (moved in from the classic window): rices from anywhere, your QML pieces, Quickshell configs
+    { id: "store", name: "Store", icon: "storefront", tabs: [{ id: "store", name: "AetherStore", icon: "storefront", page: "store" }, { id: "yours", name: "Your pieces", icon: "extension", page: "yours" }, { id: "configs", name: "Quickshell configs", icon: "folder_code", page: "configs" }] },
     { id: "more", name: "More", icon: "apps", tabs: [{ id: "more", name: "More", icon: "apps", page: "more" }] },
     { id: "about", name: "About", icon: "info", tabs: [{ id: "about", name: "About", icon: "info", page: "about" }] }
 ];

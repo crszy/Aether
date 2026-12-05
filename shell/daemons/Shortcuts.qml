@@ -252,9 +252,10 @@ Scope {
                 AS.AetherSettings.open(page);
         }
 
-        // the store, your shells, configs and setup still live in the classic window
+        // only the first-start setup still lives in the classic window (the store, your pieces and configs are pages
+        // of Aether settings now)
         function open(tab: string): void {
-            if (WinSettings.settingsStyle === "rice" || ["store", "yours", "configs", "setup", "overview"].includes(tab))
+            if (WinSettings.settingsStyle === "rice" || tab === "setup")
                 RiceFactory.open(tab);
             else
                 AS.AetherSettings.open(tab);
@@ -301,9 +302,14 @@ Scope {
 
         // AetherStore: open it and look inside a rice (link, or a folder / .zip on this PC)
         function store(url: string): void {
-            RiceFactory.open("store");
-            if (RiceFactory.current)
-                RiceFactory.current.storeLook(url);
+            if (WinSettings.settingsStyle === "rice") {
+                RiceFactory.open("store");
+                if (RiceFactory.current)
+                    RiceFactory.current.storeLook(url);
+                return;
+            }
+            AS.AetherSettings.open("store");
+            AS.StoreHub.look(url);
         }
 
         target: "aether"

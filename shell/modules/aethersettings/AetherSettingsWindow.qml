@@ -820,7 +820,7 @@ FloatingWindow {
                     idx: index
                     cur: win.curIdx
                     nav: win
-                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : aboutC
+                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "store" ? storeC : modelData.page === "yours" ? yoursC : modelData.page === "configs" ? configsC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : aboutC
 
                     Component { id: pieceC; PiecePage { win: win; pieceId: slot.modelData.piece; query: slot.on ? win.query : "" } }
                     Component { id: homeC; HomePage { win: win } }
@@ -832,6 +832,9 @@ FloatingWindow {
                     Component { id: gameC; GameModePage {} } // Performance > Game mode
                     Component { id: menuC; MenuPage {} }
                     Component { id: moreC; MorePage { win: win } }
+                    Component { id: storeC; StorePage { win: win } }
+                    Component { id: yoursC; PiecesPage { win: win } }
+                    Component { id: configsC; ConfigsPage { win: win } }
                     Component { id: aboutC; AboutPage {} }
                     Component { id: serpC; SerpPage {} }
                     Component { id: aBarC; AetherPage { win: win; section: "bar" } }
