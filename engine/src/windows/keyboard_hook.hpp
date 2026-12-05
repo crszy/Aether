@@ -55,6 +55,7 @@ public:
 	static void stop();
 	[[nodiscard]] static bool isRunning();
 	[[nodiscard]] static bool foregroundBlocked();
+	[[nodiscard]] static bool gameActive(); // a game is in front: binds without the Windows key step aside
 
 	static void setSnapshot(std::shared_ptr<const HookSnapshot> snapshot);
 

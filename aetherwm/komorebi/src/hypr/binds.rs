@@ -585,13 +585,16 @@ fn inject_mask() {
     }
 }
 
-/// the binds of the active submap with this trigger whose mods match (`bindi` ignores mods)
+/// the binds of the active submap with this trigger whose mods match (`bindi` ignores mods).
+/// While a game is in front only binds that hold SUPER count: every other key belongs to the game.
 fn matching(trigger: Trigger, mods: u8, release: bool) -> Vec<Bind> {
     let submap = SUBMAP.read().clone();
+    let game = super::game_mode::active();
     TABLE
         .read()
         .iter()
         .filter(|c| c.trigger == trigger && c.bind.submap == submap && c.bind.flags.release == release)
+        .filter(|c| !game || c.mods & SUPER != 0)
         .filter(|c| {
             if c.bind.flags.ignore_mods {
                 return true;
@@ -662,7 +665,8 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             }
         }
         // the key's press was consumed by a bind: eat its release as well
-        if TABLE.read().iter().any(|c| c.trigger == Trigger::Key(vk) && !c.bind.flags.non_consuming && !c.bind.flags.release && c.mods == mods) {
+        let game = super::game_mode::active() && mods & SUPER == 0;
+        if !game && TABLE.read().iter().any(|c| c.trigger == Trigger::Key(vk) && !c.bind.flags.non_consuming && !c.bind.flags.release && c.mods == mods) {
             return LRESULT(1);
         }
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };

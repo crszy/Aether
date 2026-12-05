@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import qs.services as AetherSettings
 import qs.noctalia.Commons
 import qs.noctalia.Services.Compositor
 import qs.noctalia.Services.Hardware
@@ -87,6 +88,7 @@ Loader {
 
       WlSessionLock {
         id: lockSession
+        alsoLockWindows: AetherSettings.WinSettings.lockWindowsToo // Aether: Settings > Windows > Lock screen
         locked: root.active
 
         WlSessionLockSurface {

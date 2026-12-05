@@ -22,7 +22,9 @@ Singleton {
     readonly property string ryokuShell: Win.FsUtils.classify(ryokuUserShell) === "file" ? ryokuUserShell : packageDir ? `${packageDir}/ryoku/shell/shell.qml` : ""
 
     property alias hideTaskbar: adapter.hideTaskbar          // hide Windows' taskbar; it peeks out on hover
+    property alias taskbarPeek: adapter.taskbarPeek          // with hideTaskbar: false = it never peeks out (Aether replaces it)
     property alias lockStyle: adapter.lockStyle              // "caelestia" (this shell's lock screen) or "windows"
+    property alias lockWindowsToo: adapter.lockWindowsToo    // locking also locks Windows (Ctrl+Alt+Del cannot get past)
     property alias lockOnStart: adapter.lockOnStart          // (reserved)
     property alias lockBlur: adapter.lockBlur                // 0..1 blur of the desktop/wallpaper behind the lock
     property alias lockLiveOthers: adapter.lockLiveOthers    // lock box on one monitor; the others stay locked but show the live desktop
@@ -541,6 +543,13 @@ Singleton {
         apply();
     }
 
+    // the hidden Windows taskbar peeks out at its edge, or (off) stays hidden while Aether runs
+    Binding {
+        target: Win.Taskbar
+        property: "peek"
+        value: adapter.taskbarPeek
+    }
+
     function apply(): void {
         Win.Taskbar.hoverOnly = adapter.hideTaskbar;
         Win.PasswordCheck.pinSalt = adapter.pinSalt;
@@ -668,8 +677,10 @@ Singleton {
             id: adapter
 
             property bool hideTaskbar: false
+            property bool taskbarPeek: true
             property string lockStyle: "caelestia"
             property bool lockOnStart: false
+            property bool lockWindowsToo: false
             property real lockBlur: 0.3
             property bool lockLiveOthers: true
             property real lockLiveDim: 0.2

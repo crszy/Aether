@@ -5,6 +5,7 @@ import qs.shims
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.services as AetherSettings
 import qs.dms.Common
 import qs.dms.Services
 
@@ -292,6 +293,7 @@ Scope {
 
     WlSessionLock {
         id: sessionLock
+        alsoLockWindows: AetherSettings.WinSettings.lockWindowsToo // Aether: Settings > Windows > Lock screen
 
         locked: shouldLock && !lockRetryPending
 

@@ -4,6 +4,7 @@
 pub mod conf;
 pub mod dispatch;
 pub mod binds;
+pub mod game_mode;
 pub mod special;
 pub mod ipc;
 pub mod lua;
@@ -223,6 +224,7 @@ pub fn start(wm: Arc<Mutex<WindowManager>>, alt_too: bool) {
     rules::start(wm.clone());
     adopt_open_windows(&wm);
     ipc::start(wm.clone());
+    game_mode::start();
     binds::start(wm);
 }
 

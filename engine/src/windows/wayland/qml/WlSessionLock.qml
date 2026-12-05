@@ -8,12 +8,19 @@ import Quickshell.Windows as Win
 //  - otherwise: shows the config's lock surface on every screen as a top-most overlay that takes the
 //    keyboard, until the config calls unlock() and then sets locked = false (after its unlock animation).
 // This is the shell's own lock screen drawn over the desktop, not Windows' secure lock: Ctrl+Alt+Del still
-// reaches Windows. QS_LOCK_TEST_UNLOCK_MS=<n> (testing only) unlocks by itself after n ms.
+// reaches Windows. Two things close that gap:
+//  - watchdog (on by default): while locked, a small hidden PowerShell outside the shell watches it. If the shell
+//    stops before unlocking (a crash, or ended from Task Manager after Ctrl+Alt+Del), it locks Windows, so the
+//    desktop is never left open.
+//  - alsoLockWindows: locking also locks Windows itself, so getting in takes the Windows sign-in first, then this lock.
+// QS_LOCK_TEST_UNLOCK_MS=<n> (testing only) unlocks by itself after n ms.
 Scope {
 	id: root
 
 	property bool locked: false
 	property bool useWindowsLock: false
+	property bool watchdog: true
+	property bool alsoLockWindows: false
 	default property Component surface: null
 	readonly property bool secure: locked && !useWindowsLock && surface !== null && root._shown > 0
 
@@ -50,8 +57,38 @@ Scope {
 
 	signal unlock()
 
+	// The watchdog ends when the unlock creates its "done" folder (a folder, since FsUtils can make one; nothing is
+	// written to it). It holds the shell's process handle, so a reused process id cannot fool it.
+	property int _serial: 0
+	property string _doneMark: ""
+
+	function _startWatchdog(temp: string): void {
+		const quote = t => "'" + String(t).split("'").join("''") + "'";
+		root._serial++;
+		root._doneMark = `${temp}/qs-lock-done-${Quickshell.processId}-${root._serial}`;
+		Win.FsUtils.removeFile(root._doneMark);
+		const done = quote(root._doneMark);
+		const script = `$p = Get-Process -Id ${Quickshell.processId} -ErrorAction SilentlyContinue; if (-not $p) { exit }; `
+			+ `while ($true) { if (Test-Path -LiteralPath ${done}) { Remove-Item -LiteralPath ${done} -Recurse -Force; break }; `
+			+ `if ($p.HasExited) { rundll32.exe user32.dll,LockWorkStation; break }; Start-Sleep -Milliseconds 400 }`;
+		Quickshell.execDetached(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+			"-ExecutionPolicy", "Bypass", "-Command", script]);
+	}
+
+	function _stopWatchdog(): void {
+		if (root._doneMark.length > 0) Win.FsUtils.makePath(root._doneMark);
+		root._doneMark = "";
+	}
+
+	// the lock going away while locked (a config reload) would leave the desktop open: Windows locks instead
+	Component.onDestruction: {
+		if (root.locked && root._doneMark.length > 0) Quickshell.execDetached(["rundll32.exe", "user32.dll,LockWorkStation"]);
+		root._stopWatchdog();
+	}
+
 	onLockedChanged: {
 		if (!locked) {
+			root._stopWatchdog();
 			root._shown = 0;
 			root._ready = false;
 			for (const name in root.snapshots) {
@@ -75,6 +112,8 @@ Scope {
 				shots[s.name] = Win.WindowFrame.grabScreen(s.name, `${temp}/qs-lock-${i++}.png`);
 		root.snapshots = shots;
 		root._ready = true;
+		if (root.watchdog) root._startWatchdog(temp);
+		if (root.alsoLockWindows) Quickshell.execDetached(["rundll32.exe", "user32.dll,LockWorkStation"]);
 		const test = parseInt(Quickshell.env("QS_LOCK_TEST_UNLOCK_MS") || "0");
 		if (test > 0) testTimer.interval = test, testTimer.start();
 	}

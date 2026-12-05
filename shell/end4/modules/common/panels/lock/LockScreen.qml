@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.services as AetherSettings
 import Quickshell.Hyprland
 
 Scope {
@@ -89,6 +90,7 @@ Scope {
     WlSessionLock {
         id: lock
         locked: GlobalStates.screenLocked
+        alsoLockWindows: AetherSettings.WinSettings.lockWindowsToo // Aether: Settings > Windows > Lock screen
         surface: root.sessionLockSurface
     }
 

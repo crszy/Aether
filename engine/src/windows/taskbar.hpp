@@ -25,12 +25,15 @@ public:
 
 	[[nodiscard]] bool hoverOnly() const { return this->mHoverOnly; }
 	void setHoverOnly(bool hoverOnly);
+	[[nodiscard]] bool peek() const { return this->mPeek; }
+	void setPeek(bool peek);
 	void turnOffAutoHide();
 
 	static void restoreForCrash();
 
 signals:
 	void hoverOnlyChanged();
+	void peekChanged();
 
 private:
 	explicit TaskbarManager(QObject* parent);
@@ -68,6 +71,7 @@ private:
 	);
 
 	bool mHoverOnly = false;
+	bool mPeek = true; // false: the hidden taskbar never comes back on hover (Aether replaces it)
 	bool enabled = false;
 	bool revealed = false;
 	qint64 leftAt = 0;
@@ -86,6 +90,9 @@ class Taskbar: public QObject {
 	QML_SINGLETON;
 	// clang-format off
 	Q_PROPERTY(bool hoverOnly READ hoverOnly WRITE setHoverOnly NOTIFY hoverOnlyChanged);
+	/// With hoverOnly: whether the hidden taskbar slides back when the cursor reaches its edge (default true).
+	/// false hides it for good, for when Aether's own bar, taskbar and launcher replace it.
+	Q_PROPERTY(bool peek READ peek WRITE setPeek NOTIFY peekChanged);
 	// clang-format on
 
 public:
@@ -93,10 +100,13 @@ public:
 
 	[[nodiscard]] bool hoverOnly() const;
 	void setHoverOnly(bool hoverOnly);
+	[[nodiscard]] bool peek() const;
+	void setPeek(bool peek);
 	Q_INVOKABLE void turnOffAutoHide();
 
 signals:
 	void hoverOnlyChanged();
+	void peekChanged();
 };
 
 } // namespace qs::windows

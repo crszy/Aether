@@ -102,6 +102,47 @@ Scope {
         return out;
     }
 
+    // The same list goes to %USERPROFILE%\.config\aether\games.txt, which AetherWM and the shell's key hook read:
+    // while one of these games is in front, their binds without the Windows key let the keys through to the game
+    // (Overwatch uses Alt+T and Alt+number). Engines and game library folders are known without being listed.
+    readonly property string gamesFileDir: `${String(Quickshell.env("USERPROFILE") || "").replace(/\\/g, "/")}/.config/aether`
+
+    function writeGamesFile(): void {
+        if (!WinSettings.loaded || !String(Quickshell.env("USERPROFILE") || "").length)
+            return;
+        const nl = String.fromCharCode(10);
+        const lines = ["# Written by Aether from Settings > Game mode > Games: edit the list there.",
+            "# One game per line: an exe name (Game.exe) or a piece of its folder (\\My Games\\).", ""];
+        const games = root.gameList();
+        for (let i = 0; i < games.length; i++)
+            lines.push(games[i].exe);
+        const text = lines.join(nl) + nl;
+        if (gamesFile.lastWritten === text)
+            return;
+        Win.FsUtils.makePath(root.gamesFileDir);
+        gamesFile.lastWritten = text;
+        gamesFile.setText(text);
+    }
+
+    FileView {
+        id: gamesFile
+
+        property string lastWritten: ""
+
+        path: root.gamesFileDir.length > 12 ? `${root.gamesFileDir}/games.txt` : ""
+        printErrors: false
+    }
+
+    Connections {
+        target: WinSettings
+        function onGmGamesChanged(): void {
+            root.writeGamesFile();
+        }
+        function onLoadedChanged(): void {
+            root.writeGamesFile();
+        }
+    }
+
     function pollGames(): void {
         const games = root.gameList();
         let found = null;

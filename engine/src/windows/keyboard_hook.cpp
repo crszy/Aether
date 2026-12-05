@@ -9,7 +9,14 @@
 
 #include <qlogging.h>
 #include <qloggingcategory.h>
+#include <qstring.h>
 #include <windows.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cwctype>
+#include <fstream>
+#include <string>
 
 #include "input_mask.hpp"
 #include "util.hpp"
@@ -28,6 +35,8 @@ std::atomic<bool> gStopRequested = false;                    // NOLINT
 std::atomic<bool> gFailed = false;                           // NOLINT
 std::atomic<bool> gForegroundBlocked = false; // NOLINT
 std::atomic<bool> gSuperChord = false;        // NOLINT
+// a game is in front: only chords holding the Windows key are ours, every other key goes to the game
+std::atomic<bool> gGameForeground = false;    // NOLINT
 
 std::thread* gThread = nullptr; // NOLINT
 
@@ -207,6 +216,107 @@ bool isHiddenFromUs(HWND hwnd) {
 	return hidden;
 }
 
+
+// ---- game mode --------------------------------------------------------------------------------------------------
+// The same test AetherWM uses (hypr::is_game), plus the user's list %USERPROFILE%\.config\aether\games.txt
+// (an exe name or a piece of a folder path per line, # comments) and Windows' "exclusive fullscreen D3D" state.
+// Runs on the foreground thread, never on the hook thread.
+
+std::wstring lower(std::wstring text) {
+	std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+	std::replace(text.begin(), text.end(), L'/', L'\\');
+	return text;
+}
+
+std::wstring gamesListPath() {
+	wchar_t home[MAX_PATH] {};
+	if (GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH) == 0) return {};
+	return std::wstring(home) + L"\\.config\\aether\\games.txt";
+}
+
+const std::vector<std::wstring>& userGames() {
+	static std::vector<std::wstring> list;
+	static FILETIME stamp {};
+	WIN32_FILE_ATTRIBUTE_DATA data {};
+	auto path = gamesListPath();
+	if (path.empty() || !GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+		list.clear();
+		stamp = {};
+		return list;
+	}
+	if (CompareFileTime(&data.ftLastWriteTime, &stamp) == 0) return list;
+	stamp = data.ftLastWriteTime;
+	list.clear();
+	std::ifstream file(path);
+	std::string line;
+	while (std::getline(file, line)) {
+		line = line.substr(0, line.find('#'));
+		auto wide = lower(QString::fromUtf8(line).trimmed().toStdWString());
+		if (!wide.empty()) list.push_back(wide);
+	}
+	return list;
+}
+
+bool isGameWindow(HWND hwnd) {
+	if (hwnd == nullptr) return false;
+
+	wchar_t cls[128] {};
+	GetClassNameW(hwnd, cls, 128);
+	static constexpr const wchar_t* classes[] = {
+	    L"TankWindowClass", L"UnrealWindow", L"UnityWndClass", L"Valve001", L"SDL_app",
+	    L"CryENGINE",       L"RiotWindowClass", L"LaunchUnrealUWindowsClient",
+	};
+	for (const auto* name: classes) {
+		if (wcscmp(cls, name) == 0) return true;
+	}
+
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	if (pid == 0 || pid == GetCurrentProcessId()) return false;
+	auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (process == nullptr) return false;
+	wchar_t buf[MAX_PATH * 2] {};
+	DWORD size = MAX_PATH * 2;
+	auto gotPath = QueryFullProcessImageNameW(process, 0, buf, &size);
+	CloseHandle(process);
+	if (!gotPath) return false;
+
+	auto path = lower(std::wstring(buf, size));
+	auto exe = path.substr(path.find_last_of(L'\\') + 1);
+	static constexpr const wchar_t* folders[] = {
+	    L"\\steamapps\\common\\", L"\\epic games\\", L"\\riot games\\",       L"\\xboxgames\\",
+	    L"\\_retail_\\",          L"\\gog galaxy\\games\\", L"\\ea games\\",
+	};
+	for (const auto* folder: folders) {
+		if (path.find(folder) != std::wstring::npos) return true;
+	}
+	if (exe == L"robloxplayerbeta.exe" || exe == L"minecraft.exe") return true;
+
+	for (const auto& entry: userGames()) {
+		if (entry.find(L'\\') != std::wstring::npos ? path.find(entry) != std::wstring::npos : exe == entry) return true;
+	}
+	return false;
+}
+
+bool exclusiveFullscreen() {
+	QUERY_USER_NOTIFICATION_STATE state {};
+	return SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
+}
+
+HWND gLastForeground = nullptr; // NOLINT (foreground thread only)
+bool gLastWasGame = false;      // NOLINT (foreground thread only)
+
+void updateGameMode(HWND hwnd, bool reread) {
+	if (reread || hwnd != gLastForeground) {
+		gLastForeground = hwnd;
+		gLastWasGame = isGameWindow(hwnd);
+	}
+	auto game = gLastWasGame || exclusiveFullscreen();
+	if (gGameForeground.exchange(game) != game) {
+		qCInfo(logKeyboardHook) << "Game mode" << (game ? "on: keys without the Windows key go to the game" : "off");
+	}
+}
+
 void CALLBACK foregroundChanged(
     HWINEVENTHOOK /*hook*/,
     DWORD /*event*/,
@@ -218,11 +328,13 @@ void CALLBACK foregroundChanged(
 ) {
 	if (idObject != OBJID_WINDOW) return;
 	gForegroundBlocked.store(isHiddenFromUs(hwnd));
+	updateGameMode(hwnd, false);
 }
 
 LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, uint8_t bit, bool up) {
 	auto vk = static_cast<int>(info->vkCode);
-	auto blocked = gForegroundBlocked.load();
+	// in a game, a lone Alt/Ctrl/Shift tap or hold is the game's; the Windows key stays ours
+	auto blocked = gForegroundBlocked.load() || (gGameForeground.load() && bit != ModSuper);
 
 	if (!up) {
 		if (isDown(vk)) return 0;
@@ -235,7 +347,7 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 			gTapStart = info->time;
 		}
 
-		if (!isDown(otherSide(info->vkCode))) {
+		if (!isDown(otherSide(info->vkCode)) && !(gGameForeground.load() && bit != ModSuper)) {
 			gHoldActive |= bit;
 			postAll(snapshot, HookTrigger::Hold, bit, HookPressed);
 		}
@@ -291,6 +403,7 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 	auto mods = heldModifiers();
 
 	if (vk == VK_DELETE && (mods & ModCtrl) != 0 && (mods & ModAlt) != 0) return 0;
+	if (gGameForeground.load() && (mods & ModSuper) == 0) return 0;
 
 	for (const auto& trigger: snapshot.triggers) {
 		if (trigger.kind != HookTrigger::Combo) continue;
@@ -367,7 +480,18 @@ void hookThreadMain() {
 		    WINEVENT_OUTOFCONTEXT
 		);
 		gForegroundBlocked.store(isHiddenFromUs(GetForegroundWindow()));
-		while (GetMessageW(&fgMsg, nullptr, 0, 0) > 0) DispatchMessageW(&fgMsg);
+		updateGameMode(GetForegroundWindow(), true);
+		// fullscreen can start without a focus change, and the games list can be edited: look again every second
+		auto timer = SetTimer(nullptr, 0, 1000, nullptr);
+		int ticks = 0;
+		while (GetMessageW(&fgMsg, nullptr, 0, 0) > 0) {
+			if (fgMsg.message == WM_TIMER && fgMsg.hwnd == nullptr) {
+				updateGameMode(GetForegroundWindow(), ++ticks % 5 == 0);
+				continue;
+			}
+			DispatchMessageW(&fgMsg);
+		}
+		if (timer != 0) KillTimer(nullptr, timer);
 		if (foregroundHook != nullptr) UnhookWinEvent(foregroundHook);
 	});
 
@@ -492,6 +616,7 @@ void KeyboardHook::stop() {
 
 bool KeyboardHook::isRunning() { return gThread != nullptr && !gFailed.load(); }
 bool KeyboardHook::foregroundBlocked() { return gForegroundBlocked.load(); }
+bool KeyboardHook::gameActive() { return gGameForeground.load(); }
 
 void KeyboardHook::setSnapshot(std::shared_ptr<const HookSnapshot> snapshot) {
 	gSnapshot.store(std::move(snapshot), std::memory_order_release);

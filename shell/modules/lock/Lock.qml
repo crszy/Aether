@@ -23,6 +23,7 @@ Scope {
         id: lock
 
         useWindowsLock: WinSettings.useWindowsLock
+        alsoLockWindows: WinSettings.lockWindowsToo // locking also locks Windows: Ctrl+Alt+Del cannot get past
         // lock box on one monitor (the chosen one, else the focused one); the others show the live desktop
         liveOthers: WinSettings.lockLiveOthers
         mainScreen: WinSettings.lockScreen || (Quickshell.screens.find(s => Hyprland.monitorFor(s) === Hypr.focusedMonitor)?.name ?? "")

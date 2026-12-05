@@ -6,6 +6,7 @@ import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.services as AetherSettings
 import Quickshell.Services.UPower
 import "../"
 
@@ -552,6 +553,7 @@ Scope {
 
     WlSessionLock {
         id: rootLock
+        alsoLockWindows: AetherSettings.WinSettings.lockWindowsToo // Aether: Settings > Windows > Lock screen
         locked: false
         onSecureChanged: root.markLockedWhenShown()
         onLockedChanged: {

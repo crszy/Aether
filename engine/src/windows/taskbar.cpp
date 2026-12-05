@@ -213,6 +213,13 @@ void TaskbarManager::setHoverOnly(bool hoverOnly) {
 	emit this->hoverOnlyChanged();
 }
 
+void TaskbarManager::setPeek(bool peek) {
+	if (peek == this->mPeek) return;
+	this->mPeek = peek;
+	if (!peek && this->enabled && this->revealed) this->conceal();
+	emit this->peekChanged();
+}
+
 void TaskbarManager::turnOffAutoHide() {
 	if (this->mHoverOnly) return;
 
@@ -343,6 +350,7 @@ void TaskbarManager::findBars() {
 }
 
 bool TaskbarManager::atTrigger(QPoint position) const {
+	if (!this->mPeek) return false;
 	for (const auto& bar: this->bars) {
 		if (!bar.monitor.contains(position)) continue;
 
@@ -579,10 +587,18 @@ Taskbar::Taskbar(QObject* parent): QObject(parent) {
 	    this,
 	    &Taskbar::hoverOnlyChanged
 	);
+	QObject::connect(
+	    TaskbarManager::instance(),
+	    &TaskbarManager::peekChanged,
+	    this,
+	    &Taskbar::peekChanged
+	);
 }
 
 bool Taskbar::hoverOnly() const { return TaskbarManager::instance()->hoverOnly(); }
 void Taskbar::setHoverOnly(bool hoverOnly) { TaskbarManager::instance()->setHoverOnly(hoverOnly); }
+bool Taskbar::peek() const { return TaskbarManager::instance()->peek(); }
+void Taskbar::setPeek(bool peek) { TaskbarManager::instance()->setPeek(peek); }
 void Taskbar::turnOffAutoHide() { TaskbarManager::instance()->turnOffAutoHide(); }
 
 } // namespace qs::windows

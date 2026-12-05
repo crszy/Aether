@@ -82,11 +82,22 @@ PageBase {
 
         ToggleRow {
             first: true
-            last: true
+            last: !WinSettings.hideTaskbar
             text: Tr.tr("Hide the Windows taskbar")
             subtext: Tr.tr("Caelestia's bar takes over; the Windows taskbar only slides in when the mouse touches its edge. It comes back when Caelestia quits.")
             checked: WinSettings.hideTaskbar
             onToggled: WinSettings.hideTaskbar = checked
+        }
+
+        ToggleRow {
+            visible: WinSettings.hideTaskbar
+            last: true
+            text: Tr.tr("Replace it completely")
+            subtext: WinSettings.taskbarPeek
+                ? Tr.tr("Off: the Windows taskbar slides in at its edge")
+                : Tr.tr("The Windows taskbar never shows while Aether runs: the Windows key opens Aether's launcher, and Aether's bar has the tray. It comes back when Aether quits or crashes.")
+            checked: !WinSettings.taskbarPeek
+            onToggled: WinSettings.taskbarPeek = !checked
         }
 
         // ---- administrator ----
@@ -144,9 +155,19 @@ PageBase {
             text: Tr.tr("Use Caelestia's lock screen")
             subtext: WinSettings.useWindowsLock
                 ? Tr.tr("Off: locking shows the Windows lock screen")
-                : Tr.tr("Drawn over the desktop: Ctrl+Alt+Del still reaches Windows, so for the strongest lock turn this off.")
+                : Tr.tr("Drawn over the desktop. If Aether is closed while locked (eg. from Task Manager), Windows locks.")
             checked: !WinSettings.useWindowsLock
             onToggled: WinSettings.lockStyle = checked ? "caelestia" : "windows"
+        }
+
+        ToggleRow {
+            visible: !WinSettings.useWindowsLock
+            text: Tr.tr("Also lock Windows")
+            subtext: WinSettings.lockWindowsToo
+                ? Tr.tr("Locking locks Windows too: sign in to Windows, then unlock Aether. Ctrl+Alt+Del cannot get past.")
+                : Tr.tr("Off: only Aether's lock is shown")
+            checked: WinSettings.lockWindowsToo
+            onToggled: WinSettings.lockWindowsToo = checked
         }
 
         ToggleRow {
