@@ -82,7 +82,8 @@ project; on Windows they come with your wallpaper and colours.
   lock screen...
 - **AetherWM.** Tiling that reads Hyprland's own config (`~/.config/hypr/hyprland.conf`): keybinds, gaps, borders,
   workspaces, window rules and animations (`windowsIn`, `windowsOut`, `windowsMove`, popin/slide/fade/genie). New
-  windows open where your mouse is. There is also a niri-style scrolling mode (`aetherwm mode niri`).
+  windows open where your mouse is. There is also a niri-style scrolling mode (`aetherwm mode niri`). It comes
+  ready to run: tick it in the installer, no Rust or build tools needed.
 - **AetherStore.** Paste any Linux dotfiles repo and Aether picks out what works on Windows: Hyprland configs,
   kitty/foot/Alacritty themes as Windows Terminal profiles, fastfetch, Starship, Zen/Firefox themes, Hyprlock lock
   screens, wallpapers and whole Quickshell shells.
@@ -138,7 +139,7 @@ Licences: see [THIRD-PARTY.md](THIRD-PARTY.md).
 ## Licence
 
 AGPL-3.0-or-later (`LICENSE`; the GPL-3.0 text it builds on is kept as `LICENSE-GPL-3.0`), except `aetherwm/` (Komorebi License 2.0.0, personal non-commercial use, see
-`aetherwm/LICENSE.md`), `engine/` (LGPL-3.0, like Quickshell), and ported code, which keeps its own licence (DMS and
+`aetherwm/LICENSE.md`; LGUG2Z allows Aether to ship it ready-built, see `aetherwm/PERMISSION.md`), `engine/` (LGPL-3.0, like Quickshell), and ported code, which keeps its own licence (DMS and
 Noctalia MIT, DarkShadowShell MIT, serpantinum AGPL-3.0, Zenith public domain, `tools/m3shapes` Apache-2.0).
 
 The old native ImGui Aether (v1.x) is on the [`native-v1`](https://github.com/crszy/aether/tree/native-v1) branch.

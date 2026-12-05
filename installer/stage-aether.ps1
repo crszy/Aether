@@ -42,8 +42,9 @@ New-Item -ItemType Directory -Force "$dist\media" | Out-Null
 $video = "$env:USERPROFILE\.config\caelestia\settings-background.mp4"
 if (Test-Path $video) { Copy-Item $video "$dist\media\aether-background.mp4" }
 
-# 4. AetherWM (grown from a komorebi fork): SOURCE only - the Komorebi License allows sharing source, not builds.
-#    Built on the friend's PC by build-aether-tiling.ps1 after they agree to the license.
+# 4. AetherWM (grown from a komorebi fork, Komorebi License 2.0): source AND ready-built binaries - LGUG2Z gave
+#    permission to ship the builds (PERMISSION.md), so nobody needs Rust. build-aether-tiling.ps1 copies them into
+#    place after the user agrees to the license; -FromSource still builds from source.zip.
 $tiling = "$dist\extras\aether-tiling"
 robocopy "$root\aether-tiling" $tiling /E /NFL /NDL /NJH /NJS /NP /XD target* media .git "$root\aether-tiling\fork-patches\before-aetherwm" /XF demo.mp4 *.before-* AGENTS.md   # every Rust build folder (target, target-gnu2...) and the demo media stay out | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy (tiling) failed ($LASTEXITCODE)" }
@@ -51,6 +52,17 @@ Copy-Item "$here\build-aether-tiling.ps1" "$tiling\"
 Copy-Item "$here\starter-hyprland.conf", "$here\starter-infinitedesk.conf" "$tiling\"
 # GNU assembler (5 MB, GPL - source links in its README): lets the build run without Visual Studio
 Copy-Item "$here\gnu-as" "$tiling\gnu-as" -Recurse -Force
+# the ready-built binaries, from the GNU release build (target-gnu2); stale ones are refused
+$wmBuild = "$root\aether-tiling\target-gnu2\release"
+$newestSrc = Get-ChildItem "$root\aether-tiling" -Recurse -File -Include *.rs, Cargo.toml -Exclude *.before-* |
+    Where-Object { $_.FullName -notmatch '\\target' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+foreach ($exe in 'aetherwm.exe', 'aetherwmc.exe') {
+    $f = Get-Item "$wmBuild\$exe" -ErrorAction SilentlyContinue
+    if (-not $f) { throw "$exe is not built - build aether-tiling (GNU, target-gnu2) first" }
+    if ($f.LastWriteTime -lt $newestSrc.LastWriteTime) { throw "$exe is older than $($newestSrc.FullName) - rebuild aether-tiling first" }
+}
+New-Item -ItemType Directory -Force "$tiling\bin" | Out-Null
+Copy-Item "$wmBuild\aetherwm.exe", "$wmBuild\aetherwmc.exe" "$tiling\bin\"
 
 # 5. source of the compiled parts (GPL / LGPL: the QML is already source; these are the C++ pieces)
 $srcOut = "$dist\source"
@@ -70,7 +82,7 @@ function Pack($dir, $zip) {
 $tilingSrc = "$dist\extras\aether-tiling-src"
 Move-Item $tiling $tilingSrc
 New-Item -ItemType Directory -Force $tiling | Out-Null
-foreach ($f in 'LICENSE.md', 'README.md', 'build-aether-tiling.ps1', 'starter-hyprland.conf', 'starter-infinitedesk.conf', 'HYPRLAND-PLAN.md') { Move-Item "$tilingSrc\$f" "$tiling\" -ErrorAction SilentlyContinue }
+foreach ($f in 'bin', 'LICENSE.md', 'PERMISSION.md', 'README.md', 'build-aether-tiling.ps1', 'starter-hyprland.conf', 'starter-infinitedesk.conf', 'HYPRLAND-PLAN.md') { Move-Item "$tilingSrc\$f" "$tiling\" -ErrorAction SilentlyContinue }
 Pack $tilingSrc "$tiling\source.zip"
 Pack $srcOut "$dist\source.zip"
 

@@ -9,11 +9,12 @@
 //! - A consumed combo with SUPER or ALT injects an unassigned key (0xE8) so the Start menu / menu bar does not
 //!   open on release - and Aether's shell, which opens its launcher on a lone SUPER tap, sees a key press too.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU8;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 
 use crossbeam_channel::Sender;
@@ -118,8 +119,17 @@ static MODS: AtomicU8 = AtomicU8::new(0);
 static JOBS: OnceLock<Sender<Job>> = OnceLock::new();
 static DRAG: Mutex<Option<Drag>> = Mutex::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// keys held down (auto-repeat detection, release binds)
-static HELD: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+/// keys held down and when they last went down (auto-repeat detection, release binds)
+static HELD: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);
+/// A key-down this soon after the last one of the same key is its auto-repeat. Older than that, its release was
+/// missed (it went to an elevated window, the lock screen or a UAC prompt, which a hook never sees), and before
+/// this check that key counted as held forever: every later Alt+number was swallowed as a "repeat".
+const STALE_REPEAT_MS: u32 = 1500;
+/// key-downs raw input saw since the keyboard hook was last called: Windows silently removes a low-level hook
+/// that once took too long (LowLevelHooksTimeout), and only this shows it is gone
+static RAW_KEYS_UNSEEN: AtomicU32 = AtomicU32::new(0);
+/// mouse hook calls, for the same check on the mouse hook
+static MOUSE_CALLS: AtomicU32 = AtomicU32::new(0);
 /// a non-modifier key went down since the last modifier press (for `bindr = SUPER, SUPER_L, ...`)
 static OTHER_KEY: AtomicBool = AtomicBool::new(false);
 /// buttons whose press we consumed: their release is consumed too
@@ -127,6 +137,20 @@ static EATEN_BUTTONS: AtomicU8 = AtomicU8::new(0);
 
 fn mod_bits(m: &Mods) -> u8 {
     (if m.shift { SHIFT } else { 0 }) | (if m.ctrl { CTRL } else { 0 }) | (if m.alt { ALT } else { 0 }) | (if m.sup { SUPER } else { 0 })
+}
+
+/// The modifiers really held now, from the system's key state. The hook used to keep its own count from the key
+/// events it saw, which went stale whenever a release never reached it (Win+L locks before SUPER comes up,
+/// Ctrl+Alt+Del, an elevated window in front): a stuck SUPER or CTRL bit made Alt+number match nothing until that
+/// key was pressed again. Modifiers are never consumed here, so the state is right; inside the hook it does not
+/// include the key being handled yet.
+fn held_mods() -> u8 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
+    (if down(0x10) { SHIFT } else { 0 })
+        | (if down(0x11) { CTRL } else { 0 })
+        | (if down(0x12) { ALT } else { 0 })
+        | (if down(0x5B) || down(0x5C) { SUPER } else { 0 })
 }
 
 fn modifier_bit(vk: u32) -> u8 {
@@ -288,7 +312,7 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
     }
     let (tx, rx) = crossbeam_channel::unbounded::<Job>();
     let _ = JOBS.set(tx);
-    *HELD.lock() = Some(HashSet::new());
+    *HELD.lock() = Some(HashMap::new());
 
     std::thread::Builder::new()
         .name("hypr-binds-worker".into())
@@ -333,20 +357,117 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
             // Windows calls these hooks on this thread for every key and mouse move in the system: at
             // normal priority a busy CPU delayed them (all input lagged, Alt+number most of all)
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0);
-            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
-            if keyboard.is_err() || mouse.is_err() {
-                tracing::error!("hypr: could not install the keyboard/mouse hooks: {:?} {:?}", keyboard.err(), mouse.err());
-                return;
-            }
+            let (mut keyboard, mut mouse) = match (
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0),
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0),
+            ) {
+                (Ok(k), Ok(m)) => (k, m),
+                (k, m) => {
+                    tracing::error!("hypr: could not install the keyboard/mouse hooks: {:?} {:?}", k.err(), m.err());
+                    return;
+                }
+            };
             tracing::info!("hypr: keybinds active");
+            watch_start();
+            let mut last_cursor = cursor();
+            let mut last_calls = MOUSE_CALLS.load(Ordering::Relaxed);
+            let mut moved_unseen = 0u32;
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_INPUT && raw_key_down(msg.lParam) && RAW_KEYS_UNSEEN.fetch_add(1, Ordering::Relaxed) + 1 >= 3 {
+                    // three key presses reached the system and none reached the hook: Windows removed it
+                    RAW_KEYS_UNSEEN.store(0, Ordering::Relaxed);
+                    reinstall(&mut keyboard, WH_KEYBOARD_LL, Some(keyboard_proc), "keyboard");
+                }
+                if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_TIMER && msg.hwnd.0.is_null() {
+                    // the cursor moved for two checks in a row and the mouse hook heard nothing (one jump is
+                    // a program setting the cursor, which hooks never see)
+                    let now = cursor();
+                    let calls = MOUSE_CALLS.load(Ordering::Relaxed);
+                    moved_unseen = if now != last_cursor && calls == last_calls { moved_unseen + 1 } else { 0 };
+                    if moved_unseen >= 2 {
+                        moved_unseen = 0;
+                        reinstall(&mut mouse, WH_MOUSE_LL, Some(mouse_proc), "mouse");
+                    }
+                    last_cursor = now;
+                    last_calls = calls;
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         })
         .expect("could not start the keybind hook thread");
+}
+
+/// The watchdog, on the hook thread: raw input counts key presses (a message-only window receives them while
+/// other windows have focus) and a thread timer checks the mouse hook every half second.
+unsafe fn watch_start() {
+    use windows::Win32::UI::Input::RAWINPUTDEVICE;
+    use windows::Win32::UI::Input::RIDEV_INPUTSINK;
+    use windows::Win32::UI::Input::RegisterRawInputDevices;
+    use windows::Win32::UI::WindowsAndMessaging::CreateWindowExW;
+    use windows::Win32::UI::WindowsAndMessaging::HWND_MESSAGE;
+    use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+    use windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE;
+    use windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE;
+    use windows::core::w;
+    unsafe {
+        let _ = SetTimer(None, 0, 500, None);
+        let sink = match CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("aetherwm-hook-watch"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) {
+            Ok(hwnd) => hwnd,
+            Err(error) => {
+                tracing::warn!("hypr: no keyboard hook watchdog (window: {error})");
+                return;
+            }
+        };
+        // generic desktop page, keyboard usage
+        let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: sink };
+        if let Err(error) = RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
+            tracing::warn!("hypr: no keyboard hook watchdog (raw input: {error})");
+        }
+    }
+}
+
+/// a WM_INPUT that is a key going down
+unsafe fn raw_key_down(lparam: LPARAM) -> bool {
+    use windows::Win32::UI::Input::GetRawInputData;
+    use windows::Win32::UI::Input::HRAWINPUT;
+    use windows::Win32::UI::Input::RAWINPUT;
+    use windows::Win32::UI::Input::RAWINPUTHEADER;
+    use windows::Win32::UI::Input::RID_INPUT;
+    use windows::Win32::UI::Input::RIM_TYPEKEYBOARD;
+    let mut raw = RAWINPUT::default();
+    let mut size = std::mem::size_of::<RAWINPUT>() as u32;
+    let header = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+    let read = unsafe { GetRawInputData(HRAWINPUT(lparam.0 as _), RID_INPUT, Some(&mut raw as *mut RAWINPUT as _), &mut size, header) };
+    // RI_KEY_BREAK (1) marks a release
+    read != u32::MAX && read >= header && raw.header.dwType == RIM_TYPEKEYBOARD.0 && unsafe { raw.data.keyboard.Flags } & 1 == 0
+}
+
+fn cursor() -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut pt = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut pt) };
+    (pt.x, pt.y)
+}
+
+/// installs a hook again after Windows dropped it (the old handle is dead; unhooking it is only tidying up)
+unsafe fn reinstall(
+    hook: &mut windows::Win32::UI::WindowsAndMessaging::HHOOK,
+    id: windows::Win32::UI::WindowsAndMessaging::WINDOWS_HOOK_ID,
+    proc: windows::Win32::UI::WindowsAndMessaging::HOOKPROC,
+    what: &str,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx;
+    match unsafe { SetWindowsHookExW(id, proc, None, 0) } {
+        Ok(new) => {
+            let _ = unsafe { UnhookWindowsHookEx(*hook) };
+            *hook = new;
+            tracing::warn!("hypr: the {what} hook stopped getting input (Windows removes a hook that once took too long); installed it again");
+        }
+        Err(error) => tracing::error!("hypr: could not install the {what} hook again: {error}"),
+    }
 }
 
 /// Runs one dispatcher (also used by the IPC's `dispatch`).
@@ -490,6 +611,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     if code as u32 != HC_ACTION {
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }
+    RAW_KEYS_UNSEEN.store(0, Ordering::Relaxed);
     let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
     let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
     if injected && info.dwExtraInfo == MARKER {
@@ -500,11 +622,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 
     let bit = modifier_bit(vk);
     if bit != 0 {
+        // the system's key state does not include this event yet
+        let before = held_mods();
         if up {
             // release binds on a lone modifier (`bindr = SUPER, SUPER_L, exec, ...`)
-            let mods = MODS.load(Ordering::SeqCst);
+            let mods = before | bit;
             let lone = !OTHER_KEY.load(Ordering::SeqCst);
-            MODS.fetch_and(!bit, Ordering::SeqCst);
+            MODS.store(mods & !bit, Ordering::SeqCst);
             if lone {
                 let binds = matching(Trigger::Key(vk), mods, true);
                 for bind in &binds {
@@ -512,17 +636,18 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 }
             }
         } else {
-            if MODS.load(Ordering::SeqCst) & bit == 0 {
+            if before & bit == 0 {
                 OTHER_KEY.store(false, Ordering::SeqCst);
             }
-            MODS.fetch_or(bit, Ordering::SeqCst);
+            MODS.store(before | bit, Ordering::SeqCst);
         }
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }
 
-    let mods = MODS.load(Ordering::SeqCst);
+    let mods = held_mods();
+    MODS.store(mods, Ordering::SeqCst);
     let mut held_guard = HELD.lock();
-    let held = held_guard.get_or_insert_with(HashSet::new);
+    let held = held_guard.get_or_insert_with(HashMap::new);
 
     if up {
         held.remove(&vk);
@@ -544,7 +669,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
 
     OTHER_KEY.store(true, Ordering::SeqCst);
-    let repeat = !held.insert(vk);
+    let repeat = held.insert(vk, info.time).is_some_and(|last| info.time.wrapping_sub(last) <= STALE_REPEAT_MS);
     drop(held_guard);
 
     let binds = matching(Trigger::Key(vk), mods, false);
@@ -599,9 +724,11 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     if code as u32 != HC_ACTION {
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }
+    MOUSE_CALLS.fetch_add(1, Ordering::Relaxed);
     let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
     let message = wparam.0 as u32;
-    let mods = MODS.load(Ordering::SeqCst);
+    // only buttons and the wheel look at modifiers: keep mouse moves (up to 1000 a second) as cheap as before
+    let mods = if message == WM_MOUSEMOVE { 0 } else { held_mods() };
 
     let button = match message {
         WM_LBUTTONDOWN | WM_LBUTTONUP => 1,
@@ -625,6 +752,16 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             }
         }
         _ if button != 0 && down => {
+            // A new press means the last release of this button happened, seen or not (an elevated window or
+            // the lock screen can take it). Left over, it ate the release of the next ordinary click - which
+            // can end a drag-and-drop - or kept dragging a window with every mouse move.
+            EATEN_BUTTONS.fetch_and(!(1 << button), Ordering::SeqCst);
+            {
+                let mut drag = DRAG.lock();
+                if drag.as_ref().is_some_and(|d| d.button == button) {
+                    *drag = None;
+                }
+            }
             let binds = matching(Trigger::Button(button), mods, false);
             if let Some(bind) = binds.first() {
                 OTHER_KEY.store(true, Ordering::SeqCst);

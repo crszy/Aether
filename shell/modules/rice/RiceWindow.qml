@@ -486,8 +486,8 @@ FloatingWindow {
                        : ["reg.exe", "delete", win.runKey, "/v", "Caelestia", "/f"]);
     }
 
-    // ---- Aether tiling (the komorebi fork). Komorebi's license only allows sharing its source, so the installer
-    // carries the source and it is built here, on this PC, after the user agrees to the license (personal use).
+    // ---- Aether tiling (the komorebi fork). It ships ready-built (LGUG2Z's permission, PERMISSION.md) and
+    // build-aether-tiling.ps1 puts it in place after the user agrees to the license (personal use).
     readonly property string tilingDir: WinSettings.packageDir ? `${WinSettings.packageDir}/extras/aether-tiling` : ""
     readonly property bool tilingShipped: !!tilingDir && Win.FsUtils.classify(`${tilingDir}/LICENSE.md`) === "file"
     property bool tilingAgreed: false
@@ -2018,7 +2018,7 @@ FloatingWindow {
                                             StyledText {
                                                 Layout.fillWidth: true
                                                 wrapMode: Text.WordWrap
-                                                text: "Tiling with Hyprland's config, keybinds and animations. AetherWM is based on komorebi by LGUG2Z, whose license allows personal use only and sharing as source - so it is built here on your PC. No Visual Studio needed: the build window gets Rust for you if it's missing (a few minutes, once)."
+                                                text: "Tiling with Hyprland's config, keybinds and animations. AetherWM is based on komorebi by LGUG2Z, whose license allows personal use only. It comes ready to run (shipped with his permission): nothing to install or build."
                                                 color: win.fgSub
                                                 font: Tokens.font.body.small
                                             }
@@ -2070,8 +2070,8 @@ FloatingWindow {
                                             onClicked: Qt.openUrlExternally("file:///" + win.tilingDir + "/LICENSE.md")
                                         }
                                         GlassButton {
-                                            icon: "build"
-                                            text: WinSettings.komorebi ? "Built - rebuild" : "Build and turn on"
+                                            icon: "play_arrow"
+                                            text: WinSettings.komorebi ? "Set up again" : "Turn on"
                                             highlighted: win.tilingAgreed
                                             opacity: win.tilingAgreed ? 1 : 0.4
                                             onClicked: if (win.tilingAgreed) win.buildTiling()

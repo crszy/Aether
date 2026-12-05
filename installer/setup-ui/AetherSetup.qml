@@ -657,15 +657,15 @@ ShellRoot {
                                 first: true
                                 icon: "description"
                                 text: "Read AetherWM's license"
-                                subtext: "AetherWM is based on komorebi (Komorebi License 2.0): personal use only, shared as source - so it is built on your PC. No Visual Studio needed"
+                                subtext: "AetherWM is based on komorebi by LGUG2Z (Komorebi License 2.0): personal use only. It comes ready to run, shipped with his permission"
                                 trailingIcon: "open_in_new"
                                 onClicked: Qt.openUrlExternally(`file:///${shellRoot.src}/extras/aether-tiling/LICENSE.md`)
                             }
                             ToggleRow {
                                 visible: Win.FsUtils.classify(`${shellRoot.src}/extras/aether-tiling/LICENSE.md`) === "file"
                                 last: true
-                                text: "I agree to the license (personal use only) - build AetherWM after installing"
-                                subtext: "A window builds it on your PC right after Aether installs (a few minutes; it installs Rust by itself if you have none - no Visual Studio). Then Aether runs it: tiling, Hyprland keys from hyprland.conf (a starter one if you have none), Alt+H/J/K/L"
+                                text: "I agree to the license (personal use only) - turn AetherWM on after installing"
+                                subtext: "Nothing to install or build: it is set up right after Aether installs. Then Aether runs it: tiling, Hyprland keys from hyprland.conf (a starter one if you have none), Alt+H/J/K/L"
                                 checked: win.tilingAgreed
                                 onToggled: win.tilingAgreed = checked
                             }
