@@ -525,7 +525,7 @@ Singleton {
 
     readonly property bool useWindowsLock: adapter.lockStyle === "windows"
     // lock PIN of this shell, stored only as PBKDF2-SHA256 (see Quickshell.Windows.PasswordCheck);
-    // empty = the lock asks for the Windows password instead
+    // the lock accepts it or the Windows password; empty = only the Windows password
     readonly property bool hasPin: adapter.pinHash.length > 0
 
     function setPin(pin: string): void {

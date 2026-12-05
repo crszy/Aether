@@ -190,11 +190,11 @@ PageBase {
         TextFieldRow {
             id: pinRow
 
-            label: WinSettings.hasPin ? Tr.tr("Change lock PIN") : Tr.tr("Set a lock PIN")
+            label: WinSettings.hasPin ? Tr.tr("Change Aether password") : Tr.tr("Set an Aether password")
             subtext: WinSettings.hasPin
-                ? Tr.tr("The lock asks for your Caelestia PIN. Type a new one and press Enter to change it.")
-                : Tr.tr("No PIN: the lock asks for your Windows password (with no Windows password, Enter unlocks).")
-            placeholderText: WinSettings.hasPin ? "••••" : Tr.tr("new PIN")
+                ? Tr.tr("The lock opens with your Aether password or your Windows password. Type a new one and press Enter to change it.")
+                : Tr.tr("The lock opens with your Windows password. With no Windows password, set an Aether password here (until then, Enter unlocks).")
+            placeholderText: WinSettings.hasPin ? "••••" : Tr.tr("new password")
             smallField: true
             Component.onCompleted: field.echoMode = TextInput.Password
             onEditingFinished: v => {
@@ -208,8 +208,8 @@ PageBase {
         RowButton {
             visible: WinSettings.hasPin
             icon: "lock_open"
-            text: Tr.tr("Remove the PIN")
-            subtext: Tr.tr("Go back to unlocking with the Windows password")
+            text: Tr.tr("Remove the Aether password")
+            subtext: Tr.tr("Only the Windows password opens the lock")
             onClicked: WinSettings.clearPin()
         }
 

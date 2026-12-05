@@ -15,7 +15,7 @@ class PasswordCheck: public QObject {
 	QML_ELEMENT;
 	QML_SINGLETON;
 	/// A shell-only PIN/password, as PBKDF2-SHA256 (100 000 rounds) of the UTF-8 text with `pinSalt`,
-	/// both hex. When set, verify() checks against it instead of the Windows account.
+	/// both hex. When set, verify() accepts it as well as the Windows account's password.
 	Q_PROPERTY(QString pinHash READ pinHash WRITE setPinHash NOTIFY pinChanged);
 	Q_PROPERTY(QString pinSalt READ pinSalt WRITE setPinSalt NOTIFY pinChanged);
 

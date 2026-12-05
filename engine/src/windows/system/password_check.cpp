@@ -44,50 +44,58 @@ QString PasswordCheck::hashPin(const QString& pin, const QString& saltHex) {
 	return QString::fromLatin1(key.toHex());
 }
 
+// Either password unlocks: the Aether password (when one is set) or the Windows account's password.
+// So an account with no Windows password can still be locked with an Aether password, and once an
+// Aether password is set an empty box no longer unlocks. Nothing is stored or logged: the text is wiped
+// as soon as it has been checked.
 void PasswordCheck::verify(const QString& password) {
-	if (!this->mPinHash.isEmpty()) {
-		// shell PIN: PBKDF2 is deliberately slow, so it runs off the GUI thread too
-		QPointer<PasswordCheck> self(this);
-		std::thread([self, pin = password, salt = this->mPinSalt, want = this->mPinHash]() mutable {
-			auto got = hashPin(pin, salt).toLatin1();
-			auto expect = want.toLower().toLatin1();
-			pin.fill(QChar(0));
-			// constant-time compare
-			unsigned diff = got.size() == expect.size() ? 0u : 1u;
-			for (qsizetype i = 0; i < std::min(got.size(), expect.size()); ++i) diff |= unsigned(got[i] ^ expect[i]);
-			const bool ok = diff == 0;
-			if (self) {
-				QMetaObject::invokeMethod(self.data(), [self, ok] {
-					if (self) emit self->finished(ok, ok ? QString() : QStringLiteral("Wrong PIN"));
-				}, Qt::QueuedConnection);
-			}
-		}).detach();
-		return;
-	}
-
 	auto sam = samName();
 	auto slash = sam.find(L'\\');
 	std::wstring domain = slash == std::wstring::npos ? L"." : sam.substr(0, slash);
 	std::wstring user = slash == std::wstring::npos ? sam : sam.substr(slash + 1);
-	auto pw = password.toStdWString();
-	const bool blank = pw.empty();
 
 	QPointer<PasswordCheck> self(this);
-	std::thread([self, user = std::move(user), domain = std::move(domain), pw = std::move(pw), blank]() mutable {
-		HANDLE token = nullptr;
-		bool ok = LogonUserW(user.c_str(), domain.c_str(), pw.c_str(), LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &token);
-		DWORD err = ok ? 0 : GetLastError();
-		if (token != nullptr) CloseHandle(token);
-		SecureZeroMemory(pw.data(), pw.size() * sizeof(wchar_t));
+	std::thread([self,
+	             user = std::move(user),
+	             domain = std::move(domain),
+	             text = password,
+	             salt = this->mPinSalt,
+	             want = this->mPinHash]() mutable {
+		const bool hasPin = !want.isEmpty();
+		bool ok = false;
 
-		// an account without a password: Windows refuses blank-password logons here with ERROR_ACCOUNT_RESTRICTION
-		if (!ok && blank && err == ERROR_ACCOUNT_RESTRICTION) ok = true;
+		// 1. the Aether password (PBKDF2 is deliberately slow, hence the thread), constant-time compare
+		if (hasPin) {
+			auto got = hashPin(text, salt).toLatin1();
+			auto expect = want.toLower().toLatin1();
+			unsigned diff = got.size() == expect.size() ? 0u : 1u;
+			for (qsizetype i = 0; i < std::min(got.size(), expect.size()); ++i) diff |= unsigned(got[i] ^ expect[i]);
+			ok = diff == 0;
+		}
+
+		// 2. the Windows password
+		DWORD err = 0;
+		if (!ok) {
+			auto pw = text.toStdWString();
+			const bool blank = pw.empty();
+			HANDLE token = nullptr;
+			ok = LogonUserW(user.c_str(), domain.c_str(), pw.c_str(), LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &token);
+			err = ok ? 0 : GetLastError();
+			if (token != nullptr) CloseHandle(token);
+			SecureZeroMemory(pw.data(), pw.size() * sizeof(wchar_t));
+			// an account without a Windows password: Windows refuses blank logons with ERROR_ACCOUNT_RESTRICTION.
+			// That only unlocks when there is no Aether password either.
+			if (!ok && blank && err == ERROR_ACCOUNT_RESTRICTION && !hasPin) ok = true;
+		}
+		text.fill(QChar(0));
 
 		QString message;
 		if (!ok) {
 			switch (err) {
-			case ERROR_LOGON_FAILURE: message = QStringLiteral("Wrong password"); break;
 			case ERROR_ACCOUNT_LOCKED_OUT: message = QStringLiteral("The account is locked out"); break;
+			case 0:
+			case ERROR_LOGON_FAILURE:
+			case ERROR_ACCOUNT_RESTRICTION: message = QStringLiteral("Wrong password"); break;
 			default: message = QStringLiteral("Windows could not check the password (error %1)").arg(err);
 			}
 		}
