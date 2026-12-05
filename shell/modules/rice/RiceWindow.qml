@@ -456,7 +456,8 @@ FloatingWindow {
         property string target: ""   // the config being ported again ("" = a new one)
         property var fails: []
         stdout: SplitParser {
-            onRead: line => {
+            onRead: raw => {
+                const line = raw.replace(/\r$/, "");   // PowerShell ends lines with \r\n
                 if (!line.trim())
                     return;
                 if (line.startsWith("PORT FAIL "))

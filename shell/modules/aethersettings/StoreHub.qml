@@ -291,6 +291,71 @@ Singleton {
         }
     }
 
+    // port a Linux shell (assets/port-shell.ps1): get it like installConfig, apply the Windows fixes every shell needs,
+    // compile every QML file and list what still fails. A config already here (name, no source) is fixed + checked again.
+    property string portStatus: ""
+    property var portFails: []       // ["file :: error", ...] from the last port's check
+    property string portDone: ""     // the config the last port made ("" = none / failed)
+    readonly property bool porting: portProc.running
+    readonly property string portTarget: portProc.running ? portProc.target : ""
+    function portShell(source: string, name: string): void {
+        source = String(source ?? "").trim();
+        name = String(name ?? "").trim();
+        if ((!source && !name) || portProc.running)
+            return;
+        const args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/port-shell.ps1")];
+        if (launcher)
+            args.push("-Launcher", launcher);
+        if (/^https?:\/\//.test(source))
+            args.push("-Url", source);
+        else if (source)
+            args.push("-Folder", source);
+        if (name)
+            args.push("-Name", name);
+        portStatus = "Porting…";
+        portFails = [];
+        portDone = "";
+        portProc.last = "";
+        portProc.fails = [];
+        portProc.target = source ? "" : name;
+        portProc.command = args;
+        portProc.running = true;
+    }
+    Process {
+        id: portProc
+
+        property string last: ""
+        property string check: ""
+        property string target: ""   // the config being ported again ("" = a new one)
+        property var fails: []
+        stdout: SplitParser {
+            onRead: raw => {
+                const line = raw.replace(/\r$/, "");
+                if (!line.trim())
+                    return;
+                if (line.startsWith("PORT FAIL "))
+                    portProc.fails = portProc.fails.concat([line.slice(10)]);
+                else if (line.startsWith("PORT CHECK "))
+                    portProc.check = line.slice(11);
+                else if (/^(OK|ERROR) /.test(line))
+                    portProc.last = line;
+                else
+                    hub.portStatus = line;
+            }
+        }
+        onExited: {
+            const ok = /^OK (.+)$/.exec(last);
+            hub.portFails = fails;
+            hub.portDone = ok ? ok[1] : "";
+            hub.portStatus = ok ? (fails.length ? `Ported "${ok[1]}" - ${check}: the files below need a hand (the rest is fixed). Run it from the list above`
+                    : `Ported "${ok[1]}" - ${check || "not checked"}. Press Run on it above (Super+Escape comes back to Aether)`)
+                : (last.replace(/^ERROR /, "Didn't work: ") || "Didn't work");
+            check = "";
+            hub.configsTick++;
+            Cae.UserExt.scanConfigs();
+        }
+    }
+
     // ---------------- Your pieces
     property int piecesTick: 0
     readonly property var pieceKinds: [

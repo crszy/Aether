@@ -23,7 +23,11 @@ function Port-Fixes([string]$dir) {
            find = 'Quickshell\.execDetached\(\s*\[\s*"mkdir"\s*,\s*"-p"\s*,\s*([^\],]+)\]\s*\)'
            repl = 'WinFs.FsUtils.makePath($1)'
            import = 'import Quickshell.Windows as WinFs'
+           uses = 'WinFs.FsUtils.'
            qmlOnly = $true },
+        @{ why = 'setpriv --pdeathsig (Linux only): Aether already ends a Process with the shell'
+           find = '"setpriv"\s*,\s*"--pdeathsig"\s*,\s*"\w+"\s*,\s*'
+           repl = '' },
         @{ why = 'WlrLayershell properties Windows does not have'
            find = "(?m)^[ \t]*WlrLayershell\.(?!(?:$layerOk)\b)\w+\s*:[^{\r\n]*\r?\n"
            repl = '' },
@@ -41,13 +45,14 @@ function Port-Fixes([string]$dir) {
         foreach ($x in $fixes) {
             if ($x.qmlOnly -and -not ($isQml -and $text -match '(?m)^import Quickshell\s*$')) { continue }
             $hits = [regex]::Matches($text, $x.find).Count
-            if (-not $hits) { continue }
-            $text = [regex]::Replace($text, $x.find, $x.repl)
-            if ($x.import -and $isQml -and -not $text.Contains($x.import)) {
+            if ($hits) { $text = [regex]::Replace($text, $x.find, $x.repl) }
+            # the import whenever the fix's code is there (also repairs a file an older port fixed without it)
+            if ($x.import -and $isQml -and $text.Contains($x.uses) -and -not $text.Contains($x.import)) {
                 $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-                $m = [regex]::Match($text, '(?m)^import [^\r\n]+$')
+                $m = [regex]::Match($text, '(?m)^import [^\r\n]+')   # no $: it never matches before \r (CRLF files)
                 if ($m.Success) { $text = $text.Insert($m.Index + $m.Length, $nl + $x.import) }
             }
+            if (-not $hits) { continue }
             $count[$x.why] = [int]$count[$x.why] + $hits
         }
         if ($text -ne $orig) { [IO.File]::WriteAllText($f.FullName, $text, $utf8) }

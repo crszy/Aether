@@ -63,6 +63,12 @@ PageScroll {
                 text: "Update"
                 onClicked: StoreHub.updateConfig(cfg.modelData)
             }
+            Btn {   // Windows fixes + a compile check again (a Linux shell, or after editing)
+                visible: !cfg.ours && !cfg.isRunning
+                sym: StoreHub.portTarget === cfg.modelData ? "hourglass_top" : "build"
+                text: "Port"
+                onClicked: StoreHub.portShell("", cfg.modelData)
+            }
             Btn {
                 visible: cfg.modelData !== "ryoku" && !cfg.isRunning && !!StoreHub.launcher
                 sym: "play_arrow"
@@ -110,6 +116,39 @@ PageScroll {
             sym: StoreHub.installing ? "hourglass_top" : "download"
             text: StoreHub.installing ? "Getting it…" : "Install"
             onClicked: { Sfx.play("click"); StoreHub.installConfig(linkField.text, nameField.text); }
+        }
+    }
+    ActionRow {
+        label: "Port a Linux shell"
+        desc: StoreHub.portStatus || "Install + make it Windows-ready, then check every file. A link or a folder on this PC"
+        Field {
+            id: portField
+            width: Math.min(300, page.width * 0.28)
+            placeholder: "https://github.com/someone/their-shell or C:\\path"
+            onAccepted: StoreHub.portShell(text, portNameField.text)
+        }
+        Field {
+            id: portNameField
+            width: 130
+            placeholder: "name (optional)"
+            onAccepted: StoreHub.portShell(portField.text, text)
+        }
+        Btn {
+            primary: true
+            sym: StoreHub.porting ? "hourglass_top" : "build"
+            text: StoreHub.porting ? "Porting…" : "Port"
+            onClicked: { Sfx.play("click"); StoreHub.portShell(portField.text, portNameField.text); }
+        }
+    }
+    ActionRow {
+        visible: StoreHub.portFails.length > 0
+        label: `Still failing in ${StoreHub.portDone || "the port"}`
+        desc: StoreHub.portFails.slice(0, 12).join("\n") + (StoreHub.portFails.length > 12 ? `\n… and ${StoreHub.portFails.length - 12} more in the report` : "")
+        Btn {
+            visible: !!StoreHub.portDone
+            sym: "description"
+            text: "Report"
+            onClicked: Qt.openUrlExternally("file:///" + `${StoreHub.qsConfigDir}/${StoreHub.portDone}/.aether/port-check.txt`)
         }
     }
     ActionRow {

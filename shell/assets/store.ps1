@@ -271,41 +271,148 @@ function Strip-Jsonc([string]$s) {
 # there and you change it in Terminal, so uninstall takes out only what this install added (schemes by name - a scheme
 # it replaced comes back - and profiles by guid) and keeps everything else as it is by then
 $script:wt = [pscustomobject]@{ schemes = (New-Object Collections.ArrayList); replaced = (New-Object Collections.ArrayList); profiles = (New-Object Collections.ArrayList) }
+# The edits are made in the file's text: only the entries this adds or takes out change, your layout and comments stay.
+# If the file is shaped in a way the text edit can't follow (no "schemes" list, old-style profiles), it falls back to
+# rewriting the whole file from its JSON.
+function Skip-JsonString([string]$t, [int]$i) {   # $i on the opening quote: the index after the closing one
+    $j = $i + 1
+    while ($j -lt $t.Length) { if ($t[$j] -eq [char]92) { $j += 2 } elseif ($t[$j] -eq '"') { return $j + 1 } else { $j++ } }
+    return $t.Length
+}
+function Find-JsonArray([string]$t, [string]$key) {   # the first "key": [ ... ]: where it opens and closes, and each element
+    $n = $t.Length; $i = 0
+    while ($i -lt $n) {
+        $ch = $t[$i]; $nx = if ($i + 1 -lt $n) { $t[$i + 1] } else { [char]0 }
+        if ($ch -eq '/' -and $nx -eq '/') { $i = $t.IndexOf("`n", $i); if ($i -lt 0) { return $null }; continue }
+        if ($ch -eq '/' -and $nx -eq '*') { $i = $t.IndexOf('*/', $i + 2); if ($i -lt 0) { return $null }; $i += 2; continue }
+        if ($ch -ne '"') { $i++; continue }
+        $end = Skip-JsonString $t $i
+        $word = $t.Substring($i + 1, [Math]::Max(0, $end - $i - 2)); $i = $end
+        if ($word -ne $key) { continue }
+        $m = [regex]::Match($t.Substring($i), '^\s*:\s*\[')
+        if (-not $m.Success) { continue }
+        $open = $i + $m.Length - 1
+        $items = New-Object Collections.ArrayList; $depth = 0; $start = -1; $k = $open + 1
+        while ($k -lt $n) {
+            $ch = $t[$k]; $nx = if ($k + 1 -lt $n) { $t[$k + 1] } else { [char]0 }
+            if ($ch -eq '/' -and $nx -eq '/') { $k = $t.IndexOf("`n", $k); if ($k -lt 0) { return $null }; continue }
+            if ($ch -eq '/' -and $nx -eq '*') { $k = $t.IndexOf('*/', $k + 2); if ($k -lt 0) { return $null }; $k += 2; continue }
+            if ($ch -eq '"') { if ($start -lt 0) { $start = $k }; $k = Skip-JsonString $t $k; if ($depth -eq 0) { [void]$items.Add(@{ s = $start; e = $k }); $start = -1 }; continue }
+            if ($ch -eq '{' -or $ch -eq '[') { if ($start -lt 0) { $start = $k }; $depth++ }
+            elseif ($ch -eq '}' -or ($ch -eq ']' -and $depth -gt 0)) { $depth--; if ($depth -eq 0) { [void]$items.Add(@{ s = $start; e = $k + 1 }); $start = -1 } }
+            elseif ($ch -eq ']') { return [pscustomobject]@{ open = $open; close = $k; items = $items.ToArray() } }
+            $k++
+        }
+        return $null
+    }
+    return $null
+}
+function Format-JsonEntry($o, [string]$ind, [string]$step, [string]$nl) {   # one object, a key per line like WT writes it
+    $props = if ($o -is [Collections.IDictionary]) { @($o.Keys | ForEach-Object { , @($_, $o[$_]) }) } else { @($o.PSObject.Properties | ForEach-Object { , @($_.Name, $_.Value) }) }
+    $lines = foreach ($p in $props) { "$ind$step" + (ConvertTo-Json -InputObject ([string]$p[0]) -Compress) + ': ' + (ConvertTo-Json -InputObject $p[1] -Compress -Depth 20) }
+    '{' + $nl + ($lines -join ",$nl") + $nl + $ind + '}'
+}
+function Swap-JsonItems([string]$t, [string]$key, [scriptblock]$drop, $add) {   # $null: the text edit can't be done
+    if ($null -eq $t) { return $null }
+    while ($true) {   # one at a time: each cut moves what comes after it
+        $a = Find-JsonArray $t $key
+        if (-not $a) { return $null }
+        $hit = -1
+        for ($k = 0; $k -lt $a.items.Count; $k++) {
+            $it = $a.items[$k]
+            $o = try { Strip-Jsonc $t.Substring($it.s, $it.e - $it.s) | ConvertFrom-Json } catch { $null }
+            if ($o -and (& $drop $o)) { $hit = $k; break }
+        }
+        if ($hit -lt 0) { break }
+        $it = $a.items[$hit]
+        if ($hit -gt 0) { $from = $a.items[$hit - 1].e; $to = $it.e }   # with the comma before it
+        elseif ($a.items.Count -gt 1) { $from = $it.s; $to = $a.items[1].s }
+        else { $from = $a.open + 1; $to = $a.close }
+        $t = $t.Remove($from, $to - $from)
+    }
+    $add = @($add | Where-Object { $_ })
+    if (-not $add.Count) { return $t }
+    $a = Find-JsonArray $t $key
+    if (-not $a) { return $null }
+    $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $ls = $t.LastIndexOf("`n", [Math]::Max(0, $a.open)) + 1
+    $base = [regex]::Match($t.Substring($ls), '^[ \t]*').Value
+    $fileStep = [regex]::Match($t, '\n([ \t]+)\S').Groups[1].Value
+    $step = if ($fileStep) { $fileStep } else { '    ' }
+    $ind = $base + $step
+    if ($a.items.Count) {
+        $first = $a.items[0].s; $fl = $t.LastIndexOf("`n", $first) + 1
+        $pre = $t.Substring($fl, $first - $fl)
+        if ($pre -match '^[ \t]*$' -and $pre.Length -gt $base.Length) { $ind = $pre; $step = $pre.Substring($base.Length) }
+        # a key's indent inside it (files PowerShell wrote are 16 in for the item, 4 more for its keys)
+        $inner = [regex]::Match($t.Substring($first, $a.items[0].e - $first), '\{[ \t]*\r?\n([ \t]+)\S')
+        if ($inner.Success -and $inner.Groups[1].Value.Length -gt $ind.Length) { $step = $inner.Groups[1].Value.Substring($ind.Length) }
+    }
+    $text = @($add | ForEach-Object { $ind + (Format-JsonEntry $_ $ind $step $nl) })
+    if ($a.items.Count) {
+        $at = $a.items[$a.items.Count - 1].e
+        return $t.Insert($at, ',' + $nl + ($text -join (',' + $nl)))
+    }
+    $t.Remove($a.open + 1, $a.close - $a.open - 1).Insert($a.open + 1, $nl + ($text -join (',' + $nl)) + $nl + $base)
+}
 function Edit-Wt($schemes, $wtProfile) {
     if (-not (Exists $wtSettings)) { Say "  Windows Terminal not found - skipped"; return }
-    $j = Strip-Jsonc (Read-Text $wtSettings) | ConvertFrom-Json
+    $raw = Read-Text $wtSettings
+    $j = Strip-Jsonc $raw | ConvertFrom-Json
     $schemes = @($schemes | Where-Object { $_ })
-    if ($schemes.Count) {
-        $names = @($schemes | ForEach-Object { $_.name })
-        foreach ($s in $schemes) {
-            if ($script:wt.schemes.Contains($s.name)) { continue }
-            $old = @($j.schemes | Where-Object { $_.name -eq $s.name }) | Select-Object -First 1
-            if ($old) { [void]$script:wt.replaced.Add($old) }
-            [void]$script:wt.schemes.Add($s.name)
+    $names = @($schemes | ForEach-Object { $_.name })
+    foreach ($s in $schemes) {   # what uninstall puts back
+        if ($script:wt.schemes.Contains($s.name)) { continue }
+        $old = @($j.schemes | Where-Object { $_.name -eq $s.name }) | Select-Object -First 1
+        if ($old) { [void]$script:wt.replaced.Add($old) }
+        [void]$script:wt.schemes.Add($s.name)
+    }
+    if ($wtProfile) { [void]$script:wt.profiles.Add($wtProfile.guid) }
+    $guid = if ($wtProfile) { $wtProfile.guid } else { '' }
+
+    $t = $raw
+    if ($schemes.Count) { $t = Swap-JsonItems $t 'schemes' ({ param($o) $names -contains $o.name }).GetNewClosure() $schemes }
+    if ($wtProfile) { $t = Swap-JsonItems $t 'list' ({ param($o) $o.guid -eq $guid }).GetNewClosure() @($wtProfile) }
+    if ($null -ne $t) { Write-Text $wtSettings $t }
+    else {
+        if ($schemes.Count) { $j | Add-Member -NotePropertyName schemes -NotePropertyValue (@($j.schemes | Where-Object { $names -notcontains $_.name }) + $schemes) -Force }
+        if ($wtProfile) {
+            if (-not $j.profiles) { $j | Add-Member -NotePropertyName profiles -NotePropertyValue ([pscustomobject]@{ list = @() }) -Force }
+            if ($j.profiles -is [array]) { $j.profiles = [pscustomobject]@{ defaults = [pscustomobject]@{}; list = $j.profiles } }
+            $j.profiles | Add-Member -NotePropertyName list -NotePropertyValue (@($j.profiles.list | Where-Object { $_ -and $_.guid -ne $guid }) + @($wtProfile)) -Force
         }
-        $j | Add-Member -NotePropertyName schemes -NotePropertyValue (@($j.schemes | Where-Object { $names -notcontains $_.name }) + $schemes) -Force
-        Say "  Windows Terminal: colour scheme $($names -join ', ') added (pick it in Windows Terminal's settings)"
+        Write-Text $wtSettings (($j | ConvertTo-Json -Depth 30) + "`n")
     }
-    if ($wtProfile) {
-        if (-not $j.profiles) { $j | Add-Member -NotePropertyName profiles -NotePropertyValue ([pscustomobject]@{ list = @() }) -Force }
-        if ($j.profiles -is [array]) { $j.profiles = [pscustomobject]@{ defaults = [pscustomobject]@{}; list = $j.profiles } }
-        $j.profiles | Add-Member -NotePropertyName list -NotePropertyValue (@($j.profiles.list | Where-Object { $_ -and $_.guid -ne $wtProfile.guid }) + @($wtProfile)) -Force
-        [void]$script:wt.profiles.Add($wtProfile.guid)
-    }
-    Write-Text $wtSettings (($j | ConvertTo-Json -Depth 30) + "`n")
+    if ($schemes.Count) { Say "  Windows Terminal: colour scheme $($names -join ', ') added (pick it in Windows Terminal's settings)" }
 }
 function Add-WtSchemes($schemes) { Edit-Wt $schemes $null }
 function Undo-Wt($w) {
     if (-not $w -or -not (Exists $wtSettings)) { return }
     $names = @($w.schemes | Where-Object { $_ }); $guids = @($w.profiles | Where-Object { $_ })
     if (-not $names.Count -and -not $guids.Count) { return }
-    $j = Strip-Jsonc (Read-Text $wtSettings) | ConvertFrom-Json
-    if ($names.Count) { $j | Add-Member -NotePropertyName schemes -NotePropertyValue (@($j.schemes | Where-Object { $names -notcontains $_.name }) + @($w.replaced | Where-Object { $_ })) -Force }
-    if ($guids.Count -and $j.profiles -and $j.profiles.list) {
-        $j.profiles | Add-Member -NotePropertyName list -NotePropertyValue @($j.profiles.list | Where-Object { $guids -notcontains $_.guid }) -Force
-        if ($guids -contains $j.defaultProfile) { $j.PSObject.Properties.Remove('defaultProfile') }
+    $raw = Read-Text $wtSettings
+    $t = $raw
+    if ($names.Count) { $t = Swap-JsonItems $t 'schemes' ({ param($o) $names -contains $o.name }).GetNewClosure() @($w.replaced | Where-Object { $_ }) }
+    if ($guids.Count) {
+        $t = Swap-JsonItems $t 'list' ({ param($o) $guids -contains $o.guid }).GetNewClosure() $null
+        if ($null -ne $t) {
+            foreach ($g in $guids) {   # it was the default: drop the line (WT then opens the first profile)
+                $m = [regex]::Match($t, '[ \t]*"defaultProfile"\s*:\s*"' + [regex]::Escape($g) + '"\s*,[ \t]*\r?\n?')
+                if ($m.Success) { $t = $t.Remove($m.Index, $m.Length) }
+                elseif ($t.Contains('"' + $g + '"')) { $t = $null; break }
+            }
+        }
     }
-    Write-Text $wtSettings (($j | ConvertTo-Json -Depth 30) + "`n")
+    if ($null -ne $t) { Write-Text $wtSettings $t }
+    else {
+        $j = Strip-Jsonc $raw | ConvertFrom-Json
+        if ($names.Count) { $j | Add-Member -NotePropertyName schemes -NotePropertyValue (@($j.schemes | Where-Object { $names -notcontains $_.name }) + @($w.replaced | Where-Object { $_ })) -Force }
+        if ($guids.Count -and $j.profiles -and $j.profiles.list) {
+            $j.profiles | Add-Member -NotePropertyName list -NotePropertyValue @($j.profiles.list | Where-Object { $guids -notcontains $_.guid }) -Force
+            if ($guids -contains $j.defaultProfile) { $j.PSObject.Properties.Remove('defaultProfile') }
+        }
+        Write-Text $wtSettings (($j | ConvertTo-Json -Depth 30) + "`n")
+    }
     Say "  Windows Terminal: took out $($names.Count) scheme(s) and $($guids.Count) profile(s) this added"
 }
 
@@ -519,6 +626,7 @@ if (-not $installed) { $installed = [pscustomobject]@{ rices = @() } }
 try {
     switch ($Action) {
         'scan' {
+            $given = $Name   # PowerShell names ignore case: $name below IS the -Name parameter, keep what was passed
             $Url = $Url.Trim()
             $Url = $Url.Trim('"')
             if ($Url -notmatch '^https?://' -and -not (Test-Path -LiteralPath $Url)) { Fail "That is not a web link (https://...) or a folder / .zip on this PC" }
@@ -545,7 +653,7 @@ try {
                 if ($p.type -eq 'hyprlock' -and $p.name) { $p.label = "Hyprlock lock screen: $($p.name)" }
             }
             if ($manifest -and $manifest.name) { $name = $manifest.name }
-            if ($Name) { $name = $Name }
+            if ($given) { $name = $given }
             $info = [pscustomobject]@{ id = $id; name = $name; url = $Url; root = $root; parts = @($found) }
             Write-Json (Join-Path $dir '.aether-scan.json') $info
             if (-not $found.Count) { Fail "Nothing in it that Aether knows how to install" }
