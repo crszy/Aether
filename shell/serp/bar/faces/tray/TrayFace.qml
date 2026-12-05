@@ -36,7 +36,14 @@ Item {
     readonly property real totalPadding: iconPadding * 2
     readonly property int itemCount: ((!module || module.moduleActive) && trayRepeater.count > 0) ? trayRepeater.count : 0
 
-    property real targetLength: itemCount > 0 ? (itemCount * iconSize + (itemCount - 1) * itemSpacing + totalPadding) : 0
+    // Collapsing: the icons hide behind a chevron button and open out (away from the bar's edge) when it is clicked.
+    property bool expanded: false
+    readonly property real toggleSize: iconSize
+    readonly property real iconsLength: itemCount * iconSize + (itemCount - 1) * itemSpacing
+    readonly property real collapsedLength: toggleSize + totalPadding
+    readonly property real expandedLength: toggleSize + itemSpacing + iconsLength + totalPadding
+
+    property real targetLength: itemCount === 0 ? 0 : (expanded ? expandedLength : collapsedLength)
     property bool isFaceVisible: showLayout && targetLength > 0
 
     implicitWidth: isVertical ? (parent ? parent.width : 0) : targetLength
@@ -44,6 +51,12 @@ Item {
 
     Component.onDestruction: {
         TrayMenuController.hide();
+    }
+
+    onExpandedChanged: {
+        if (!expanded) {
+            TrayMenuController.hide();
+        }
     }
 
     onVisibleChanged: {
@@ -114,6 +127,36 @@ Item {
         anchors.bottomMargin: (!root.isVertical || !root.isEndAligned) ? 0 : root.iconPadding
         spacing: root.itemSpacing
 
+        // The chevron points the way the icons will open; once open it turns round to point back.
+        Item {
+            id: trayToggle
+            width: root.toggleSize
+            height: root.toggleSize
+
+            readonly property real openAngle: root.isVertical ? (root.isEndAligned ? -90 : 90) : (root.isEndAligned ? 180 : 0)
+
+            Text {
+                anchors.centerIn: parent
+                text: "\uf054" // nf-fa-chevron_right, rotated to point the right way
+                font.family: ThemeBackend.iconFont
+                font.pixelSize: root.iconSize * 0.75
+                color: toggleMouse.containsMouse ? ThemeBackend.mauve : ThemeBackend.subtext0
+                rotation: root.expanded ? trayToggle.openAngle + 180 : trayToggle.openAngle
+
+                Behavior on rotation { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: 150 } }
+            }
+
+            MouseArea {
+                id: toggleMouse
+                anchors.fill: parent
+                anchors.margins: -(barWindow ? barWindow.cs(4) : 4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.expanded = !root.expanded
+            }
+        }
+
         Repeater {
             id: trayRepeater
             model: (!module || module.moduleActive) ? SystemTray.items : null
@@ -128,6 +171,7 @@ Item {
                 id: trayIcon
                 source: modelData.icon || ""
                 fillMode: Image.PreserveAspectFit
+                visible: root.expanded
 
                 sourceSize: Qt.size(root.iconSize, root.iconSize)
                 width: root.iconSize
