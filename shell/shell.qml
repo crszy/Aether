@@ -98,7 +98,7 @@ ShellRoot {
     }
     // named desktops: work with whichever bar you use
     LazyLoader {
-        active: !WinSettings.distroMode && (AetherBarConfig.deskToast || AetherBarConfig.deskWalls.length > 0 || AetherBarConfig.has("desktops"))
+        active: !WinSettings.distroMode && (AetherBarConfig.deskToast || AetherBarConfig.deskWalls.length > 0 || AetherBarConfig.monWalls.length > 0 || AetherBarConfig.has("desktops"))
         AetherDesks {}
     }
     LazyLoader {   // the Aether shell's island dock on the left edge - while Mix & match > Dock is "aether"

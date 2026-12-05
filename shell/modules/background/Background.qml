@@ -55,7 +55,9 @@ Variants {
                 anchors.fill: parent
                 active: Config.background.wallpaperEnabled
 
-                sourceComponent: Wallpaper {}
+                sourceComponent: Wallpaper {
+                    shellScreen: win.modelData
+                }
             }
 
             Visualiser {

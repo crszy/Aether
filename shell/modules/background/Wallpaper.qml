@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -8,11 +9,17 @@ import qs.components.filedialog
 import qs.components.widgets
 import qs.services
 import qs.utils
+import qs.modules.aetherbar as AB
 
 Item {
     id: root
 
     property bool completed
+    // Aether: each screen draws its own active desktop's wallpaper (or its monitor's), so two monitors on
+    // desktops with different wallpapers each show their own; with none set anywhere it is the global one
+    property ShellScreen shellScreen
+    readonly property var mon: shellScreen ? Hypr.monitorFor(shellScreen) : null
+    readonly property string own: AB.AetherBarConfig.perScreenWalls && mon ? AB.AetherBarConfig.screenWall(mon.name, mon.activeWorkspace?.id ?? Hypr.activeWsId) : ""
 
     Component.onCompleted: completed = true
 
@@ -86,5 +93,6 @@ Item {
         id: impl
 
         anchors.fill: parent
+        source: root.own !== "" && !Wallpapers.showPreview ? root.own : Wallpapers.current  // picker previews show everywhere
     }
 }

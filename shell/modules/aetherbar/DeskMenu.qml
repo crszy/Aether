@@ -15,11 +15,14 @@ PanelWindow {
     id: win
     property real px: 0          // where the menu hangs from (window = screen coordinates)
     property real py: 0
-    property string mode: "menu" // menu | rename | wallsThis | wallsAll
+    property string mode: "menu" // menu | rename | wallsThis | wallsMon | wallsAll
     signal done()
 
     readonly property var cfg: AetherBarConfig
-    readonly property int cur: Hypr.activeWsId
+    // the desktop showing on the monitor this menu opened on (not the focused one)
+    readonly property var monitor: Hypr.monitorFor(win.screen)
+    readonly property string monName: monitor?.name ?? ""
+    readonly property int cur: monitor?.activeWorkspace?.id ?? Hypr.activeWsId
     readonly property var desks: {
         const ids = [];
         const l = Hypr.workspaces.values;
@@ -52,7 +55,7 @@ PanelWindow {
 
     Rectangle {
         id: box
-        readonly property bool walls: win.mode === "wallsThis" || win.mode === "wallsAll"
+        readonly property bool walls: win.mode === "wallsThis" || win.mode === "wallsMon" || win.mode === "wallsAll"
         width: walls ? 620 : 270
         height: walls ? 430 : col.implicitHeight + 16
         x: Math.max(10, Math.min(win.px - 10, win.width - width - 10))
@@ -182,6 +185,11 @@ PanelWindow {
                 onClicked: win.mode = "wallsThis"
             }
             Row2 {
+                icon: "monitor"
+                label: "Set wallpaper on this monitor"
+                onClicked: win.mode = "wallsMon"
+            }
+            Row2 {
                 icon: "photo_library"
                 label: "Set wallpaper on all desktops"
                 onClicked: win.mode = "wallsAll"
@@ -192,6 +200,15 @@ PanelWindow {
                 label: "Use the shared wallpaper here"
                 onClicked: {
                     win.cfg.setDeskWall(win.cur, "");
+                    win.done();
+                }
+            }
+            Row2 {
+                visible: win.cfg.deskWall(win.cur) === "" && win.cfg.monWall(win.monName) !== ""
+                icon: "hide_image"
+                label: "Use the shared wallpaper on this monitor"
+                onClicked: {
+                    win.cfg.setMonWall(win.monName, "");
                     win.done();
                 }
             }
@@ -220,7 +237,7 @@ PanelWindow {
                 ABtn { size: 28; icon: "arrow_back"; onClicked: win.mode = "menu" }
                 ATxt {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: win.mode === "wallsAll" ? "Wallpaper for every desktop" : "Wallpaper for " + win.cfg.deskName(win.cur)
+                    text: win.mode === "wallsAll" ? "Wallpaper for every desktop" : win.mode === "wallsMon" ? "Wallpaper for this monitor" : "Wallpaper for " + win.cfg.deskName(win.cur)
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
@@ -235,9 +252,13 @@ PanelWindow {
                     onPick: path => {
                         if (win.mode === "wallsAll")
                             win.cfg.setAllWalls(path);
+                        else if (win.mode === "wallsMon")
+                            win.cfg.setMonWall(win.monName, path);
                         else
                             win.cfg.setDeskWall(win.cur, path);
-                        Wallpapers.setWallpaper(path);
+                        // the global wallpaper (colours) only follows when this is the focused monitor
+                        if (win.mode === "wallsAll" || win.monName === "" || win.monName === (Hypr.focusedMonitor?.name ?? ""))
+                            Wallpapers.setWallpaper(path);
                         win.done();
                     }
                 }

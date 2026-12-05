@@ -192,11 +192,32 @@ Singleton {
         l[n - 1] = String(path || "");
         adapter.deskWalls = l;
     }
-    property string baseWall: ""          // runtime: the wallpaper of desktops that have none of their own
-    function setAllWalls(path) {          // one wallpaper on every desktop
+    property alias baseWall: adapter.sharedWall  // the wallpaper of desktops that have none of their own (kept across restarts)
+    function setAllWalls(path) {          // one wallpaper on every desktop of every monitor
         baseWall = String(path || "");
         adapter.deskWalls = [];
+        adapter.monWalls = [];
     }
+    // a wallpaper per monitor: under that monitor's desktops that have none of their own ("monitor name<TAB>path")
+    function monWall(mon) {
+        const k = String(mon || "") + "\t";
+        for (let i = 0; i < monWalls.length; i++)
+            if (monWalls[i].startsWith(k))
+                return monWalls[i].slice(k.length);
+        return "";
+    }
+    function setMonWall(mon, path) {
+        const k = String(mon || "") + "\t";
+        const l = monWalls.filter(e => !e.startsWith(k));
+        if (String(path || "") !== "")
+            l.push(k + String(path));
+        adapter.monWalls = l;
+    }
+    // what one screen draws: its active desktop's wallpaper, else its monitor's, else the shared one ("" = the global)
+    function screenWall(mon, ws) {
+        return deskWall(ws) || monWall(mon) || baseWall;
+    }
+    readonly property bool perScreenWalls: deskWalls.length > 0 || monWalls.length > 0
     // forget the name / wallpaper of a removed desktop, the ones after it move down one
     function dropDesk(n) {
         const a = deskNames.slice();
@@ -327,6 +348,7 @@ Singleton {
     // desktops
     property alias deskNames: adapter.deskNames
     property alias deskWalls: adapter.deskWalls
+    property alias monWalls: adapter.monWalls
     property alias deskToast: adapter.deskToast      // the desktop's name pops up at the bottom when you switch
     // bar behaviour
     property alias barMenu: adapter.barMenu          // right-click the bar: Task Manager, screenshot, auto-hide, reload, close
@@ -476,6 +498,8 @@ Singleton {
             property bool railReserve: true
             property list<string> deskNames: []
             property list<string> deskWalls: []
+            property list<string> monWalls: []
+            property string sharedWall: ""
             property bool deskToast: false
             property bool barMenu: true
             property bool autoHide: false

@@ -276,13 +276,14 @@ PageScroll {
         SectionTitle { text: "Named desktops"; sub: "Add the Named desktop widget to rename desktops and give each its own wallpaper." }
         ToggleRow { label: "Show the desktop's name when you switch"; checked: page.cfg.deskToast; onToggled: v => page.cfg.deskToast = v }
         Btn {
-            visible: page.cfg.deskWalls.length > 0 || page.cfg.deskNames.length > 0
+            visible: page.cfg.deskWalls.length > 0 || page.cfg.deskNames.length > 0 || page.cfg.monWalls.length > 0
             variant: "outlined"
             text: "Forget desktop names and wallpapers"
             sym: "delete_sweep"
             onClicked: {
                 page.cfg.deskNames = [];
                 page.cfg.deskWalls = [];
+                page.cfg.monWalls = [];
             }
         }
 

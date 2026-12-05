@@ -14,15 +14,19 @@ Scope {
     readonly property var cfg: AetherBarConfig
     readonly property int ws: Hypr.activeWsId
     property bool applying: false
+    property string lastWant: ""     // what apply() last set: its late change event must not be filed as a pick
 
     function norm(p) {
         return Wallpapers.norm(String(p || "").replace(/^file:\/+/, ""));
     }
+    readonly property string mon: Hypr.focusedMonitor?.name ?? ""
     function apply() {
-        const own = cfg.deskWall(ws);
+        // the global wallpaper (colours, lock screen) follows the focused monitor's active desktop
+        const own = cfg.deskWall(ws) || cfg.monWall(mon);
         const want = own !== "" ? own : cfg.baseWall;
         if (want !== "" && norm(want) !== norm(Wallpapers.actualCurrent)) {
             applying = true;
+            lastWant = want;
             Wallpapers.setWallpaper(want);
             applyT.restart();
         }
@@ -34,10 +38,11 @@ Scope {
     }
 
     Component.onCompleted: {
-        if (cfg.deskWall(ws) === "")
+        if (cfg.deskWall(ws) === "" && cfg.monWall(mon) === "")
             cfg.baseWall = Wallpapers.actualCurrent;
         apply();
     }
+    onMonChanged: apply()
     onWsChanged: {
         apply();
         if (cfg.deskToast) {
@@ -46,17 +51,28 @@ Scope {
             toast.show();
         }
     }
-    // a wallpaper picked some other way while on a desktop with no wallpaper of its own becomes the shared one
+    // a wallpaper picked some other way (Super+W, random) goes where this desktop's wallpaper comes from:
+    // the desktop's own, else this monitor's, else the shared one
     Connections {
         target: Wallpapers
         function onActualCurrentChanged() {
-            if (!root.applying && root.cfg.deskWall(root.ws) === "")
-                root.cfg.baseWall = Wallpapers.actualCurrent;
+            const w = Wallpapers.actualCurrent;
+            if (root.applying || root.norm(w) === root.norm(root.lastWant))
+                return;
+            if (root.cfg.deskWall(root.ws) !== "")
+                root.cfg.setDeskWall(root.ws, w);
+            else if (root.cfg.monWall(root.mon) !== "")
+                root.cfg.setMonWall(root.mon, w);
+            else
+                root.cfg.baseWall = w;
         }
     }
     Connections {
         target: root.cfg
         function onDeskWallsChanged() {
+            root.apply();
+        }
+        function onMonWallsChanged() {
             root.apply();
         }
     }
