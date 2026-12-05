@@ -9,6 +9,7 @@ $dist = "$root\dist"
 $csc  = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $ico  = "$root\dotfiles\caelestia-launcher\out\caelestia.ico"
 $refs = '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', '/r:System.Web.Extensions.dll'
+$mark = "/resource:$root\CaelestiaShell\config\assets\aether-mark.png,aether-mark.png"   # the Atlas card's mark
 
 if (-not $NoStage) { & "$here\stage-aether.ps1" }
 
@@ -17,7 +18,7 @@ if (-not $NoStage) { & "$here\stage-aether.ps1" }
 if ($LASTEXITCODE) { throw 'uninstaller build failed' }
 
 # updater (no payload): checks GitHub for a newer release and runs its AetherSetup.exe --update <install folder>
-& $csc /nologo /target:winexe /optimize+ /define:UPDATER "/win32icon:$ico" @refs "/out:$dist\Aether\AetherUpdate.exe" "$here\AetherSetup.cs"
+& $csc /nologo /target:winexe /optimize+ /define:UPDATER "/win32icon:$ico" @refs $mark "/out:$dist\Aether\AetherUpdate.exe" "$here\AetherSetup.cs"
 if ($LASTEXITCODE) { throw 'updater build failed' }
 
 # payload
@@ -27,7 +28,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory("$dist\Aether", $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
 # installer
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" @refs "/resource:$zip,payload.zip" "/out:$dist\$OutName" "$here\AetherSetup.cs"
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" @refs $mark "/resource:$zip,payload.zip" "/out:$dist\$OutName" "$here\AetherSetup.cs"
 if ($LASTEXITCODE) { throw 'installer build failed' }
 Remove-Item $zip -Force
 "built $dist\$OutName  ({0:N0} MB)" -f ((Get-Item "$dist\$OutName").Length / 1MB)

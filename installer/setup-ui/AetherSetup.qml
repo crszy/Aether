@@ -30,6 +30,40 @@ ShellRoot {
     readonly property var ui: win
     readonly property string localApp: (Quickshell.env("LOCALAPPDATA") || "").replace(/\\/g, "/")
 
+    // the setup always wears Atlas' colours (the splash card's), whatever scheme the user's Aether has
+    function applyAtlas(): void {
+        Colours.load(JSON.stringify({
+            name: "atlas", flavour: "", mode: "dark",
+            colours: {
+                primary: "58a0ff", onPrimary: "0b1a33", primaryContainer: "1f3a66", onPrimaryContainer: "d6e4ff",
+                secondary: "9fb4d9", onSecondary: "15233a", secondaryContainer: "2b3548", onSecondaryContainer: "dbe4f5",
+                tertiary: "c3a6ff", onTertiary: "2a1a4a", tertiaryContainer: "3b2e5a", onTertiaryContainer: "eadcff",
+                background: "111214", onBackground: "f2f3f5", surface: "111214", onSurface: "f2f3f5",
+                surfaceVariant: "2b2d31", onSurfaceVariant: "949ba4",
+                surfaceDim: "0c0d0f", surfaceBright: "383a40", surfaceContainerLowest: "0c0d0f",
+                surfaceContainerLow: "1e1f22", surfaceContainer: "232428", surfaceContainerHigh: "2b2d31",
+                surfaceContainerHighest: "313338",
+                outline: "4e5058", outlineVariant: "3a3c42", inverseSurface: "f2f3f5", inverseOnSurface: "1e1f22",
+                inversePrimary: "1f5fbf", shadow: "000000", scrim: "000000", surfaceTint: "58a0ff",
+                error: "f28b82", onError: "3c0b07", errorContainer: "5c1d18", onErrorContainer: "ffdad5",
+                success: "6fd08c", onSuccess: "0b2e17", successContainer: "1c4a2b", onSuccessContainer: "c9f5d4",
+                primaryFixed: "d6e4ff", primaryFixedDim: "58a0ff", onPrimaryFixed: "0b1a33", onPrimaryFixedVariant: "1f3a66"
+            }
+        }), false);
+    }
+
+    Component.onCompleted: applyAtlas()
+
+    Connections {
+        target: Colours
+
+        // the scheme file loading later would put the user's colours back
+        function onSchemeChanged(): void {
+            if (Colours.scheme !== "atlas")
+                Qt.callLater(shellRoot.applyAtlas);
+        }
+    }
+
     FontLoader {
         source: Quickshell.shellPath("assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf")
     }
@@ -245,9 +279,15 @@ ShellRoot {
                     Layout.bottomMargin: Tokens.spacing.large
                     spacing: Tokens.spacing.medium
 
-                    Logo {
-                        implicitWidth: 44
-                        implicitHeight: 44 * 90.38 / 128
+                    Image {
+                        // the Atlas mark, like the splash card
+                        source: Quickshell.shellPath("assets/aether-mark.png")
+                        sourceSize.width: 96
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 48
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
                     }
                     ColumnLayout {
                         spacing: 0
