@@ -393,6 +393,26 @@ $1`);
         if (t === before)
             throw new Error("dms-port: CompositorService.qml changed upstream - update setDmsRule");
     }
+    // Windows: there is no hyprland.lua, and upstream drops every dispatch without one (dead workspace pills).
+    // Send the classic dispatchers instead: Aether's window manager takes those, not the Lua ones.
+    if (rel === "Services/HyprlandService.qml") {
+        const classic = {
+            focusWorkspace: "`workspace ${workspace}`",
+            focusWindow: "`focuswindow ${selector}`",
+            closeWindow: "`closewindow ${selector}`",
+            moveToWorkspace: "`movetoworkspace${follow ? \"\" : \"silent\"} ${workspace},${selector}`",
+            cycleWindow: "forward ? \"cyclenext\" : \"cyclenext prev\"",
+            focusMonitor: "`focusmonitor ${monitor}`",
+            moveWorkspaceToMonitor: "`moveworkspacetomonitor ${workspace} ${monitor}`",
+            toggleSpecial: "`togglespecialworkspace ${specialName}`"
+        };
+        for (const [name, command] of Object.entries(classic)) {
+            const gated = new RegExp(`(    function ${name}\\([^\\n]*\\{\\n)        if \\(!luaConfigActive\\)\\n            return;\\n((?:(?!    }\\n)[^\\n]*\\n)*?[^\\n]*Hyprland\\.dispatch\\()([^\\n]*)\\);\\n`);
+            if (!gated.test(t))
+                throw new Error(`dms-port: HyprlandService.qml changed upstream - update ${name}`);
+            t = t.replace(gated, (m, head, body, lua) => `${head}${body}Hyprland.usingLua ? ${lua} : ${command});\n`);
+        }
+    }
     // Aether: ">border" in DMS's launcher - the window manager's border colour (WinDms does the work)
     if (rel === "Services/AppSearchService.qml") {
         const before = t;

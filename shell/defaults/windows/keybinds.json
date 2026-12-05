@@ -14,6 +14,7 @@
     {"keys": "Alt+Tab", "action": "global", "name": "caelestia:switcher"},
     {"keys": "Alt+Shift+Tab", "action": "global", "name": "caelestia:switcherBack"},
     {"keys": "Super+Tab", "action": "global", "name": "caelestia:taskview"},
+    {"keys": "Ctrl+Alt+Space", "action": "global", "name": "caelestia:radial"},
     {"keys": "Super+Shift+R", "action": "reload"}
   ]
 }

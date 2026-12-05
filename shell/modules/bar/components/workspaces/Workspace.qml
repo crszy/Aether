@@ -129,7 +129,8 @@ Item {
                     return label;
 
                 const ws = Hypr.workspaces.values.find(w => w.id === root.ws);
-                const wsName = !ws || ws.name == root.ws ? root.ws : Hypr.trimWsName(ws.name)[0];
+                const wsNum = root.ws > 0 ? (root.ws - 1) % 10 + 1 : root.ws; // aether: per-monitor number, not the block id (11, 21...)
+                const wsName = !ws || ws.name == root.ws ? wsNum : Hypr.trimWsName(ws.name)[0];
 
                 const capitalisation = Config.bar.workspaces.capitalisation;
                 if (capitalisation === BarWorkspaceCapitalisation.Upper)

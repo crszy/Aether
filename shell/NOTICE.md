@@ -51,3 +51,20 @@ Caelestia (caelestia-dots/shell README), DankMaterialShell (AvengeMedia/DankMate
 (end-4/dots-hyprland README), Noctalia (noctalia.dev), Ryoku (ryoku.dev showroom), serpantinum
 (ilyamiro/serpantinum docs/assets/previews), DarkShadowShell (shadowww-dev/DarkShadowShell assets, also `logos/dss.png`),
 Zenith (its own `assets/screenshots/main.png`). Aether's banner and icon are by fora.
+
+## Kando (MIT) — `modules/radial/`
+<https://github.com/kando-menu/kando>
+Aether's radial menu follows Kando's ideas (pie menus opened around the mouse, marking-mode strokes through
+submenus, angle layout with fixed and free items) and reads Kando's `menus.json` format so menus made in Kando
+work in Aether. No Kando code is included: the menu, its parser and the shatter effect are written for Aether.
+Kando is by Simon Schneegans and contributors. Thanks to them.
+
+### Kando's menu themes — `modules/radial/RadialThemes.js`
+Kando's bundled menu themes (`assets/menu-themes`) are redrawn in QML for Aether: their sizes, shapes, pointer
+"wave" and colour names, and the colours of their presets are taken as Kando ships them, so a Kando
+`config.json` (`menuTheme`, `menuThemeColors`, zoom, dead zone, fade times) looks the same in Aether. Kando's CSS
+itself is not included.
+- Default, Clean Circle, Neon Lights, Rainbow Labels: by Simon Schneegans, CC0-1.0 (public domain).
+- Purity: by Luctarie, licensed CC-BY-4.0 (<https://creativecommons.org/licenses/by/4.0/>). Aether's version
+  is changed from the original: it is redrawn in QML, and its ring, sectors and vignette are approximations of the
+  original CSS.

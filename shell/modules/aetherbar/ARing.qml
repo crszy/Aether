@@ -16,8 +16,12 @@ Item {
     property color iconColour: AetherStyle.textMain
     implicitWidth: size
     implicitHeight: size
-    property real shown: value
-    Behavior on shown { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+    // follows `value` only when it moves 2 points or more, with a short tween: the stats tick every 2 s and a
+    // 600 ms tween on every tick kept the whole bar redrawing a third of the time (choppy WM / Alt+Tab)
+    property real shown: 0
+    Component.onCompleted: shown = value
+    onValueChanged: if (Math.abs(value - shown) >= 2) shown = value
+    Behavior on shown { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
     Shape {
         anchors.fill: parent

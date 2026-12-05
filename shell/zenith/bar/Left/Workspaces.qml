@@ -114,7 +114,7 @@ Item {
                     // Workspace Number Text for Active Bubble
                     Text {
                         anchors.centerIn: parent
-                        text: modelData ? modelData.id.toString() : ""
+                        text: modelData ? (modelData.id > 0 ? (modelData.id - 1) % 10 + 1 : modelData.id).toString() : "" // aether: per-monitor number
                         font.pixelSize: Theme.scaled(10)
                         font.weight: Font.Black
                         color: Colors.on_primary

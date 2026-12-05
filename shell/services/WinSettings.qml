@@ -52,6 +52,9 @@ Singleton {
     property alias mixOsd: adapter.mixOsd
     property alias mixLock: adapter.mixLock
     property alias mixWallpaper: adapter.mixWallpaper
+    // Caelestia's screen frame goes with its own bar, the Aether bar (made to sit inside it) or no bar - not with
+    // another shell's bar
+    readonly property bool screenFrame: ["caelestia", "aether", "off"].includes(mixBar)
     // Wallpaper Engine draws into the same desktop layer as Aether's wallpaper (WorkerW). While it runs, Aether's
     // wallpaper steps aside so Wallpaper Engine shows ("wallpaperEngine": "auto"); "ignore" keeps Aether's on top.
     property alias wallpaperEngine: adapter.wallpaperEngine
@@ -85,6 +88,18 @@ Singleton {
     // "off" | "liquid": Apple-style Liquid Glass (lens edges, rim light, light blur) on Aether's own panels,
     // drawn by Aether from the wallpaper behind them (components/LiquidGlass.qml). Other apps can't get it.
     property alias glass: adapter.glass
+    // radial menu (modules/radial, Ctrl+Alt+Space): a pie menu at the cursor that reads Kando menus.
+    //   radialMenu    on/off (off by default)
+    //   radialEffect  "shatter" (the screen breaks into shards around a rift) | "calm" (fade + zoom) | "off"
+    //   radialSource  "aether" (~/.config/caelestia/radial.json) | "kando" (%APPDATA%/kando/menus.json)
+    property alias radialMenu: adapter.radialMenu
+    property alias radialEffect: adapter.radialEffect
+    property alias radialSource: adapter.radialSource
+    //   radialTheme   "aether" (glass orbs) | a Kando theme: "default" "clean-circle" "neon-lights" "purity" "rainbow-labels"
+    //                 | "kando" (whatever %APPDATA%/kando/config.json picks, its colours and settings too)
+    //   radialThemePreset  a preset of the theme ("" its own colours)
+    property alias radialTheme: adapter.radialTheme
+    property alias radialThemePreset: adapter.radialThemePreset
     readonly property bool distroMode: !!DistroCatalog.get(adapter.distro)
     signal distroCommand(string cmd)   // launcher key -> "overview", session key -> "power"
     Timer {
@@ -569,7 +584,8 @@ Singleton {
             // a shell that mangles an empty argument hands over the two characters "" (stopping AetherWM once
             // stored a literal "" as the komorebi folder): treat quotes-only as empty
             if (value === "\"\"" || value === "''") value = "";
-            adapter[key] = typeof cur === "boolean" ? value === "true" || value === "1" : typeof cur === "number" ? Number(value)
+            // PowerShell turns $true into "True": compare case-insensitively (the AetherWM build script sent that)
+            adapter[key] = typeof cur === "boolean" ? value.toLowerCase() === "true" || value === "1" : typeof cur === "number" ? Number(value)
                 : typeof cur === "object" ? value.split(",").map(s => s.trim()).filter(s => s.length) : value;   // lists: a,b,c
             return `${key} = ${adapter[key]}`;
         }
@@ -695,6 +711,11 @@ Singleton {
             property bool distroNightLight: false
             property int distroNightTemp: 4000
             property string glass: "off"
+            property bool radialMenu: false
+            property string radialEffect: "shatter"
+            property string radialSource: "aether"
+            property string radialTheme: "aether"
+            property string radialThemePreset: ""
             property string wallpaperEngine: "auto"
             property string weLastFile: ""      // the wallpaper(s) last selected in Wallpaper Engine
             property real weLastPickAt: 0       // when that selection changed (0: never seen it change)

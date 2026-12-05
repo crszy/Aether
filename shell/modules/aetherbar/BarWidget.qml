@@ -202,7 +202,7 @@ Loader {
                             Text {
                                 visible: AetherBarConfig.wsNumbers
                                 anchors.centerIn: parent
-                                text: cell.ws
+                                text: AetherBarConfig.deskNum(cell.ws)
                                 font.family: w.fontFamily
                                 font.pixelSize: 12
                                 font.weight: cell.on ? Font.Bold : Font.Medium
@@ -855,11 +855,12 @@ Loader {
             onClicked: menu = !menu
             onWheel: e => {
                 const n = dc.ws + (e.angleDelta.y > 0 ? -1 : 1);
-                if (n >= 1)
+                // stay on this monitor's block of 10
+                if (n >= 1 && Math.floor((n - 1) / 10) === Math.floor((dc.ws - 1) / 10))
                     Hypr.focusWorkspace(n);
             }
             Sym { text: "desktop_windows"; fill: dc.menu ? 1 : 0 }
-            Label { text: w.vertical ? String(dc.ws) : AetherBarConfig.deskName(dc.ws) }
+            Label { text: w.vertical ? String(AetherBarConfig.deskNum(dc.ws)) : AetherBarConfig.deskName(dc.ws) }
             Sym { visible: !w.vertical; text: "expand_more"; opacity: 0.6; rotation: dc.menu ? 180 : 0; Behavior on rotation { NumberAnimation { duration: 200 } } }
             LazyLoader {
                 active: dc.menu
@@ -1031,7 +1032,7 @@ Loader {
 
             property var eq: [4, 6, 4, 5]
             Timer {
-                interval: 110
+                interval: 280   // a step, no tween: the bar redraws ~4 times a second instead of nonstop (smooth WM / Alt+Tab)
                 repeat: true
                 running: nt.playing && nt.p.isPlaying && !nt.islandUp && !WinSettings.gameStopVisualizer
                 onTriggered: nt.eq = [3 + Math.random() * 11, 3 + Math.random() * 11, 3 + Math.random() * 11, 3 + Math.random() * 11]
@@ -1124,7 +1125,7 @@ Loader {
                         color: nt.ink
                         font.family: w.fontFamily
                         font.pixelSize: 13
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
                     Sym {
                         visible: !nt.playing
@@ -1148,7 +1149,6 @@ Loader {
                                 anchors.bottom: parent.bottom
                                 color: AetherStyle.primary
                                 height: nt.p && nt.p.isPlaying ? nt.eq[index] : 3
-                                Behavior on height { NumberAnimation { duration: 100 } }
                             }
                         }
                     }
@@ -1160,7 +1160,7 @@ Loader {
                         color: nt.ink
                         font.family: w.fontFamily
                         font.pixelSize: 13
-                        font.weight: Font.Bold
+                        font.weight: Font.DemiBold
                     }
                 }
             }

@@ -42,6 +42,7 @@ Scope {
         apply();
         if (cfg.deskToast) {
             toast.text = cfg.deskName(ws);
+            toast.mon = Hypr.focusedMonitor?.name ?? "";
             toast.show();
         }
     }
@@ -64,6 +65,7 @@ Scope {
     QtObject {
         id: toast
         property string text: ""
+        property string mon: ""    // the monitor the switch happened on: the toast shows only there
         property real t: 0
         function show() {
             t = 1;
@@ -81,7 +83,8 @@ Scope {
         PanelWindow {
             id: tw
             required property ShellScreen modelData
-            property real t: toast.t
+            readonly property bool mine: toast.mon === "" || (Hypr.monitorFor(modelData)?.name ?? "") === toast.mon
+            property real t: mine ? toast.t : 0
             Behavior on t { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
             screen: modelData
             visible: t > 0.01
@@ -110,7 +113,7 @@ Scope {
                     spacing: 10
                     ASym { anchors.verticalCenter: parent.verticalCenter; text: "desktop_windows"; size: 18; color: AetherStyle.primary }
                     ATxt { anchors.verticalCenter: parent.verticalCenter; text: toast.text; font.pixelSize: 15; font.weight: Font.Bold; color: "#ffffff" }
-                    ATxt { anchors.verticalCenter: parent.verticalCenter; text: root.ws; font.pixelSize: 12; color: Qt.rgba(1, 1, 1, 0.5) }
+                    ATxt { anchors.verticalCenter: parent.verticalCenter; text: root.cfg.deskNum(root.ws); font.pixelSize: 12; color: Qt.rgba(1, 1, 1, 0.5) }
                 }
             }
         }

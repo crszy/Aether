@@ -11,6 +11,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -22,6 +23,7 @@ Variants {
     model: Screens.screens
 
     PanelWindow {
+
         id: win
 
         required property ShellScreen modelData
@@ -110,25 +112,27 @@ Variants {
         // the equaliser (and nothing else) ticks while a song plays
         property var eq: [4, 6, 4, 5]
         Timer {
-            interval: 110
+            interval: 280   // a step, no tween: the bar redraws ~4 times a second instead of nonstop (smooth WM / Alt+Tab)
             repeat: true
             running: win.mode === "pill" && win.playing && win.p.isPlaying && !WinSettings.gameStopVisualizer
             onTriggered: win.eq = [3 + Math.random() * 11, 3 + Math.random() * 11, 3 + Math.random() * 11, 3 + Math.random() * 11]
         }
 
-        Item {
-            id: body
-            x: win.slot ? Math.max(0, Math.min(win.slot.x - width / 2, win.width - width)) : (win.width - width) / 2
-            y: 0
-            width: win.bw + win.ear * 2
-            height: win.bh
-            clip: true
-
-            HoverHandler { id: hover }
-
-            // the black shape with its ears
+        // the shape lives outside `body` (which clips its content), so its shadow is not cut off
+            // the black shape with its ears (with the bar pills' drop shadow, so the panel and banner match the bar)
             Shape {
-                anchors.fill: parent
+                x: body.x
+                y: body.y
+                width: body.width
+                height: body.height
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    shadowEnabled: true
+                    shadowColor: "#000000"
+                    shadowOpacity: 0.35
+                    shadowBlur: 0.6
+                    shadowVerticalOffset: 3
+                }
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
                     readonly property real r: win.ear
@@ -146,6 +150,16 @@ Variants {
                     PathLine { x: 0; y: 0 }
                 }
             }
+
+        Item {
+            id: body
+            x: win.slot ? Math.max(0, Math.min(win.slot.x - width / 2, win.width - width)) : (win.width - width) / 2
+            y: 0
+            width: win.bw + win.ear * 2
+            height: win.bh
+            clip: true
+
+            HoverHandler { id: hover }
 
             MouseArea {
                 anchors.fill: parent
@@ -204,7 +218,7 @@ Variants {
                     width: eqRow.x - x - 10
                     text: win.p ? win.p.trackTitle : ""
                     color: win.ink
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
                 ASym {
                     visible: !win.playing
@@ -229,7 +243,6 @@ Variants {
                             anchors.bottom: parent.bottom
                             color: AetherStyle.primary
                             height: win.p && win.p.isPlaying ? win.eq[index] : 3
-                            Behavior on height { NumberAnimation { duration: 100 } }
                         }
                     }
                 }
@@ -239,7 +252,7 @@ Variants {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Time.format(AetherBarConfig.clock24h ? "HH:mm" : "h:mm AP")
                     color: win.ink
-                    font.weight: Font.Bold
+                    font.weight: Font.DemiBold
                 }
             }
 
@@ -382,9 +395,9 @@ Variants {
             }
         }
 
-        Component { id: mediaC; CardMedia { dark: true } }
-        Component { id: todayC; CardToday { dark: true } }
-        Component { id: wallsC; CardWalls { dark: true } }
-        Component { id: weatherC; CardWeather { dark: true } }
+        Component { id: mediaC; CardMedia { dark: win.ink.hslLightness > 0.5 } }
+        Component { id: todayC; CardToday { dark: win.ink.hslLightness > 0.5 } }
+        Component { id: wallsC; CardWalls { dark: win.ink.hslLightness > 0.5 } }
+        Component { id: weatherC; CardWeather { dark: win.ink.hslLightness > 0.5 } }
     }
 }

@@ -254,6 +254,23 @@ PanelWindow {
             y: -strip.y
             width: centerZone.width + 20
             height: strip.y + strip.height
+            // the same soft drop shadow as the pills either side (its own shape under the notch, as Island does),
+            // so the notch reads as part of this bar and not a flat slab stuck to the edge
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                color: bar.notchFill
+                bottomLeftRadius: Math.min(height / 2, 18)
+                bottomRightRadius: Math.min(height / 2, 18)
+                layer.enabled: notchC.visible
+                layer.effect: MultiEffect {
+                    shadowEnabled: true
+                    shadowColor: "#000000"
+                    shadowOpacity: 0.35
+                    shadowBlur: 0.6
+                    shadowVerticalOffset: 3
+                }
+            }
             Rectangle {
                 anchors.fill: parent
                 color: bar.notchFill

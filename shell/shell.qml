@@ -24,6 +24,7 @@ import qs.modules.nexus
 import qs.modules.captions
 import qs.modules.userpanel   // your own panels (~/.config/caelestia/user/panels)
 import qs.modules.aetherbar   // the Aether shell's own bar, island dock and dashboard (Mix & match > "Aether")
+import qs.modules.radial      // the radial menu (Ctrl+Alt+Space, opt-in; reads Kando menus too)
 import qs.modules.aether      // Aether style parts (AetherCard, AetherWavy, AetherBlobs, AetherLogo) - your files can use them
 import qs.shims      // Windows stand-ins the ported shells use (IdleMonitor ...)
 import qs.dms        // the same for DMS
@@ -120,6 +121,7 @@ ShellRoot {
     AetherPicker {}
     LauncherPicker {}
     SnipTool {}
+    RadialMenu {}   // off until Settings > Panels > Menu > Radial menu; tiny while off (the window is lazy)
     Lock {
         id: lock
     }

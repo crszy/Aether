@@ -119,6 +119,11 @@ Item {
                 values = { essid: a.ssid, signalStrength: a.strength, frequency: (a.frequency / 1000).toFixed(1), ifname: "Wi-Fi", icon: WaybarStyle.icon(cfg["format-icons"], a.strength, "wifi") };
                 stateClasses = ["wifi"];
                 text = fmt(cfg["format-wifi"] ? "format-wifi" : "format", "{essid} ({signalStrength}%) ");
+            } else if (Nmcli.wifiConnected && !Nmcli.activeEthernet) {
+                // connected, but Windows hid the network details (location access off)
+                values = { essid: Nmcli.wifiSsid, signalStrength: Nmcli.wifiStrength, frequency: "", ifname: "Wi-Fi", icon: WaybarStyle.icon(cfg["format-icons"], Nmcli.wifiStrength, "wifi") };
+                stateClasses = ["wifi"];
+                text = fmt(cfg["format-wifi"] ? "format-wifi" : "format", "{essid} ({signalStrength}%) ");
             } else if (Nmcli.activeEthernet) {
                 values = { ifname: "Ethernet", icon: WaybarStyle.icon(cfg["format-icons"], 100, "ethernet") };
                 stateClasses = ["ethernet"];

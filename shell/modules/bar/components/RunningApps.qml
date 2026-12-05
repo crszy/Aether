@@ -235,12 +235,17 @@ StyledRect {
         return "";
     }
 
+    // AetherWM gives each monitor a block of 10 workspace ids (2nd monitor's first = 11): show the monitor's own number
+    function wsNum(id: int): int {
+        return id > 0 ? (id - 1) % 10 + 1 : id;
+    }
+
     function badgeOf(t: var): string {
         const p = placeOf(t);
         if (p.workspace < 1)
             return "";
         const other = p.monitorId !== -1 && barMonitor && p.monitorId !== barMonitor.id;
-        return other ? `${p.monitorId + 1}:${p.workspace}` : `${p.workspace}`;
+        return other ? `${p.monitorId + 1}:${wsNum(p.workspace)}` : `${wsNum(p.workspace)}`;
     }
 
     readonly property int iconSize: Math.round(Tokens.sizes.bar.innerWidth * Math.max(0.3, Math.min(0.9, opt("iconScale"))))
@@ -440,7 +445,7 @@ StyledRect {
                             return app.modelData.appId;
                         if (t === "titleAndPlace") {
                             const p = root.placeOf(app.modelData);
-                            const where = p.workspace > 0 ? `\nworkspace ${p.workspace}${p.monitor ? " on " + p.monitor.name : ""}` : "";
+                            const where = p.workspace > 0 ? `\nworkspace ${root.wsNum(p.workspace)}${p.monitor ? " on " + p.monitor.name : ""}` : "";
                             return name + where;
                         }
                         return name;

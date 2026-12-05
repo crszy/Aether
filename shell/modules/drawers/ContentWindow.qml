@@ -38,11 +38,12 @@ StyledWindow {
     }
 
     property real fsTransitionProg: hasFullscreen ? 1 : 0
-    readonly property real sdfBorderOffset: 2 * fsTransitionProg // SDFs joins are not exact, so offset by 2px to ensure nothing shows
-    readonly property real borderThickness: contentItem.Config.border.thickness * (1 - fsTransitionProg)
-    readonly property real borderRounding: (GameMode.enabled && GlobalConfig.utilities.gameMode.options["decoration:rounding"] === 0 ? 0 : contentItem.Config.border.rounding) * (1 - fsTransitionProg)
+    readonly property bool framed: WinSettings.screenFrame
+    readonly property real sdfBorderOffset: framed ? 2 * fsTransitionProg : 2 // SDFs joins are not exact, so offset by 2px to ensure nothing shows
+    readonly property real borderThickness: framed ? contentItem.Config.border.thickness * (1 - fsTransitionProg) : 0
+    readonly property real borderRounding: !framed ? 0 : (GameMode.enabled && GlobalConfig.utilities.gameMode.options["decoration:rounding"] === 0 ? 0 : contentItem.Config.border.rounding) * (1 - fsTransitionProg)
     readonly property real shadowOpacity: 0.7 * (1 - fsTransitionProg)
-    readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
+    readonly property real borderLayoutThickness: hasFullscreen || !framed ? 0 : contentItem.Config.border.thickness
 
     // Aether: Settings > Mix & match "Caelestia bar colour" (WinSettings.barColour), with the scheme's transparency
     // Aether game mode (Settings > System > Windows): shells go plain - opaque surface, no shadow. The frame, gaps

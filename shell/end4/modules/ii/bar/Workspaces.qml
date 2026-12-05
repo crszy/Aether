@@ -399,7 +399,7 @@ ButtonMouseArea {
                     family: Config.options?.bar.workspaces.useNerdFont ? Appearance.font.family.iconNerd : defaultFont
                 }
                 color: wsNum.contentColor
-                text: Config.options?.bar.workspaces.numberMap[wsNum.wsId - 1] || wsNum.wsId
+                text: { const n = wsNum.wsId > 0 ? (wsNum.wsId - 1) % 10 + 1 : wsNum.wsId; return Config.options?.bar.workspaces.numberMap[n - 1] || n; } // aether: per-monitor number
             }
         }
     }

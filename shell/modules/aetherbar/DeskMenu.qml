@@ -24,7 +24,8 @@ PanelWindow {
         const ids = [];
         const l = Hypr.workspaces.values;
         for (let i = 0; i < l.length; i++)
-            if (l[i].id > 0 && ids.indexOf(l[i].id) < 0)
+            // this monitor's desktops only (AetherWM gives each monitor its own block of 10 ids)
+            if (l[i].id > 0 && Math.floor((l[i].id - 1) / 10) === Math.floor((cur - 1) / 10) && ids.indexOf(l[i].id) < 0)
                 ids.push(l[i].id);
         if (ids.indexOf(cur) < 0)
             ids.push(cur);

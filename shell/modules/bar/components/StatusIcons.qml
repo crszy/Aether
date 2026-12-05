@@ -121,7 +121,7 @@ StyledRect {
                     delegate: EntryWrapper {
                         MaterialIcon {
                             animate: true
-                            text: Nmcli.activeEthernet ? "cable" : Nmcli.active ? Icons.getNetworkIcon(Nmcli.active.strength ?? 0) : "wifi_off"
+                            text: Nmcli.activeEthernet ? "cable" : Nmcli.wifiConnected ? Icons.getNetworkIcon(Nmcli.wifiStrength) : "wifi_off"
                             color: root.colour
                         }
                     }

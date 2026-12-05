@@ -167,9 +167,13 @@ Singleton {
     }
 
     // named desktops (Windows virtual desktops = workspaces) and a wallpaper per desktop
+    // AetherWM numbers workspaces in a block of 10 per monitor (2nd monitor's first = 11): show the monitor's own number
+    function deskNum(n) {
+        return n > 0 ? (n - 1) % 10 + 1 : n;
+    }
     function deskName(n) {
         const v = deskNames[n - 1];
-        return v && v !== "" ? v : "Desktop " + n;
+        return v && v !== "" ? v : "Desktop " + deskNum(n);
     }
     function setDeskName(n, name) {
         const l = deskNames.slice();
@@ -290,9 +294,10 @@ Singleton {
     property alias dockRunning: adapter.dockRunning
     property alias dockPos: adapter.dockPos        // "bottom" (a bar of apps along the bottom, like Ambxst's) | "left"
     property alias dockKeep: adapter.dockKeep      // pinned out: stays shown instead of hiding until the edge is touched
-    property alias dockHere: adapter.dockHere      // each dock shows only its own screen's apps (and the dot of a pinned app only where it is open)
     // the bar and dock slide away while a fullscreen app has focus, and back when it leaves
     property alias fsHide: adapter.fsHide
+    // each screen's dock shows only the apps open on that screen and its current workspace
+    property alias dockHere: adapter.dockHere
     // dashboard
     property alias lyricsBubbles: adapter.lyricsBubbles
     property alias lyricsFx: adapter.lyricsFx
@@ -369,6 +374,15 @@ Singleton {
             return;
         setZone(zoneName, zone(zoneName).concat([id]));
     }
+    // take the notch off completely: the widget out of every part of the bar and rail, and the hanging "Notch" shape
+    // back to plain pills (Islands), so nothing of it is left at the top
+    function removeNotch() {
+        for (const z of ["start", "center", "end", "railStart", "railItems", "railEnd"])
+            if (zone(z).indexOf("notch") >= 0)
+                setZone(z, zone(z).filter(w => w !== "notch"));
+        if (adapter.style === "notch")
+            adapter.style = "islands";
+    }
     function removeAt(zoneName, index) {
         const l = zone(zoneName).slice();
         l.splice(index, 1);
@@ -437,8 +451,8 @@ Singleton {
             property bool dockRunning: true
             property string dockPos: "bottom"
             property bool dockKeep: false
-            property bool dockHere: true
             property bool fsHide: true
+            property bool dockHere: true
             property bool lyricsBubbles: true
             property bool lyricsFx: true
             property list<string> trayHidden: []
