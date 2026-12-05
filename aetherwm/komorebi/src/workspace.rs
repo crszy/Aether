@@ -854,7 +854,8 @@ impl Workspace {
             }
         }
 
-        if !moves.is_empty() {
+        // Aether: a window floated by Alt+T counts as a move even when no tile is left to move
+        if !moves.is_empty() || !crate::animation::PENDING_FLOATS.lock().is_empty() {
             let targets = moves
                 .iter()
                 .map(|(window, rect, top)| (window.hwnd, *rect, *top))

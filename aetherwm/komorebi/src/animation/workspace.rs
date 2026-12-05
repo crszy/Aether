@@ -35,6 +35,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
@@ -77,6 +78,7 @@ use windows::Win32::Graphics::Dwm::DWM_TNP_VISIBLE;
 use windows::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+use windows::Win32::Graphics::Dwm::DwmQueryThumbnailSourceSize;
 use windows::Win32::Graphics::Dwm::DwmRegisterThumbnail;
 use windows::Win32::Graphics::Dwm::DwmUnregisterThumbnail;
 use windows::Win32::Graphics::Dwm::DwmUpdateThumbnailProperties;
@@ -115,6 +117,8 @@ use windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE;
 use windows::Win32::UI::WindowsAndMessaging::SWP_SHOWWINDOW;
 use windows::Win32::UI::WindowsAndMessaging::SetWindowPos;
 use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
+use windows::Win32::UI::WindowsAndMessaging::SetLayeredWindowAttributes;
+use windows::Win32::UI::WindowsAndMessaging::LWA_ALPHA;
 use windows::Win32::UI::WindowsAndMessaging::TranslateMessage;
 use windows::Win32::UI::WindowsAndMessaging::WNDCLASSW;
 use windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE;
@@ -181,7 +185,9 @@ const BLUR_MAX_AGE: Duration = Duration::from_secs(600);
 /// the usual ease-out curves the thumbnails are nearly at their targets by then, so swapping
 /// the stretched old content for the redrawn window is barely visible, and apps get the rest
 /// of the animation to redraw behind the overlay.
-const WINDOWS_PLACED_AT: f64 = 0.5;
+/// Aether: 0 - windows are placed as the animation starts; their thumbnails are cropped / zoomed evenly into the
+/// moving rect (`crop_source`) instead of stretched, so resizes and Alt+T no longer squash the app's picture.
+const WINDOWS_PLACED_AT: f64 = 0.0;
 /// The least time placed windows get to redraw before the overlay is removed
 const WINDOWS_REDRAW_TIME: Duration = Duration::from_millis(50);
 /// Source windows for thumbnails of our own content live far outside of any monitor
@@ -243,7 +249,7 @@ pub struct WorkspaceAnimationConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdrop_profiles: Option<Vec<BackdropProfile>>,
     /// Fade the Windows 11 drop shadows of windows out as an animation starts and back in as it
-    /// ends, instead of them vanishing and popping back in with the overlay (default: true)
+    /// ends, instead of them vanishing and popping back in with the overlay (Aether default: false)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<bool>,
     /// Focus border drawn around the focused window during the animation (default: none)
@@ -852,7 +858,7 @@ fn mostly_black(pixels: &[u32]) -> bool {
     total == 0 || dark * 100 >= total * 97
 }
 
-fn window_animations_enabled() -> bool {
+pub fn window_animations_enabled() -> bool {
     let Some(enabled) = WINDOW_CONFIG.lock().as_ref().map(|c| c.enabled.unwrap_or(true)) else {
         return false;
     };
@@ -869,6 +875,26 @@ fn window_animations_enabled() -> bool {
 /// Returns true when an overlay animation now covers the work area; the animation then places
 /// the windows itself. Returns false when the caller has to place the windows.
 pub fn windows_moving(workspace: &Workspace, moves: &[(isize, Rect, bool)]) -> bool {
+    // Aether: Alt+T - the window just floated moves to its floating rect on the overlay, with the tiles
+    let pending = std::mem::take(&mut *crate::animation::PENDING_FLOATS.lock());
+    if pending.is_empty() {
+        return windows_moving_inner(workspace, moves);
+    }
+    let mut all = moves.to_vec();
+    for (hwnd, rect) in &pending {
+        all.retain(|(h, _, _)| h != hwnd);
+        all.push((*hwnd, *rect, true));
+    }
+    let animated = windows_moving_inner(workspace, &all);
+    if !animated {
+        for (hwnd, rect) in pending {
+            let _ = WindowsApi::position_window(hwnd, &rect, true, true);
+        }
+    }
+    animated
+}
+
+fn windows_moving_inner(workspace: &Workspace, moves: &[(isize, Rect, bool)]) -> bool {
     if !window_animations_enabled() || crate::animation::movement_animations_suppressed() {
         tracing::info!(
             "overlay skipped: window config {:?}, movement on {}, suppressed {}",
@@ -1166,10 +1192,9 @@ struct ThumbnailView {
 struct Animation {
     overlay: isize,
     work_area: Rect,
-    wallpaper: Option<isize>,
-    /// Aether: desktop rect the wallpaper thumbnail is cut from. It cannot move while an animation runs, and
-    /// finding it walks the whole top-level z-order, so it is resolved once instead of on every frame.
-    wallpaper_desktop: Option<RECT>,
+    /// Aether: the desktop layers (thumbnail, desktop rect it is cut from), bottom first. Resolved once at the
+    /// start: finding them walks the whole top-level z-order.
+    wallpaper: Vec<(isize, RECT)>,
     thumbnails: Vec<Thumbnail>,
     /// Desktop rect and pixel size of the blur snapshot the patches are cut from
     blur: Option<(RECT, i32, i32)>,
@@ -1250,7 +1275,7 @@ fn create_overlay() -> Option<isize> {
 
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             class_name,
             class_name,
             WS_POPUP,
@@ -1266,6 +1291,8 @@ fn create_overlay() -> Option<isize> {
     }
     .ok()?;
 
+    // Aether black-flash: the overlay is layered and stays fully transparent until DWM has composited its thumbnails
+    let _ = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA) };
     Some(hwnd.0 as isize)
 }
 
@@ -1274,8 +1301,18 @@ fn create_overlay() -> Option<isize> {
 /// Aether: the overlay goes right under the shell's own always-on-top windows (bar, screen frame, panels) instead
 /// of over everything: over the tiled windows it animates, under Aether's rounded frame and bar, so those never go
 /// square or get covered while windows / workspaces animate. Topmost windows come first in the z-order.
-fn overlay_insert_after(overlay: isize) -> HWND {
+/// Whether a window belongs to a Quickshell process (Aether, Ryoku and the other shells it hosts)
+fn is_shell_window(raw: isize) -> bool {
     static SHELL_PIDS: std::sync::LazyLock<Mutex<HashMap<u32, bool>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+    let (pid, _) = WindowsApi::window_thread_process_id(raw);
+    *SHELL_PIDS.lock().entry(pid).or_insert_with(|| {
+        crate::window::Window::from(raw)
+            .exe()
+            .is_ok_and(|exe| matches!(exe.to_ascii_lowercase().as_str(), "qsw.exe" | "qs.exe"))
+    })
+}
+
+fn overlay_insert_after(overlay: isize) -> HWND {
     let mut lowest = None;
     let mut current = unsafe { GetTopWindow(None) }.ok();
     while let Some(hwnd) = current {
@@ -1288,13 +1325,7 @@ fn overlay_insert_after(overlay: isize) -> HWND {
         if raw == overlay || !WindowsApi::is_window_visible(raw) {
             continue;
         }
-        let (pid, _) = WindowsApi::window_thread_process_id(raw);
-        let shell = *SHELL_PIDS.lock().entry(pid).or_insert_with(|| {
-            crate::window::Window::from(raw)
-                .exe()
-                .is_ok_and(|exe| matches!(exe.to_ascii_lowercase().as_str(), "qsw.exe" | "qs.exe"))
-        });
-        if shell {
+        if is_shell_window(raw) {
             lowest = Some(hwnd);
         }
     }
@@ -1302,6 +1333,12 @@ fn overlay_insert_after(overlay: isize) -> HWND {
 }
 
 fn show_overlay(overlay: isize) {
+    // Aether black-flash: DWM does not compose thumbnails into a hidden window, so the first visible frame was only
+    // the black brush. Show it fully transparent, let two compositions land, then make it opaque.
+    let hwnd = HWND(overlay as _);
+    unsafe {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+    }
     unsafe {
         let _ = SetWindowPos(
             HWND(overlay as _),
@@ -1312,6 +1349,11 @@ fn show_overlay(overlay: isize) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+        let _ = DwmFlush();
+        let _ = DwmFlush();
+        // 254, not 255: Chromium and Firefox (zen, Discord...) treat a fully opaque window over them as occluding
+        // and stop painting, so on the overlay hiding they showed a black frame. Below 255 they keep drawing.
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 254, LWA_ALPHA);
     }
 }
 
@@ -1511,6 +1553,31 @@ fn hide(id: isize) {
     let _ = unsafe { DwmUpdateThumbnailProperties(id, &properties) };
 }
 
+/// Aether: the part of a window thumbnail to draw into `destination` without distorting it: 1:1 from the top
+/// left while the rect is smaller than the window (the rest is revealed as it grows), scaled up evenly when the
+/// rect is bigger in either direction. None when it already fits (the whole window, as before).
+fn crop_source(id: isize, destination: RECT) -> Option<RECT> {
+    let size = unsafe { DwmQueryThumbnailSourceSize(id) }.ok()?;
+    let (sw, sh) = (f64::from(size.cx), f64::from(size.cy));
+    let (dw, dh) = (
+        f64::from(destination.right - destination.left),
+        f64::from(destination.bottom - destination.top),
+    );
+    if sw < 1.0 || sh < 1.0 || dw < 1.0 || dh < 1.0 {
+        return None;
+    }
+    let scale = (dw / sw).max(dh / sh).max(1.0);
+    #[allow(clippy::cast_possible_truncation)]
+    let (w, h) = (
+        (dw / scale).round().min(sw) as i32,
+        (dh / scale).round().min(sh) as i32,
+    );
+    if w >= size.cx && h >= size.cy {
+        return None;
+    }
+    Some(RECT { left: 0, top: 0, right: w.max(1), bottom: h.max(1) })
+}
+
 /// Smooth 0 to 1 ramp
 fn smoothstep(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
@@ -1551,6 +1618,73 @@ fn explorer_wallpaper_shown(wallpaper: Option<isize>) -> bool {
     })
 }
 
+/// Aether: every layer of the desktop behind `work_area`, bottom to top - the wallpaper and the see-through
+/// desktop-widget surfaces over it (Aether's own, Ryoku's...), which are all normal-band Quickshell windows covering
+/// the work area, plus Explorer's desktop when it shows. The slide used only the bottom-most one: with Ryoku's
+/// widget layer at the bottom that was a see-through window over the overlay's black background - a black screen
+/// with only the widgets on it (2026-11-29). Falls back to `wallpaper_window` when no such window exists.
+fn desktop_layers(work_area: Rect) -> Vec<isize> {
+    let mut layers = vec![];
+    let mut current = unsafe { GetTopWindow(None) }.ok();
+    while let Some(hwnd) = current {
+        current = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
+        let raw = hwnd.0 as isize;
+        if !WindowsApi::is_window_visible(raw)
+            || WindowsApi::is_iconic(raw)
+            || WindowsApi::is_window_cloaked(raw).unwrap_or(false)
+        {
+            continue;
+        }
+        let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        if ex_style & WS_EX_TOPMOST.0 != 0 {
+            continue;
+        }
+        let Some(rect) = raw_window_rect(raw) else {
+            continue;
+        };
+        let covers = rect.left <= work_area.left
+            && rect.top <= work_area.top
+            && rect.right >= work_area.left + work_area.right
+            && rect.bottom >= work_area.top + work_area.bottom;
+        if !covers {
+            continue;
+        }
+        let mut class = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        if class.starts_with("komorebi") {
+            continue;
+        }
+        if class == "Progman" || class == "WorkerW" || is_shell_window(raw) {
+            layers.push(raw);
+        }
+    }
+    layers.reverse();
+    if layers.is_empty() {
+        layers.extend(wallpaper_window(work_area));
+    }
+    layers
+}
+
+/// Registers the desktop layers on the overlay, bottom first, with the desktop rect each is cut from
+fn register_desktop(overlay: isize, work_area: Rect) -> Vec<(isize, RECT)> {
+    let layers = desktop_layers(work_area);
+    let out: Vec<(isize, RECT)> = layers
+        .iter()
+        .filter_map(|&hwnd| {
+            let rect = raw_window_rect(hwnd)?;
+            register(overlay, hwnd).map(|id| (id, rect))
+        })
+        .collect();
+    tracing::info!(
+        "aether slide: work area {:?}, desktop layers {:?}, registered {}",
+        work_area,
+        layers.iter().map(|h| format!("{h:X}")).collect::<Vec<_>>(),
+        out.len()
+    );
+    out
+}
+
 fn bottom_covering_window(work_area: Rect) -> Option<isize> {
     // Explorer's desktop (Progman / WorkerW) is always the bottom-most, under Aether's own wallpaper window when
     // both run: the overlay then showed the Windows wallpaper on every tile. It is only the answer when nothing
@@ -1561,7 +1695,12 @@ fn bottom_covering_window(work_area: Rect) -> Option<isize> {
     while let Some(hwnd) = current {
         current = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok();
         let raw = hwnd.0 as isize;
-        if !WindowsApi::is_window_visible(raw) || WindowsApi::is_iconic(raw) {
+        // cloaked windows still count as visible: the touch keyboard's hidden full-screen one
+        // sits under Aether's wallpaper and was drawn as the wallpaper
+        if !WindowsApi::is_window_visible(raw)
+            || WindowsApi::is_iconic(raw)
+            || WindowsApi::is_window_cloaked(raw).unwrap_or_default()
+        {
             continue;
         }
 
@@ -1697,6 +1836,49 @@ fn blur_pass(
     }
 }
 
+/// Aether: whether the blur snapshot came from Aether's own wallpaper (retaken more often, see `BLUR_MAX_AGE_AETHER`)
+static AETHER_WALL_BLUR: AtomicBool = AtomicBool::new(false);
+/// Aether's wallpaper is cheap to snapshot (no wallpaper engine has to render), so a changed wallpaper shows up soon
+const BLUR_MAX_AGE_AETHER: Duration = Duration::from_secs(60);
+
+/// The virtual screen (all monitors) in desktop coordinates
+fn virtual_screen() -> RECT {
+    use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+    use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
+    let (left, top, width, height) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    RECT { left, top, right: left + width, bottom: top + height }
+}
+
+/// Aether: the window showing the wallpaper on each monitor and its rect, each window once
+fn wallpaper_layers() -> Vec<(isize, RECT)> {
+    let mut layers: Vec<(isize, RECT)> = vec![];
+    for display in win32_display_data::connected_displays_all().flatten() {
+        let area = Rect {
+            left: display.size.left,
+            top: display.size.top,
+            right: display.size.right - display.size.left,
+            bottom: display.size.bottom - display.size.top,
+        };
+        if let Some(hwnd) = wallpaper_window(area)
+            && !layers.iter().any(|(h, _)| *h == hwnd)
+            && let Some(rect) = raw_window_rect(hwnd)
+        {
+            layers.push((hwnd, rect));
+        }
+    }
+    layers
+}
+
 /// A blurred, shrunk snapshot of the desktop window, taken on a thread of its own since
 /// PrintWindow waits on explorer
 struct BlurSnapshot {
@@ -1708,8 +1890,17 @@ struct BlurSnapshot {
 
 impl BlurSnapshot {
     fn capture(radius: u32) -> Option<Self> {
-        let desktop_hwnd = desktop_window()?;
-        let desktop = raw_window_rect(desktop_hwnd)?;
+        // Aether: the wallpaper really on screen per monitor - Aether's own wallpaper window when it draws one,
+        // Explorer's desktop otherwise. Only Explorer's desktop was used, so under Aether's wallpaper the backdrop
+        // was turned off and glass windows (alacritty's blur) went see-through while moving (2026-11-29).
+        let layers = wallpaper_layers();
+        let aether_wall = layers.iter().any(|(hwnd, _)| !explorer_wallpaper_shown(Some(*hwnd)));
+        AETHER_WALL_BLUR.store(aether_wall, Ordering::SeqCst);
+        let desktop = if layers.is_empty() {
+            raw_window_rect(desktop_window()?)?
+        } else {
+            virtual_screen()
+        };
         let (width, height) = (desktop.right - desktop.left, desktop.bottom - desktop.top);
         let (small_w, small_h) = (
             (width / BLUR_DOWNSCALE).max(1),
@@ -1746,7 +1937,28 @@ impl BlurSnapshot {
                 let previous_full = SelectObject(full_dc, (*full).into());
                 let previous_small = SelectObject(small_dc, (*small).into());
 
-                let _ = PrintWindow(HWND(desktop_hwnd as _), full_dc, PW_RENDERFULLCONTENT);
+                if layers.is_empty() {
+                    if let Some(desktop_hwnd) = desktop_window() {
+                        let _ = PrintWindow(HWND(desktop_hwnd as _), full_dc, PW_RENDERFULLCONTENT);
+                    }
+                }
+                for (hwnd, rect) in &layers {
+                    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+                    if w <= 0 || h <= 0 {
+                        continue;
+                    }
+                    let layer_dc = CreateCompatibleDC(Some(screen));
+                    let mut layer_bits = std::ptr::null_mut();
+                    if let Ok(bitmap) = CreateDIBSection(Some(layer_dc), &bitmap_info(w, h), DIB_RGB_COLORS, &mut layer_bits, None, 0) {
+                        let previous = SelectObject(layer_dc, bitmap.into());
+                        if PrintWindow(HWND(*hwnd as _), layer_dc, PW_RENDERFULLCONTENT).as_bool() {
+                            let _ = BitBlt(full_dc, rect.left - desktop.left, rect.top - desktop.top, w, h, Some(layer_dc), 0, 0, SRCCOPY);
+                        }
+                        SelectObject(layer_dc, previous);
+                        let _ = DeleteObject(bitmap.into());
+                    }
+                    let _ = DeleteDC(layer_dc);
+                }
                 SetStretchBltMode(small_dc, HALFTONE);
                 let _ = SetBrushOrgEx(small_dc, 0, 0, None);
                 let _ = StretchBlt(
@@ -2249,9 +2461,11 @@ fn nine_slices(frame: RECT, margin: i32, size: i32, inner: i32) -> [(RECT, RECT)
 
 /// How strong the shadows are at some progress of an animation which started with them at `from`
 fn shadow_level(from: f64, progress: f64) -> f64 {
-    let out = from * (1.0 - smoothstep(progress / SHADOW_FADE_OUT_UNTIL));
-    let back = smoothstep((progress - SHADOW_FADE_IN_FROM) / (1.0 - SHADOW_FADE_IN_FROM));
-    out.max(back)
+    // The drawn shadow only fades out. Fading it back in made the screen darken over the last
+    // frames and then snap brighter when the overlay went away, because the real windows'
+    // shadows are much lighter than the drawn one (user-visible "dimming" at the end of a slide).
+    let _ = SHADOW_FADE_IN_FROM;
+    from * (1.0 - smoothstep(progress / SHADOW_FADE_OUT_UNTIL))
 }
 
 fn unregister_all(shadow: &[isize], blur_patch: Option<isize>) {
@@ -2338,7 +2552,7 @@ impl Animation {
 
         let wallpaper_hwnd = wallpaper_window(wa);
         let explorer_wall = explorer_wallpaper_shown(wallpaper_hwnd);
-        let wallpaper = wallpaper_hwnd.and_then(|desktop| register(overlay, desktop));
+        let wallpaper = register_desktop(overlay, wa);
 
         let mut outgoing = command.outgoing.clone();
         let mut incoming = command.incoming.clone();
@@ -2351,7 +2565,7 @@ impl Animation {
         );
         let blur = backdrops
             .ready()
-            .filter(|_| config.backdrop_blur.unwrap_or(true) && !fades && explorer_wall);
+            .filter(|_| config.backdrop_blur.unwrap_or(true) && !fades && wallpaper_hwnd.is_some());
         if blur.is_some() {
             backdrops.ensure_restored();
         }
@@ -2410,7 +2624,6 @@ impl Animation {
             overlay,
             work_area: wa,
             wallpaper,
-            wallpaper_desktop: None,
             thumbnails,
             borders,
             border_geometry: border.map_or((0, 0), |b| (b.inner(), border_expansion(&b.config))),
@@ -2475,7 +2688,7 @@ impl Animation {
 
         let wallpaper_hwnd = wallpaper_window(wa);
         let explorer_wall = explorer_wallpaper_shown(wallpaper_hwnd);
-        let wallpaper = wallpaper_hwnd.and_then(|desktop| register(overlay, desktop));
+        let wallpaper = register_desktop(overlay, wa);
 
         // Aether: snapshots of closed windows carried over from the previous animation go right above the wallpaper,
         // under every window: the neighbours stretch over the space while it shrinks away underneath them (the
@@ -2556,7 +2769,7 @@ impl Animation {
 
         let blur = backdrops
             .ready()
-            .filter(|_| CONFIG.lock().backdrop_blur.unwrap_or(true) && explorer_wall);
+            .filter(|_| CONFIG.lock().backdrop_blur.unwrap_or(true) && wallpaper_hwnd.is_some());
         if blur.is_some() {
             backdrops.ensure_restored();
         }
@@ -2653,7 +2866,6 @@ impl Animation {
             overlay,
             work_area: wa,
             wallpaper,
-            wallpaper_desktop: None,
             thumbnails,
             borders,
             border_geometry: border.map_or((0, 0), |b| (b.inner(), border_expansion(&b.config))),
@@ -2765,10 +2977,7 @@ impl Animation {
         let hide_shadow = !draw_shadow && (self.shadow_level > 0.002 || progress == 0.0);
 
         // the wallpaper part of the desktop window which sits behind the work area
-        if let Some(wallpaper) = self.wallpaper {
-            let desktop = *self
-                .wallpaper_desktop
-                .get_or_insert_with(|| wallpaper_window(wa).and_then(raw_window_rect).unwrap_or_default());
+        for &(wallpaper, desktop) in &self.wallpaper {
             let source = RECT {
                 left: wa.left - desktop.left,
                 top: wa.top - desktop.top,
@@ -2908,7 +3117,14 @@ impl Animation {
                 }
             }
 
-            update(thumbnail.id, destination, None, opacity);
+            // Aether: a moving / resizing window keeps its proportions: its picture is cropped (growing) or zoomed
+            // evenly (shrinking) into the rect, never stretched. Opening windows still scale as their style says.
+            let source = if self.windows && open_opacity.is_none() {
+                crop_source(thumbnail.id, destination)
+            } else {
+                None
+            };
+            update(thumbnail.id, destination, source, opacity);
             self.thumbnails[idx].current = RECT {
                 left: destination.left + wa.left,
                 top: destination.top + wa.top,
@@ -3043,7 +3259,7 @@ impl Animation {
             unregister_all(&thumbnail.shadow, thumbnail.blur_patch);
         }
 
-        if let Some(wallpaper) = self.wallpaper {
+        for &(wallpaper, _) in &self.wallpaper {
             let _ = unsafe { DwmUnregisterThumbnail(wallpaper) };
         }
 
@@ -3191,7 +3407,8 @@ fn run(receiver: Receiver<Job>) {    let mut overlays: HashMap<isize, isize> = H
             }
 
             let radius = config.border.as_ref().and_then(|b| b.radius).unwrap_or(8.0);
-            if config.shadow.unwrap_or(true) {
+            // Aether: the drawn shadow is off unless `shadow: true` is set (it is darker than the real ones)
+            if config.shadow.unwrap_or(false) {
                 if shadow.as_ref().is_none_or(|shadow| shadow.radius != radius) {
                     if let Some(old) = shadow.take() {
                         old.destroy();
@@ -3204,7 +3421,10 @@ fn run(receiver: Receiver<Job>) {    let mut overlays: HashMap<isize, isize> = H
 
             let blur_due = backdrops
                 .ready()
-                .is_none_or(|blur| blur.taken.elapsed() > BLUR_MAX_AGE);
+                .is_none_or(|blur| {
+                    let max_age = if AETHER_WALL_BLUR.load(Ordering::SeqCst) { BLUR_MAX_AGE_AETHER } else { BLUR_MAX_AGE };
+                    blur.taken.elapsed() > max_age
+                });
             if config.backdrop_blur.unwrap_or(true) && blur_due && blur_job.is_none() {
                 let radius = config.backdrop_blur_radius.unwrap_or(30);
                 let (sender, receiver) = crossbeam_channel::bounded(1);

@@ -196,6 +196,7 @@ impl WindowManager {
         message: SocketMessage,
         mut reply: impl std::io::Write,
     ) -> eyre::Result<()> {
+        self.rebind_lost_virtual_desktop();
         if let Some(virtual_desktop_id) = &self.virtual_desktop_id
             && let Some(id) = current_virtual_desktop()
             && id != *virtual_desktop_id
@@ -379,7 +380,11 @@ impl WindowManager {
                 WindowsApi::left_click();
             }
             SocketMessage::Close => {
-                Window::from(WindowsApi::foreground_window()?).close()?;
+                // Aether: like Hyprland's killactive, never the shell's layers - a closed bar does not come back
+                let hwnd = WindowsApi::foreground_window()?;
+                if crate::hypr::binds::app_window(hwnd) {
+                    Window::from(hwnd).close()?;
+                }
             }
             SocketMessage::Minimize => {
                 Window::from(WindowsApi::foreground_window()?).minimize();

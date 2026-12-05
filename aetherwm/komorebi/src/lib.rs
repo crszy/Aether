@@ -351,6 +351,34 @@ pub fn current_virtual_desktop() -> Option<Vec<u8>> {
     current.map(|current| current.to_vec())
 }
 
+/// Aether: the virtual desktops that exist now (16 bytes each), when Windows lists them
+#[must_use]
+pub fn virtual_desktop_ids() -> Option<Vec<Vec<u8>>> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let read = |path: &str| {
+        hkcu.open_subkey(path)
+            .ok()
+            .and_then(|desktops| desktops.get_raw_value("VirtualDesktopIDs").ok())
+            .map(|value| value.bytes.to_vec())
+    };
+    let bytes = read(&format!(
+        r#"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{}\VirtualDesktops"#,
+        SESSION_ID.load(Ordering::SeqCst)
+    ))
+    .or_else(|| read(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops"))?;
+    if bytes.len() < 16 {
+        return None;
+    }
+    Some(bytes.chunks_exact(16).map(<[u8]>::to_vec).collect())
+}
+
+/// Aether (#9): the desktop komorebi was bound to is gone (deleted, or Explorer made the desktops again with new
+/// IDs). Without this check every event and command was ignored until AetherWM was restarted by hand.
+#[must_use]
+pub fn virtual_desktop_gone(id: &[u8]) -> bool {
+    virtual_desktop_ids().is_some_and(|ids| !ids.iter().any(|desktop| desktop.as_slice() == id))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(untagged)]

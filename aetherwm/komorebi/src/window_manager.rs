@@ -82,6 +82,15 @@ pub fn workspace_focused_recently() -> bool {
         .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(700))
 }
 
+/// Aether: false (Hyprland mode's default) = a workspace switch leaves the pointer where it is
+pub static WARP_ON_WORKSPACE_CHANGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether focusing a window may move the pointer to it now
+// shortcut: timed like workspace_focused_recently, so a focus bind within 700 ms of a switch does not warp either
+pub fn may_warp_cursor() -> bool {
+    WARP_ON_WORKSPACE_CHANGE.load(Ordering::SeqCst) || !workspace_focused_recently()
+}
+
 #[derive(Debug)]
 pub struct WindowManager {
     pub monitors: Ring<Monitor>,
@@ -140,6 +149,19 @@ impl EnforceWorkspaceRuleOp {
 }
 
 impl WindowManager {
+    /// Aether (#9): if the virtual desktop komorebi is bound to no longer exists, bind to the current one,
+    /// instead of ignoring every event and command until a restart
+    pub fn rebind_lost_virtual_desktop(&mut self) {
+        if let Some(bound) = self.virtual_desktop_id.clone()
+            && let Some(current) = current_virtual_desktop()
+            && current != bound
+            && crate::virtual_desktop_gone(&bound)
+        {
+            tracing::info!("virtual desktop {:?} no longer exists, now bound to {:?}", bound, current);
+            self.virtual_desktop_id = Some(current);
+        }
+    }
+
     #[tracing::instrument]
     pub fn new(
         incoming: Receiver<WindowManagerEvent>,
@@ -1125,7 +1147,9 @@ impl WindowManager {
                 let desktop_window = Window::from(WindowsApi::desktop_window()?);
 
                 let rect = self.focused_monitor_size()?;
-                WindowsApi::center_cursor_in_rect(&rect)?;
+                if may_warp_cursor() {
+                    WindowsApi::center_cursor_in_rect(&rect)?;
+                }
 
                 match WindowsApi::raise_and_focus_window(desktop_window.hwnd) {
                     Ok(()) => {}
@@ -3044,7 +3068,9 @@ impl WindowManager {
         if crate::animation::TOGGLE_LIVE_RESIZE.load(std::sync::atomic::Ordering::Relaxed) {
             crate::animation::suppress_movement_animations_after_workspace_switch();
         }
-        self.update_focused_workspace(is_floating_window, true)
+        let result = self.update_focused_workspace(is_floating_window, true);
+        crate::animation::place_pending_floats();
+        result
     }
 
     #[tracing::instrument(skip(self))]
@@ -3074,7 +3100,15 @@ impl WindowManager {
             .ok_or_eyre("there is no floating window")?;
 
         if toggle_float_placement.should_center() {
-            window.center(&work_area, toggle_float_placement.should_resize())?;
+            // Aether: with window animations on, the floated window travels on the overlay with the tiles
+            if !crate::animation::TOGGLE_LIVE_RESIZE.load(std::sync::atomic::Ordering::Relaxed)
+                && crate::animation::workspace::window_animations_enabled()
+            {
+                let rect = window.center_rect(&work_area, toggle_float_placement.should_resize())?;
+                crate::animation::PENDING_FLOATS.lock().push((window.hwnd, rect));
+            } else {
+                window.center(&work_area, toggle_float_placement.should_resize())?;
+            }
         }
         window.focus(self.mouse_follows_focus)?;
 
@@ -3969,6 +4003,23 @@ mod tests {
     use crossbeam_channel::bounded;
     use std::path::PathBuf;
     use uuid::Uuid;
+
+    #[test]
+    fn a_fresh_workspace_switch_keeps_the_pointer_when_asked() {
+        WARP_ON_WORKSPACE_CHANGE.store(false, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = Some(Instant::now());
+        assert!(!may_warp_cursor(), "just switched: the pointer stays");
+
+        WARP_ON_WORKSPACE_CHANGE.store(true, Ordering::SeqCst);
+        assert!(may_warp_cursor(), "komorebi's default keeps following the focus");
+
+        WARP_ON_WORKSPACE_CHANGE.store(false, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = Instant::now().checked_sub(std::time::Duration::from_secs(1));
+        assert!(may_warp_cursor(), "later focus changes warp as before");
+
+        WARP_ON_WORKSPACE_CHANGE.store(true, Ordering::SeqCst);
+        *LAST_WORKSPACE_FOCUS.lock() = None;
+    }
 
     struct TestContext {
         socket_path: Option<PathBuf>,

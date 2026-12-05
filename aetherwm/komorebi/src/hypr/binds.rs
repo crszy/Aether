@@ -33,6 +33,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VSC_TO_VK;
 use windows::Win32::UI::Input::KeyboardAndMouse::MapVirtualKeyW;
 use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
+use windows::Win32::System::Threading::GetCurrentThread;
+use windows::Win32::System::Threading::SetThreadPriority;
+use windows::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL;
 use windows::Win32::UI::WindowsAndMessaging::CallNextHookEx;
 use windows::Win32::UI::WindowsAndMessaging::DispatchMessageW;
 use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
@@ -290,9 +293,30 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
     std::thread::Builder::new()
         .name("hypr-binds-worker".into())
         .spawn(move || {
-            for job in rx {
+            // Spammed Alt+number: every press used to run a full workspace switch in turn, so a burst
+            // queued switches that were already out of date and the screen kept switching (lagging)
+            // after the keys stopped, worse under CPU load. A switch to a fixed workspace followed by
+            // another one is skipped: the last one pressed wins at once, as in Hyprland.
+            let mut pending: std::collections::VecDeque<Job> = std::collections::VecDeque::new();
+            loop {
+                let job = match pending.pop_front() {
+                    Some(job) => job,
+                    None => match rx.recv() {
+                        Ok(job) => job,
+                        Err(_) => break,
+                    },
+                };
+                pending.extend(rx.try_iter());
                 match job {
-                    Job::Run(dispatcher, arg) => run(&wm, &dispatcher, &arg),
+                    Job::Run(dispatcher, arg) => {
+                        let superseded = is_fixed_switch(&dispatcher, &arg)
+                            && matches!(pending.front(), Some(Job::Run(d, a)) if is_fixed_switch(d, a));
+                        if superseded {
+                            tracing::debug!("hypr: skipping workspace {arg}, a newer switch is queued");
+                            continue;
+                        }
+                        run(&wm, &dispatcher, &arg)
+                    }
                     Job::DragEnd(hwnd) => {
                         // komorebi re-tiles / swaps / resizes exactly as after a title-bar drag
                         let window = Window::from(hwnd);
@@ -306,6 +330,9 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
     std::thread::Builder::new()
         .name("hypr-binds-hook".into())
         .spawn(|| unsafe {
+            // Windows calls these hooks on this thread for every key and mouse move in the system: at
+            // normal priority a busy CPU delayed them (all input lagged, Alt+number most of all)
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0);
             let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
             if keyboard.is_err() || mouse.is_err() {
@@ -405,6 +432,12 @@ pub fn exec(command: &str) {
     if let Err(error) = result {
         tracing::warn!("hypr: exec {command}: {error}");
     }
+}
+
+/// `workspace 3` / `workspace name:web`: where it ends up does not depend on the switches before it
+fn is_fixed_switch(dispatcher: &str, arg: &str) -> bool {
+    let arg = arg.trim();
+    dispatcher.trim() == "workspace" && (arg.parse::<u32>().is_ok() || arg.starts_with("name:"))
 }
 
 fn queue(bind: &Bind) {
@@ -532,18 +565,26 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     LRESULT(1)
 }
 
-/// a window bindm may drag: titled, not a tool/no-activate window (the shell's wallpaper, bars, the desktop are not)
-fn draggable(hwnd: isize) -> bool {
+/// not a tool/no-activate window (the shell's wallpaper, bars and panels are)
+fn app_style(ex: isize) -> bool {
     const WS_EX_TOOLWINDOW: isize = 0x80;
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
     const WS_EX_APPWINDOW: isize = 0x40000;
-    let ex = WindowsApi::gwl_ex_style(hwnd).unwrap_or(0) as isize;
-    if ex & WS_EX_NOACTIVATE != 0 || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_APPWINDOW == 0) {
+    ex & WS_EX_NOACTIVATE == 0 && (ex & WS_EX_TOOLWINDOW == 0 || ex & WS_EX_APPWINDOW != 0)
+}
+
+/// a window the user may act on: an app's, neither the shell's surfaces nor the desktop and taskbar
+pub fn app_window(hwnd: isize) -> bool {
+    if !app_style(WindowsApi::gwl_ex_style(hwnd).unwrap_or(0) as isize) {
         return false;
     }
     let class = WindowsApi::real_window_class_w(hwnd).unwrap_or_default();
     !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
-        && !WindowsApi::window_text_w(hwnd).unwrap_or_default().is_empty()
+}
+
+/// a window bindm may drag: an app window with a title
+fn draggable(hwnd: isize) -> bool {
+    app_window(hwnd) && !WindowsApi::window_text_w(hwnd).unwrap_or_default().is_empty()
 }
 
 fn root_window_at(pt: POINT) -> isize {
@@ -651,6 +692,15 @@ mod tests {
         assert_eq!(vk_for("nonsense_key"), None);
         assert_eq!(trigger_for("mouse:272"), Some(Trigger::Button(1)));
         assert_eq!(trigger_for("mouse_down"), Some(Trigger::Wheel(-1)));
+    }
+
+    #[test]
+    fn shell_surfaces_are_not_app_windows() {
+        assert!(!app_style(0x0808_00A8)); // Caelestia's bar and frame
+        assert!(!app_style(0x0808_0080)); // its wallpaper
+        assert!(!app_style(0x80)); // a tool window
+        assert!(app_style(0x100)); // an ordinary window
+        assert!(app_style(0x4_0080)); // a tool window that asks to be treated as an app
     }
 
     #[test]

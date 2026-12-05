@@ -106,6 +106,15 @@ pub fn layout_for(name: &str) -> Option<DefaultLayout> {
     }
 }
 
+/// Hyprland's `cursor:warp_on_change_workspace`: off by default, 1 = on unless `cursor:no_warps`, 2 = always
+pub fn warps_on_workspace_change(conf: &conf::HyprConf) -> bool {
+    match conf.get_i64("cursor:warp_on_change_workspace") {
+        Some(2) => true,
+        Some(1) => conf.get_bool("cursor:no_warps") != Some(true),
+        _ => false,
+    }
+}
+
 /// The config as komorebi operations (gaps, borders, layout on every workspace).
 pub fn apply_messages(conf: &conf::HyprConf, workspaces: &[(usize, usize)]) -> Vec<SocketMessage> {
     let mut out = Vec::new();
@@ -152,6 +161,7 @@ pub fn reload(wm: &Arc<Mutex<WindowManager>>) {
 }
 
 fn load(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
+    crate::window_manager::WARP_ON_WORKSPACE_CHANGE.store(warps_on_workspace_change(conf), std::sync::atomic::Ordering::SeqCst);
     let alt_too = ALT_TOO.load(std::sync::atomic::Ordering::SeqCst);
     let all = if alt_too { binds::with_alt_variants(&conf.binds) } else { conf.binds.clone() };
     let unknown = binds::set_binds(&all);
@@ -221,11 +231,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn warp_on_change_workspace_is_off_unless_the_config_asks() {
+        let warps = |text: &str| warps_on_workspace_change(&conf::HyprConf::parse_str(text, std::path::Path::new(".")));
+        assert!(!warps(""));
+        assert!(!warps("cursor {\n warp_on_change_workspace = 0\n}\n"));
+        assert!(warps("cursor {\n warp_on_change_workspace = 1\n}\n"));
+        assert!(!warps("cursor {\n warp_on_change_workspace = 1\n no_warps = true\n}\n"));
+        assert!(warps("cursor {\n warp_on_change_workspace = 2\n no_warps = true\n}\n"));
+    }
+
+    #[test]
     fn colours() {
         assert_eq!(parse_colour("rgba(33ccffee) rgba(00ff99ee) 45deg"), Some((0x33, 0xcc, 0xff)));
         assert_eq!(parse_colour("rgb(595959)"), Some((0x59, 0x59, 0x59)));
         assert_eq!(parse_colour("0xee33ccff"), Some((0x33, 0xcc, 0xff)));
         assert_eq!(parse_colour("nonsense"), None);
+    }
+
+    #[test]
+    fn games_are_never_tiled() {
+        assert!(is_game("TankWindowClass", "C:/Program Files (x86)/Overwatch/_retail_/Overwatch.exe"));
+        assert!(is_game("Whatever", r"D:\SteamLibrary\steamapps\common\Game\game.exe"));
+        assert!(is_game("UnrealWindow", "C:/x.exe"));
+        assert!(!is_game("Chrome_WidgetWin_1", "C:/Program Files/Discord/Discord.exe"));
+        assert!(!is_game("Qt5QWindowIcon", r"C:\Program Files (x86)\Battle.net\Battle.net.exe"));
     }
 
     #[test]
@@ -237,7 +266,7 @@ mod tests {
         assert!(text.contains("WorkspacePadding"));
         assert!(text.contains("BSP"));
         assert!(text.contains("BorderWidth"));
-        assert_eq!(messages.len(), 3 * 2 + 3);
+        assert_eq!(messages.len(), 3 * 2 + 2 + 4); // gaps+layout per workspace, border on/width, active colour on 4 kinds
     }
 }
 
@@ -297,7 +326,7 @@ fn empty_layout_options() -> crate::core::LayoutOptions {
 fn apply_dwindle(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
     let split = conf.get_f64("dwindle:force_split").unwrap_or(0.0).clamp(0.0, 2.0) as u8;
     crate::animation::FORCE_SPLIT.store(split, std::sync::atomic::Ordering::Relaxed);
-    let live = conf.get_bool("aether:toggle_live_resize").unwrap_or(true);
+    let live = conf.get_bool("aether:toggle_live_resize").unwrap_or(false);
     crate::animation::TOGGLE_LIVE_RESIZE.store(live, std::sync::atomic::Ordering::Relaxed);
     if conf.get_bool("aether:desktop_window").unwrap_or(true) { crate::progman::ensure(); }
     let layout = conf.get("general:layout").unwrap_or("dwindle").trim().to_string();
@@ -602,6 +631,39 @@ pub fn is_splash(hwnd: isize) -> bool {
         let (mw, mh) = ((m.right - m.left) as i64, (m.bottom - m.top) as i64);
         w > 0 && hgt > 0 && w * 4 < mw * 3 && hgt * 4 < mh * 3
     }
+}
+
+/// A game window (engine window class, or an exe in a game library folder): AetherWM never tiles these.
+pub fn is_game(class: &str, path: &str) -> bool {
+    const CLASSES: [&str; 8] = [
+        "TankWindowClass",   // Blizzard (Overwatch, Diablo, WoW)
+        "UnrealWindow",      // Unreal Engine (Fortnite, Valorant, ...)
+        "UnityWndClass",     // Unity
+        "Valve001",          // Source / Source 2 (CS2, Dota 2)
+        "SDL_app",           // SDL games (many Steam ports)
+        "CryENGINE",
+        "RiotWindowClass",   // League of Legends in-game
+        "LaunchUnrealUWindowsClient",
+    ];
+    if CLASSES.contains(&class) {
+        return true;
+    }
+    let p = path.to_ascii_lowercase().replace('/', "\\");
+    const FOLDERS: [&str; 7] = [
+        "\\steamapps\\common\\",
+        "\\epic games\\",
+        "\\riot games\\",
+        "\\xboxgames\\",
+        "\\_retail_\\",       // Blizzard games (Overwatch\_retail_\Overwatch.exe)
+        "\\gog galaxy\\games\\",
+        "\\ea games\\",
+    ];
+    if FOLDERS.iter().any(|f| p.contains(f)) {
+        return true;
+    }
+    const EXES: [&str; 2] = ["robloxplayerbeta.exe", "minecraft.exe"];
+    let exe = p.rsplit('\\').next().unwrap_or("");
+    EXES.contains(&exe)
 }
 
 pub fn leave_alone(hwnd: isize) -> bool {

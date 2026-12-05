@@ -218,7 +218,7 @@ impl Model {
         self.monitors
             .get(monitor)
             .and_then(|m| m.workspace_names.get(workspace).cloned().flatten())
-            .unwrap_or_else(|| workspace_id(monitor, workspace).to_string())
+            .unwrap_or_else(|| (workspace + 1).to_string())
     }
 
     fn client(&self, hwnd: i64) -> Option<&Client> {
@@ -844,7 +844,7 @@ mod tests {
         // focused container 1 on the focused workspace (unless a client of ours is in the foreground)
         assert!(m.active == Some(255) || m.clients.iter().any(|c| Some(c.hwnd) == m.active));
         assert_eq!(m.ws_name(0, 1), "web");
-        assert_eq!(m.ws_name(1, 1), "12");
+        assert_eq!(m.ws_name(1, 1), "2");
         // live: focused ones + ones with windows
         assert_eq!(m.live_workspaces(), vec![(0, 0), (1, 0), (1, 1)]);
         let ws = m.workspaces_json();
@@ -870,11 +870,11 @@ mod tests {
             json!({ "windows": {"focused": 0, "elements": [ {"hwnd": 400, "title": "New", "exe": "wt.exe", "rect": {"left": 0, "top": 0, "right": 5, "bottom": 5}} ]} }));
         let new = Model::from_state(&s);
         let e = events_between(&old, &new);
-        assert!(e.contains(&"openwindow>>190,11,wt,New".to_string()), "{e:?}");
+        assert!(e.contains(&"openwindow>>190,1,wt,New".to_string()), "{e:?}");
         assert!(e.contains(&"closewindow>>ff".to_string()), "{e:?}");
         assert!(e.contains(&"windowtitlev2>>64,Discord - #general".to_string()), "{e:?}");
-        assert!(e.contains(&"workspace>>11".to_string()), "{e:?}");
-        assert!(e.contains(&"workspacev2>>11,11".to_string()), "{e:?}");
+        assert!(e.contains(&"workspace>>1".to_string()), "{e:?}");
+        assert!(e.contains(&"workspacev2>>11,1".to_string()), "{e:?}");
         assert!(events_between(&new, &new).is_empty());
     }
 

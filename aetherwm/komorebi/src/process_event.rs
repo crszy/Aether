@@ -178,6 +178,7 @@ impl WindowManager {
             }
         }
 
+        self.rebind_lost_virtual_desktop();
         let mut last_known_virtual_desktop_id = CURRENT_VIRTUAL_DESKTOP.lock();
 
         if let Some(virtual_desktop_id) = &self.virtual_desktop_id {
