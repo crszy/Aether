@@ -78,7 +78,8 @@ function transform(rel, t) {
     // no polkit on Windows (UAC asks itself)
     if (rel === "Services/PolkitService.qml")
         t = t.replace("readonly property bool polkitAvailable: !disablePolkitIntegration", "readonly property bool polkitAvailable: false // Windows");
-    // upstream's agent file has no imports; the PolkitAgent stub lives in the Quickshell.Services.Polkit shim
+    // L.common drops Polkit imports, but this file is only `PolkitAgent {}`: put it back, the
+    // Quickshell.Services.Polkit shim has a PolkitAgent stand-in
     if (rel === "Services/PolkitAgentInstance.qml" && !t.includes("import Quickshell.Services.Polkit"))
         t = "import Quickshell.Services.Polkit\n\n" + t;
     // no compositor blur on Windows (the attached BackgroundEffect does not exist)
