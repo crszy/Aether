@@ -62,6 +62,17 @@ namespace AetherSetup
                 }
                 // not an install we know: the normal setup asks where to put it
             }
+            // AetherSetup.exe --silent [--location <folder>]: no window at all (winget, scripts). Start Menu shortcuts,
+            // no desktop icon, no autostart, AetherWM left off, and Aether is not started. Without --location it goes
+            // where Aether already is (an upgrade), else the default folder. Exit code 0 = installed.
+            if (args.Length >= 1 && (args[0] == "--silent" || args[0] == "/S" || args[0] == "/silent"))
+            {
+                string loc = null;
+                for (int i = 1; i + 1 < args.Length; i++)
+                    if (args[i] == "--location") loc = args[i + 1];
+                Environment.ExitCode = SplashForm.Silent(loc);
+                return;
+            }
             // the real setup: unpack to a temp folder behind a splash, then run setup-ui (QML) with that folder's
             // own Quickshell. "--classic" (or the QML setup failing to start) = the plain form below.
             if (args.Length == 1 && args[0] == "--classic")
@@ -229,8 +240,50 @@ namespace AetherSetup
     {
         string message = "Getting everything ready…";
 
+        bool silent; // --silent: never shown, so nothing to update on screen
+
+        // --silent: unpack to temp, then the same Install the setup window's plan runs, with fixed choices
+        public static int Silent(string target)
+        {
+            if (string.IsNullOrEmpty(target))
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Paths.UninstallKey))
+                {
+                    string had = k == null ? null : k.GetValue("InstallLocation") as string;
+                    if (!string.IsNullOrEmpty(had) && Paths.IsAetherInstall(had))
+                        target = had;
+                }
+            }
+            if (string.IsNullOrEmpty(target))
+                target = Paths.DefaultDir();
+            SplashForm f = new SplashForm();
+            f.silent = true;
+            string plan = Path.Combine(Path.GetTempPath(), "aether-silent-plan-" + DateTime.Now.Ticks + ".json");
+            try
+            {
+                f.temp = Path.Combine(Path.GetTempPath(), "AetherSetup-" + DateTime.Now.Ticks);
+                SetupForm.Unpack(f.temp, null);
+                File.WriteAllText(plan, "{\"target\":" + Paths.Json(Path.GetFullPath(target)) +
+                    ",\"startMenu\":true,\"desktop\":false,\"autostart\":false,\"tiling\":false}");
+                f.Install(plan);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "AetherSetup-silent.log"), ex.ToString()); } catch (Exception) { }
+                return 1;
+            }
+            finally
+            {
+                try { File.Delete(plan); } catch (Exception) { }
+                try { if (f.temp != null && Directory.Exists(f.temp)) Directory.Delete(f.temp, true); } catch (Exception) { }
+            }
+        }
+
         void Say(string text)
         {
+            if (silent)
+                return;
             message = text;
             BeginInvoke((MethodInvoker)delegate { Show(); Invalidate(); });
         }
@@ -265,13 +318,17 @@ namespace AetherSetup
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c start \"AetherWM\" powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" +
                     Path.Combine(target, "extras", "aether-tiling", "build-aether-tiling.ps1") + "\" -Yes") { UseShellExecute = false });
 
-            Say("Starting Aether…");
-            Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
+            if (!silent)
+            {
+                Say("Starting Aether…");
+                Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
+            }
 
             // the previous install (only if it really was one) goes once Aether is running from the new one
             if (old != null && Paths.IsAetherInstall(old))
                 try { Directory.Delete(old, true); } catch (Exception) { }
-            Thread.Sleep(1500);
+            if (!silent)
+                Thread.Sleep(1500);
         }
 
         // stops Aether in target, moves the old install aside (returned, or null) and the unpacked temp copy into its

@@ -66,7 +66,7 @@ Copy-Item "$wmBuild\aetherwm.exe", "$wmBuild\aetherwmc.exe" "$tiling\bin\"
 
 # 5. source of the compiled parts (GPL / LGPL: the QML is already source; these are the C++ pieces)
 $srcOut = "$dist\source"
-robocopy "$root\quickshell-windows" "$srcOut\quickshell-windows" /E /NFL /NDL /NJH /NJS /NP /XD "$root\quickshell-windows\build" "$root\quickshell-windows\.git" /XF *.pdb *.obj | Out-Null
+robocopy "$root\quickshell-windows" "$srcOut\quickshell-windows" /E /NFL /NDL /NJH /NJS /NP /XD "$root\quickshell-windows\build" "$root\quickshell-windows\.git" /XF *.pdb *.obj *.before-* | Out-Null
 robocopy "$root\dotfiles\caelestia-shell-win\plugin" "$srcOut\caelestia-plugin" /E /NFL /NDL /NJH /NJS /NP | Out-Null
 robocopy "$root\dotfiles\caelestia-launcher" "$srcOut\caelestia-launcher" *.cpp *.bat /NFL /NDL /NJH /NJS /NP | Out-Null
 Copy-Item "$here\AetherSetup.cs" "$srcOut\" -ErrorAction SilentlyContinue
