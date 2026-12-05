@@ -465,7 +465,7 @@ namespace AetherSetup
         public const string AppName = "Aether Shell"; // not "Aether": another program uses that name
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell"; // not "Aether": another program uses it
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public const string Version = "2.4.0";        // this build; releases are tagged v<Version> on GitHub
+        public const string Version = "2.4.1";        // this build; releases are tagged v<Version> on GitHub
         public const string Repo = "crszy/Aether";    // where AetherUpdate.exe looks for new releases
 
         // a folder that really is an Aether install (the only kind setup replaces or uninstall removes)
