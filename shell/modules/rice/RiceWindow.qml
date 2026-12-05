@@ -420,6 +420,67 @@ FloatingWindow {
             UserExt.scanConfigs();
         }
     }
+    // port a Linux shell (assets/port-shell.ps1): get it like installConfig, apply the Windows fixes every shell needs,
+    // compile every QML file and list what still fails. A config already here (name, no source) is fixed + checked again.
+    property string portStatus: ""
+    property var portFails: []       // ["file :: error", ...] from the last port's check
+    property string portDone: ""     // the config the last port made ("" = none / failed)
+    function portShell(source: string, name: string): void {
+        source = String(source ?? "").trim();
+        name = String(name ?? "").trim();
+        if ((!source && !name) || portProc.running)
+            return;
+        const args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/port-shell.ps1")];
+        if (launcher)
+            args.push("-Launcher", launcher);
+        if (/^https?:\/\//.test(source))
+            args.push("-Url", source);
+        else if (source)
+            args.push("-Folder", source);
+        if (name)
+            args.push("-Name", name);
+        portStatus = "Porting…";
+        portFails = [];
+        portDone = "";
+        portProc.last = "";
+        portProc.fails = [];
+        portProc.target = source ? "" : name;
+        portProc.command = args;
+        portProc.running = true;
+    }
+    Process {
+        id: portProc
+
+        property string last: ""
+        property string check: ""
+        property string target: ""   // the config being ported again ("" = a new one)
+        property var fails: []
+        stdout: SplitParser {
+            onRead: line => {
+                if (!line.trim())
+                    return;
+                if (line.startsWith("PORT FAIL "))
+                    portProc.fails = portProc.fails.concat([line.slice(10)]);
+                else if (line.startsWith("PORT CHECK "))
+                    portProc.check = line.slice(11);
+                else if (/^(OK|ERROR) /.test(line))
+                    portProc.last = line;
+                else
+                    win.portStatus = line;
+            }
+        }
+        onExited: {
+            const ok = /^OK (.+)$/.exec(last);
+            win.portFails = fails;
+            win.portDone = ok ? ok[1] : "";
+            win.portStatus = ok ? (fails.length ? `Ported "${ok[1]}" - ${check}: the files below need a hand (the rest is fixed). Run it from the list above`
+                    : `Ported "${ok[1]}" - ${check || "not checked"}. Press Run on it above (Super+Escape comes back to Aether)`)
+                : (last.replace(/^ERROR /, "Didn't work: ") || "Didn't work");
+            check = "";
+            win.configsTick++;
+            UserExt.scanConfigs();
+        }
+    }
     readonly property var current: tabs.find(t => t.id === tab) ?? tabs[0]
 
     // ---- looks: one click sets every piece (the "what should Aether look like" cards)
@@ -1419,6 +1480,12 @@ FloatingWindow {
                                         text: "Update"
                                         onClicked: win.updateConfig(cfgRow.modelData)
                                     }
+                                    GlassButton {   // Windows fixes + a compile check again (a Linux shell, or after editing)
+                                        visible: !cfgRow.ours && !cfgRow.isRunning
+                                        icon: portProc.running && portProc.target === cfgRow.modelData ? "hourglass_top" : "build"
+                                        text: "Port"
+                                        onClicked: win.portShell("", cfgRow.modelData)
+                                    }
                                     GlassButton {
                                         visible: cfgRow.modelData !== "ryoku" && !cfgRow.isRunning && !!win.launcher
                                         icon: "play_arrow"
@@ -1465,6 +1532,42 @@ FloatingWindow {
                                     text: installProc.running ? "Getting it…" : "Install"
                                     onClicked: if (!installProc.running) win.installConfig(linkField.text, nameField.text)
                                 }
+                            }
+                        }
+                        PanelRow {
+                            label: "Port a Linux shell"
+                            hint: win.portStatus || "Like Get, then Aether makes it Windows-ready: the fixes every Quickshell shell needs (home and temp folders, file links, Linux-only layer and mkdir calls, Qt name clashes), then it compiles every QML file and lists what still needs a hand. A GitHub link, a git or .zip link, or a folder on this PC"
+                            RowLayout {
+                                spacing: 6
+                                GlassField {
+                                    id: portField
+                                    implicitWidth: Math.min(360, page.width * 0.3)
+                                    placeholder: "https://github.com/someone/their-shell or C:\\path"
+                                    onCommitted: v => win.portShell(v, portNameField.text)
+                                }
+                                GlassField {
+                                    id: portNameField
+                                    implicitWidth: 120
+                                    placeholder: "name (optional)"
+                                    onCommitted: v => win.portShell(portField.text, v)
+                                }
+                                GlassButton {
+                                    highlighted: true
+                                    icon: portProc.running ? "hourglass_top" : "build"
+                                    text: portProc.running ? "Porting…" : "Port"
+                                    onClicked: win.portShell(portField.text, portNameField.text)
+                                }
+                            }
+                        }
+                        PanelRow {
+                            visible: win.portFails.length > 0
+                            label: `Still failing in ${win.portDone || "the port"}`
+                            hint: win.portFails.slice(0, 12).join("\n") + (win.portFails.length > 12 ? `\n… and ${win.portFails.length - 12} more in the report` : "")
+                            GlassButton {
+                                visible: !!win.portDone
+                                icon: "description"
+                                text: "Report"
+                                onClicked: Qt.openUrlExternally("file:///" + `${win.qsConfigDir}/${win.portDone}/.aether/port-check.txt`)
                             }
                         }
                         PanelRow {

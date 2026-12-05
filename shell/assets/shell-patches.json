@@ -29,6 +29,18 @@
           "find": "ShellRoot {\n    id: root\n",
           "replace": "ShellRoot {\n    id: root\n\n    AetherWallpaper {} // Aether (Windows): your Aether wallpaper under it\n",
           "why": "your Aether wallpaper under it"
+        },
+        {
+          "file": "modules/frame/ScreenFrame.qml",
+          "find": "    readonly property alias baseThickness: frameContent.thickness\n",
+          "replace": "    readonly property alias baseThickness: frameContent.baseThickness\n",
+          "why": "the screen frame loads (its alias pointed at a property this Qt can't alias)"
+        },
+        {
+          "file": "modules/frame/ScreenFrame.qml",
+          "find": "    readonly property alias actualFrameSize: frameContent.actualFrameSize\n",
+          "replace": "    readonly property int actualFrameSize: frameEnabled ? thickness : 0\n",
+          "why": "the screen frame's size works out without the broken alias"
         }
       ],
       "keybinds": [

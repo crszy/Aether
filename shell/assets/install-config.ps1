@@ -236,15 +236,20 @@ try {
         $sourceFile = Join-Path $dest '.aether\source.json'
         if (-not $Name -or -not (Test-Path $sourceFile)) { Fail "$Name was not installed from a link - nothing to update from" }
         $source = Get-Content $sourceFile -Raw | ConvertFrom-Json
+        # ported with port-shell.ps1: its Windows fixes again on the new version
+        $ported = Test-Path (Join-Path $dest '.aether\port.json')
+        if ($ported) { . (Join-Path $PSScriptRoot 'port-fixes.ps1') }
         if ($source.kind -eq 'git') {
             if (-not (Get-Git)) { Fail "This config is a git clone and git could not be installed" }
             Write-Output "git pull"
             Restore-Replaced $dest $source.url
             if ((Run-Git @('-C', $dest, 'pull', '--ff-only', '--autostash')) -ne 0) { Fail "git pull failed - your changes are untouched" }
             Apply-Patches $dest $source.url
+            if ($ported) { [void](Port-Fixes $dest) }
         } else {
             $got = Fetch $source.url $tmp $false
             Apply-Patches $got.dir $source.url
+            if ($ported) { [void](Port-Fixes $got.dir) }
             Merge-In $got.dir $Name
         }
         Write-Output "OK $Name"

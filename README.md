@@ -59,6 +59,11 @@ project; on Windows they come with your wallpaper and colours.
   </tr>
 </table>
 
+**Port your own.** Aether settings › Quickshell configs › *Port a Linux shell*: paste a GitHub link (or pick a
+folder) of any Quickshell shell. Aether gets it, applies the Windows fixes every Linux shell needs, compiles every QML
+file and lists anything that still needs a hand. It runs as its own config; Super+Escape comes back to Aether. By hand:
+`shell\assets\port-shell.ps1 -Url <link> [-Name <name>]`.
+
 ## ✦ What's new in 2.4
 
 - **Radial menu** (opt-in, `Ctrl+Alt+Space`): a pie menu around the mouse in the spirit of
