@@ -227,15 +227,32 @@ PageScroll {
             current: page.cfg.notchColor
             onChosen: v => page.cfg.notchColor = v
         }
-        Btn {
-            visible: !page.cfg.notch
-            text: "Put the notch in the middle of the bar"
-            sym: "add"
-            onClicked: page.cfg.addWidget("notch", "center")
+        ToggleRow {
+            label: "Hang from the top edge"
+            desc: "On: the middle of the bar hangs from the screen edge like a notch. Off: it floats as a pill like the rest"
+            checked: page.cfg.style === "notch"
+            onToggled: v => page.cfg.style = v ? "notch" : "islands"
+        }
+        Row {
+            spacing: 10
+            Btn {
+                visible: !page.cfg.notch
+                text: "Put the notch in the middle of the bar"
+                sym: "add"
+                onClicked: page.cfg.addWidget("notch", "center")
+            }
+            Btn {
+                visible: page.cfg.notch || page.cfg.style === "notch"
+                text: "Remove the notch"
+                sym: "delete"
+                variant: "outlined"
+                onClicked: page.cfg.removeNotch()
+            }
         }
         ToggleRow { visible: page.cfg.notch; label: "On every screen"; desc: "Off: only the main screen"; checked: page.cfg.notchAll; onToggled: v => page.cfg.notchAll = v }
         ToggleRow { visible: page.cfg.notch; label: "Notifications drop out of it"; desc: "A banner for a few seconds (not in do not disturb)"; checked: page.cfg.notchBanner; onToggled: v => page.cfg.notchBanner = v }
         PickRow {
+            visible: page.cfg.notch
             label: "Its panel's tabs"
             all: [{ id: "media", name: "Media" }, { id: "today", name: "Today" }, { id: "walls", name: "Wallpapers" }, { id: "weather", name: "Weather" }]
             chosen: page.cfg.notchTabs

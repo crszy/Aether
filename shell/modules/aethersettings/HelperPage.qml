@@ -514,7 +514,7 @@ PageScroll {
         const t = AetherSettings.pending;
         AetherSettings.pending = "";
         ask(t);
-    } else
+    } else if (!Prefs.vsMenu)            // the VS menu keeps the keys (Q E A D); click the box to type
         Qt.callLater(input.focusInput)
     Connections {
         target: AetherSettings

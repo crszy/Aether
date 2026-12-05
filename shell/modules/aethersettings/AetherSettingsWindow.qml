@@ -11,12 +11,49 @@ import QtQuick.Effects
 import qs.modules.aether as Ae
 import QtMultimedia
 import "catalog.js" as Cat
+import "atlas.js" as A
 
 FloatingWindow {
     id: win
 
     property string startTab: ""
     property bool closing: false
+
+    // ── the Atlas opening / closing (atlas.js; the preview on Look > This panel runs the same timeline) ──
+    // phase: open (splash card, then the card springs out into the window) | idle | close (fold to a circle)
+    property string phase: "idle"
+    property real clock: 0
+    property bool splashNow: true
+    readonly property var geomOpts: ({ splash: splashNow, splashLen: Prefs.splashLen, bounce: Prefs.bounce,
+        W: width, H: height, R: Prefs.winRadius })
+    readonly property var g: phase === "open" ? A.openGeom(clock, geomOpts) : phase === "close" ? A.closeGeom(clock, geomOpts)
+        : ({ done: true, w: width, h: height, r: Prefs.winRadius, cardA: 1, splashOp: 0, splashScale: 1, bodyOp: 1,
+            bodyScale: 1, railOff: 0, headOff: 0, pageOff: 0 })
+    FrameAnimation {
+        running: win.phase !== "idle"
+        onTriggered: {
+            win.clock += frameTime * Prefs.motionSpeed;
+            if (win.g.done) {
+                if (win.phase === "close")
+                    win.visible = false;
+                win.phase = "idle";
+            }
+        }
+    }
+    // the splash follows its own setting (Look > This panel > Splash), not Reduce motion: Performance mode turns
+    // Reduce motion on, and this runs for a moment only when the window opens
+    function startOpen(forceSplash) {
+        splashNow = forceSplash === true || Prefs.splashMode === "always" || (Prefs.splashMode === "first" && !Prefs.splashSeen);
+        Prefs.splashSeen = true;
+        clock = 0;
+        phase = "open";
+        if (splashNow)
+            splash.replay();
+    }
+    // "Play on this window" on Look > This panel
+    function replay() {
+        startOpen(true);
+    }
 
     // desktop-widget editing happens on the desktop itself: get out of the way the moment edit mode starts
     Connections {
@@ -91,7 +128,12 @@ FloatingWindow {
         if (closing)
             return;
         closing = true;
-        visible = false;
+        if (Prefs.closeAnim && visible) {
+            clock = 0;
+            phase = "close";
+        } else {
+            visible = false;
+        }
     }
     // a page inside this window can ask it to get out of the way (Noctalia's desktop-widget edit button does)
     function closeRequested() {
@@ -104,12 +146,66 @@ FloatingWindow {
         Win.WindowFrame.hideTitleBar(w);
         Win.WindowFrame.setTopmost(w, Cae.WinSettings.nexusTopmost);
         Win.WindowFrame.bringToFront(w);
+        applyCapture();
+    }
+    // the VS menu's liquid glass reads the screen behind the window: the window itself stays out of that capture.
+    // (It also leaves it out of screenshots and screen sharing while that menu is open, Panel > Live glass turns it off.)
+    function applyCapture() {
+        const w = frame.Window.window;
+        if (w)
+            Win.WindowFrame.excludeFromCapture(w, Prefs.vsMenu && Prefs.liqLive);
     }
     // the search box is the first thing anyone types into, so it starts focused (was click-to-focus only,
     // which made the window look like its search did nothing)
+    // (not in the VS menu: there the window keeps the keys, so Q E A D work the moment it opens)
     function focusSearch() {
-        if (visible)
+        if (!visible)
+            return;
+        if (Prefs.vsMenu)
+            frame.forceActiveFocus();
+        else
             search.focusInput();
+    }
+
+    // ── the command keys, shared by the keyboard (Shortcuts below) and the VS menu's clickable keycaps ──
+    function navSection(d) {
+        const n = Cat.groups.length;
+        go(Cat.groups[(cur.groupIdx + d + n) % n].id, "");
+        keepKeys();
+    }
+    // a page that focuses its own text box on open would swallow the next Q / E / A / D: take the keys back
+    function keepKeys() {
+        if (Prefs.vsMenu)
+            Qt.callLater(() => frame.forceActiveFocus());
+    }
+    function navTab(d) {
+        const ts = curGroup.tabs;
+        if (ts.length < 2)
+            return navSection(d);          // one-tab section: the tab keys move on to the next section
+        go(curGroup.id, ts[(cur.tabIdx + d + ts.length) % ts.length].id);
+        keepKeys();
+    }
+    function navSearch() {
+        search.focusInput();
+    }
+    // Back, one step at a time: put a held bar widget back, then leave the search, then the section's first tab,
+    // then home; on home (the main menu) it closes the window.
+    function navBack() {
+        if (Cae.BarLayout.heldId !== "")
+            Cae.BarLayout.cancelHeld();
+        else if (query !== "" || search.text !== "") {
+            search.text = "";
+            frame.forceActiveFocus();
+        } else if (frame.Window.activeFocusItem && frame.Window.activeFocusItem.cursorPosition !== undefined)
+            frame.forceActiveFocus();      // out of any text field first
+        else if (cur.tabIdx > 0) {
+            go(curGroup.id, "");
+            keepKeys();
+        } else if (curIdx !== 0) {
+            show(0);
+            keepKeys();
+        } else
+            close();
     }
 
     title: "Aether settings — " + cur.name
@@ -130,6 +226,7 @@ FloatingWindow {
         }
         Qt.callLater(applyFrame);
         Qt.callLater(focusSearch);   // the window is created already visible, so onVisibleChanged never fires
+        startOpen(false);
     }
     Component.onDestruction: Prefs.shown = false
     onVisibleChanged: if (visible) {
@@ -142,53 +239,258 @@ FloatingWindow {
         function onNexusTopmostChanged() { win.applyFrame(); }
     }
 
+    // glass: the same surface colour, just not solid - the desktop (or the video under it) shows through
+    readonly property color bg: Prefs.glass ? M3.alpha(M3.surface, Math.max(0.15, Math.min(0.95, Prefs.glassTint))) : M3.surface
+
+    // the card that springs open (a circle -> the splash card -> the whole window) and folds back on close
+    Rectangle {
+        id: card
+        visible: win.phase !== "idle"
+        anchors.centerIn: parent
+        width: Math.max(0, win.g.w)
+        height: Math.max(0, win.g.h)
+        radius: Math.min(win.g.r, width / 2, height / 2)
+        color: win.bg
+        border.width: 1
+        border.color: M3.edge
+        opacity: win.g.cardA
+        clip: true
+        // a faint wash of the accent from the top, like the splash's glow
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            opacity: win.g.splashOp * 0.6
+            gradient: Gradient {
+                GradientStop { position: 0; color: M3.alpha(M3.primary, 0.10) }
+                GradientStop { position: 0.6; color: M3.alpha(M3.primary, 0) }
+            }
+        }
+    }
+    SplashCard {
+        id: splash
+        anchors.centerIn: parent
+        visible: opacity > 0.001 && win.phase === "open" && win.splashNow
+        opacity: win.g.splashOp
+        scale: win.g.splashScale
+        t: win.g.splashT === undefined ? 0 : win.g.splashT
+        accent: M3.primary
+    }
+
     Rectangle {
         id: frame
         anchors.fill: parent
-        radius: 22
-        // glass: the same surface colour, just not solid - the desktop (or the video under it) shows through
-        color: Prefs.glass ? M3.alpha(M3.surface, Math.max(0.15, Math.min(0.95, Prefs.glassTint))) : M3.surface
+        radius: Prefs.winRadius
+        color: win.phase !== "idle" ? "transparent"
+            : Prefs.vsMenu ? "transparent" : win.bg
         border.width: 1
-        border.color: M3.alpha(M3.outlineVariant, 0.6)
+        border.color: win.phase === "idle" ? (M3.atlas ? M3.edge : M3.alpha(M3.outlineVariant, 0.6)) : "transparent"
+        opacity: win.g.bodyOp
+        scale: win.g.bodyScale
         clip: true
         focus: true
-        // Escape: first put back a widget picked up in Bar layout (there is no Shortcut for it, so nothing
-        // competes with this), then clear the search, then close. One key, one meaning at a time.
-        Keys.onEscapePressed: Cae.BarLayout.heldId !== "" ? Cae.BarLayout.cancelHeld()
-            : win.query !== "" ? (search.text = "") : win.close()
+        // Escape is a window Shortcut now (win.navBack, below): it works wherever the focus is, text fields included.
 
         readonly property int railW: 96
+
+        // ── the fighting-game select screen (Prefs.vsMenu): VsBack under the pages, VsFront over them ──
+        readonly property bool vs: Prefs.vsMenu
+        readonly property real vsLeftW: Math.round(Math.max(300, width * 0.30))
+        readonly property real vsPageX: vsLeftW + 40 + 56
+        // depth: where the mouse is, -1..1 on both axes, eased so the layers float after it
+        property real px: 0
+        property real py: 0
+        Behavior on px { SmoothedAnimation { velocity: 2.2 } }
+        Behavior on py { SmoothedAnimation { velocity: 2.2 } }
+        HoverHandler {
+            enabled: frame.vs && Prefs.vsDepth
+            onPointChanged: {
+                frame.px = Math.max(-1, Math.min(1, point.position.x / frame.width * 2 - 1));
+                frame.py = Math.max(-1, Math.min(1, point.position.y / frame.height * 2 - 1));
+            }
+            onHoveredChanged: if (!hovered) { frame.px = 0; frame.py = 0; }
+        }
+        // Q / E: section, A / D: tab, Ctrl+F: search, Esc: back. Window shortcuts, so they work whatever has the
+        // focus; a text field still gets its own letters (it claims printable keys before any shortcut does).
+        Shortcut { sequences: ["Q"]; enabled: frame.vs; onActivated: win.navSection(-1) }
+        Shortcut { sequences: ["E"]; enabled: frame.vs; onActivated: win.navSection(1) }
+        Shortcut { sequences: ["A"]; enabled: frame.vs; onActivated: win.navTab(-1) }
+        Shortcut { sequences: ["D"]; enabled: frame.vs; onActivated: win.navTab(1) }
+        Shortcut { sequences: ["Ctrl+F"]; onActivated: win.navSearch() }
+        Shortcut { sequences: ["Esc"]; onActivated: win.navBack() }
+        Shortcut { sequences: ["F2"]; onActivated: Prefs.setVsMenu(!Prefs.vsMenu) }   // classic <-> select screen
+        // the window is left out of screen capture while the live glass is on: this saves what it shows, to check it
+        Shortcut {
+            sequences: ["Ctrl+Shift+F12"]
+            onActivated: frame.grabToImage(r => r.saveToFile(((Quickshell.env("TEMP") || "C:/Temp") + "/aether-settings-shot.png").split("\\").join("/")))
+        }
 
         StarField {
             anchors.fill: parent
             count: 14
-            running: Prefs.stars && !Prefs.reduceMotion && win.visible
-            visible: Prefs.stars && !Prefs.reduceMotion
+            running: visible && win.visible
+            visible: Prefs.stars && !Prefs.reduceMotion && !frame.vs
             opacity: 0.55
         }
 
-        // Your own video behind the pages (Panel page -> Background video). Loaded only when a path is set and
-        // motion is not reduced; the scrim under it keeps text readable over bright footage.
-        Video {
-            id: bgVideo
+        // what the VS menu's liquid glass bends: the screen BEHIND the window, live. The window is left out of screen
+        // capture (WDA_EXCLUDEFROMCAPTURE, applyFrame), so a capture of its monitor shows what is underneath it; that
+        // capture, cut to where the window is, is the backdrop the glass refracts every frame - the windows, icons and
+        // wallpaper really behind it. (Apple's glass works the same way: it samples the layers under it.) Under the
+        // capture, the wallpaper at the same spot, for the moment before the first frame. Your video, if one is set,
+        // replaces both (Panel > Background video).
+        Item {
+            id: bgLayer
             anchors.fill: parent
-            visible: Prefs.bgVideo.length > 0 && !Prefs.reduceMotion
-            source: visible ? "file:///" + Prefs.bgVideo.split("\\").join("/") : ""
-            loops: MediaPlayer.Infinite
-            muted: true
-            autoPlay: true
-            fillMode: VideoOutput.PreserveAspectCrop
+            readonly property var qw: frame.Window.window
+            // the window's monitor as Qt's screen info (what ScreenCapture takes), found by name from Quickshell's screen
+            readonly property var scr: {
+                const all = Qt.application.screens, nm = win.screen ? win.screen.name : "";
+                for (let i = 0; i < all.length; i++)
+                    if (all[i].name === nm)
+                        return all[i];
+                return all.length ? all[0] : null;
+            }
+            // the window's top-left on its monitor (logical px); the backdrop is the monitor, shifted by that
+            readonly property real sx: qw && scr ? qw.x - scr.virtualX : 0
+            readonly property real sy: qw && scr ? qw.y - scr.virtualY : 0
+            readonly property real sw: scr ? scr.width : frame.width
+            readonly property real sh: scr ? scr.height : frame.height
+            readonly property bool live: frame.vs && Prefs.liqLive && !bgVideo.visible && win.visible
+            Image {
+                id: wallImg
+                visible: frame.vs && !bgVideo.visible && status === Image.Ready
+                x: -bgLayer.sx
+                y: -bgLayer.sy
+                width: bgLayer.sw
+                height: bgLayer.sh
+                source: frame.vs && Cae.Wallpapers.current ? "file:///" + String(Cae.Wallpapers.current).split("\\").join("/") : ""
+                sourceSize.width: 1920
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+            }
+            CaptureSession {
+                screenCapture: ScreenCapture {
+                    id: cap
+                    active: bgLayer.live
+                    screen: bgLayer.scr
+                    onErrorOccurred: (e, s) => console.warn("[VsGlass] screen capture:", s)
+                }
+                videoOutput: capOut
+            }
+            VideoOutput {
+                id: capOut
+                visible: bgLayer.live
+                x: -bgLayer.sx
+                y: -bgLayer.sy
+                width: bgLayer.sw
+                height: bgLayer.sh
+                fillMode: VideoOutput.Stretch
+            }
+            // Your own video behind the pages (Panel page -> Background video). Loaded only when a path is set and
+            // motion is not reduced; the VS menu plays it even with Reduce motion on (you picked it).
+            Video {
+                id: bgVideo
+                anchors.fill: parent
+                visible: Prefs.bgVideo.length > 0 && (!Prefs.reduceMotion || frame.vs)
+                source: visible ? "file:///" + Prefs.bgVideo.split("\\").join("/") : ""
+                loops: MediaPlayer.Infinite
+                muted: true
+                autoPlay: true
+                fillMode: VideoOutput.PreserveAspectCrop
+            }
+            Rectangle {
+                anchors.fill: parent
+                visible: bgVideo.visible
+                color: Qt.rgba(0, 0, 0, Prefs.bgVideoDim)
+            }
         }
-        Rectangle {
+        readonly property bool hasBack: frame.vs && (bgLayer.live || wallImg.visible || bgVideo.visible)
+        // keep the window out of its own capture whenever the glass reads the screen (else it would refract itself)
+        onHasBackChanged: win.applyCapture()
+        // the backdrop as a texture for the glass: live, the size of the window. The layer itself is never drawn:
+        // the glass draws it, bent
+        ShaderEffectSource {
+            id: backdrop
+            width: frame.width
+            height: frame.height
+            visible: false
+            sourceItem: frame.hasBack ? bgLayer : null
+            live: true
+            hideSource: true
+        }
+        // the window's glass only (not the small glass pieces inside it): what is behind, softened, so the pages read
+        // over it. Panel > Liquid glass > Blur; 0 is clear glass
+        MultiEffect {
+            id: blurFx
+            width: frame.width
+            height: frame.height
+            visible: frame.hasBack && Prefs.liqBlur > 0
+            source: visible ? backdrop : null
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: Prefs.liqBlur
+            blurMax: 64
+            blurMultiplier: 0.6
+        }
+        ShaderEffectSource {
+            id: blurred
+            width: frame.width
+            height: frame.height
+            visible: false
+            sourceItem: blurFx.visible ? blurFx : null
+            live: true
+            hideSource: true
+        }
+        // liquid glass over the whole window: the scene behind, refracted through a convex rim on every edge, a few %
+        // of tint, the rim catching the light and reflecting the scene. Tunable in Panel > Fighting-game menu.
+        VsGlass {
             anchors.fill: parent
-            visible: bgVideo.visible
-            color: Qt.rgba(0, 0, 0, Prefs.bgVideoDim)
+            visible: frame.hasBack
+            source: visible ? (blurFx.visible ? blurred : backdrop) : null
+            srcW: frame.width
+            srcH: frame.height
+            originX: 0
+            originY: 0
+            radius: frame.radius
+            tint: M3.surfaceLow
+        }
+
+        // Menu FX: effects from the local art folder, the slab behind the title, the user's character (MenuFx.qml)
+        MenuFx {
+            id: menuFx
+            anchors.fill: parent
+            headerX: frame.railW
+            // its own switch, like the splash: Performance mode forces Reduce motion on. The VS menu draws its own
+            // layers and only borrows the art index from it.
+            visible: Prefs.menuFx && !frame.vs
+            running: visible && win.visible && win.phase === "idle"
+            page: win.curIdx
+            group: win.cur.groupIdx
+        }
+
+        VsBack {
+            id: vsBack
+            anchors.fill: parent
+            visible: frame.vs
+            win: win
+            fx: menuFx
+            leftW: frame.vsLeftW
+            px: frame.px
+            py: frame.py
+            running: visible && win.visible && win.phase === "idle"
+            panelX: pagesHolder.x
+            panelY: pagesHolder.y
+            panelW: pagesHolder.width
+            panelH: pagesHolder.height
+            backdrop: frame.hasBack ? backdrop : null
+            transform: Translate { x: vsFront.sx; y: vsFront.sy }
         }
 
         // drag the window by any empty part of the header
         Item {
-            x: frame.railW
-            width: parent.width - frame.railW
+            x: frame.vs ? frame.vsPageX : frame.railW
+            width: parent.width - x
             height: 84
             DragHandler {
                 target: null
@@ -199,9 +501,19 @@ FloatingWindow {
         // rail
         Rectangle {
             id: rail
+            visible: !frame.vs
             width: frame.railW
             height: parent.height
             color: M3.alpha(M3.surfaceLow, 0.72)
+            radius: frame.radius
+            transform: Translate { x: win.g.railOff }
+            Rectangle {   // square off the rail's right edge (only its outer corners follow the window)
+                anchors.right: parent.right
+                width: parent.radius
+                height: parent.height
+                color: parent.color
+                visible: parent.radius > 0
+            }
 
             // the selection marker, sliding down the rail edge as you change group
             Rectangle {
@@ -222,12 +534,14 @@ FloatingWindow {
                 height: 48
                 radius: 16
                 color: M3.primaryContainer
-                Loader {   // the live Aether mark (modules/aether/AetherLogo, the splash logo)
+                Image {   // the Aether mark (assets/aether-mark.png, from the logo art)
                     anchors.centerIn: parent
-                    sourceComponent: Ae.AetherLogo {
-                        size: 22
-                        arcColour: M3.primary
-                    }
+                    source: "../../assets/aether-mark.png"
+                    width: 40
+                    height: 40 * 384 / 636
+                    sourceSize.width: 80
+                    smooth: true
+                    mipmap: true
                 }
                 DragHandler {
                     target: null
@@ -309,8 +623,10 @@ FloatingWindow {
 
         // header
         T {
+            visible: !frame.vs
             x: frame.railW + 28
             y: 20
+            transform: Translate { y: win.g.headOff }
             text: win.cur.groupName.toUpperCase()
             font.pixelSize: 11
             font.letterSpacing: 1.4
@@ -319,15 +635,28 @@ FloatingWindow {
         }
         T {
             kind: "title"
+            visible: !frame.vs
             x: frame.railW + 28
             y: 38
-            width: search.x - x - 16
+            width: tryVs.x - x - 16
             elide: Text.ElideRight
+            transform: Translate { y: win.g.headOff }
             text: win.cur.name
             font.pixelSize: 30
             font.weight: Font.DemiBold
         }
 
+        // the select screen is opt-in: one click (or F2) to try it
+        Btn {
+            id: tryVs
+            visible: !frame.vs
+            x: search.x - width - 10
+            y: 24
+            text: "Try the select-screen menu"
+            variant: "outlined"
+            transform: Translate { y: win.g.headOff }
+            onClicked: Prefs.setVsMenu(true)
+        }
         Field {
             id: search
             x: closeBtn.x - width - 12
@@ -336,12 +665,14 @@ FloatingWindow {
             height: 40
             radius: 20
             placeholder: "Search settings"
+            transform: Translate { y: win.g.headOff }
             onTextChanged: { win.query = text; win.picked = false; }
             onAccepted: if (win.hits.length) win.pick(win.hits[0])
         }
 
         Rectangle {
             id: closeBtn
+            transform: Translate { y: win.g.headOff }
             x: frame.width - width - 18
             y: 22
             width: 40
@@ -371,7 +702,8 @@ FloatingWindow {
             y: 84
             width: frame.width - x - 20
             height: 44
-            visible: win.curGroup.tabs.length > 1
+            visible: win.curGroup.tabs.length > 1 && !frame.vs
+            transform: Translate { y: win.g.headOff * 1.4 }
 
             // which tab is on: one pill slides under the labels, the underline follows it
             function sync() {
@@ -463,11 +795,21 @@ FloatingWindow {
         // pages
         Item {
             id: pagesHolder
-            x: frame.railW
-            y: tabs.visible ? 136 : 92
-            width: frame.width - frame.railW
-            height: frame.height - y
+            x: frame.vs ? frame.vsPageX : frame.railW
+            y: frame.vs ? 190 : tabs.visible ? 136 : 92
+            width: frame.vs ? frame.width - x - 20 : frame.width - frame.railW
+            height: frame.vs ? frame.height - y - 52 : frame.height - y
             clip: true
+            // VS: on a section change the page glides up into place and fades in
+            property real slam: 0
+            NumberAnimation on slam { id: slamIn; running: false; from: 1; to: 0; duration: 420; easing.type: Easing.OutCubic }
+            readonly property int gIdx: win.cur.groupIdx
+            onGIdxChanged: if (frame.vs && win.visible) slamIn.restart()
+            transform: [
+                Translate { y: win.g.pageOff },
+                Translate { x: frame.vs ? vsFront.sx : 0; y: frame.vs ? vsFront.sy + pagesHolder.slam * 36 : 0 }
+            ]
+            opacity: 1 - pagesHolder.slam
 
             Repeater {
                 model: win.flat
@@ -485,7 +827,7 @@ FloatingWindow {
                     Component { id: helperC; HelperPage { win: win } } // Helper (>aether <words>)
                     Component { id: looksC; LooksPage {} }
                     Component { id: mixC; MixPage { win: win } }
-                    Component { id: panelC; PanelPage {} }
+                    Component { id: panelC; PanelPage { win: win } }
                     Component { id: perfC; PerfPage {} }
                     Component { id: gameC; GameModePage {} } // Performance > Game mode
                     Component { id: menuC; MenuPage {} }
@@ -504,6 +846,20 @@ FloatingWindow {
                 }
             }
         }
+
+        VsFront {
+            id: vsFront
+            anchors.fill: parent
+            visible: frame.vs
+            win: win
+            fx: menuFx
+            leftW: frame.vsLeftW
+            px: frame.px
+            running: visible && win.visible && win.phase === "idle"
+            chr: vsBack.charStage
+        }
+        // (no overlay past the window edge any more: the generated shards and blobs it threw read as fake. VsFxOverlay
+        // is kept in the folder but not loaded.)
 
         // search results (pages); the open page also hides options that do not match
         Rectangle {

@@ -220,7 +220,7 @@ PageScroll {
             anchors.verticalCenter: parent.verticalCenter
             size: 44
             shell: page.cur
-            colour: Cat.shell(page.cur).colour
+            colour: M3.wall ? M3.primary : Cat.shell(page.cur).colour
             icon: page.cur === "dss" ? "dark_mode" : page.cur === "aether" ? "auto_awesome" : "widgets"
         }
         T {
@@ -257,7 +257,7 @@ PageScroll {
             choices: modelData.choices || ({})
             multiChoices: modelData.multiChoices || ({})
             query: page.query
-            accent: Cat.shell(modelData.shell).colour
+            accent: M3.wall ? M3.primary : Cat.shell(modelData.shell).colour
             active: !!page.piece.mix && Cae.WinSettings[page.piece.mix] === modelData.shell
         }
     }
