@@ -190,6 +190,9 @@ const BLUR_MAX_AGE: Duration = Duration::from_secs(600);
 const WINDOWS_PLACED_AT: f64 = 0.0;
 /// The least time placed windows get to redraw before the overlay is removed
 const WINDOWS_REDRAW_TIME: Duration = Duration::from_millis(50);
+/// Aether: window jobs this close to the previous one on a monitor are the same key press (one command re-tiles a
+/// workspace several times, eg. a move across monitors), not a second press: they retarget without hurrying
+const SAME_GESTURE: Duration = Duration::from_millis(120);
 /// Source windows for thumbnails of our own content live far outside of any monitor
 const OFFSCREEN: i32 = -20000;
 
@@ -3481,7 +3484,7 @@ fn run(receiver: Receiver<Job>) {    let mut overlays: HashMap<isize, isize> = H
             let mut previous = animations.remove(&hmonitor);
             // Aether: going fast - a new move while one still runs: the first finishes quickly from where it
             // is (retargeted, never cut off) and the next follows at once
-            let hurried = matches!(job, Job::Windows(_)) && previous.as_ref().is_some_and(|p| p.windows && p.progress() < 1.0);
+            let hurried = matches!(job, Job::Windows(_)) && previous.as_ref().is_some_and(|p| p.windows && p.progress() < 1.0 && p.started.elapsed() >= SAME_GESTURE);
 
             let overlay = match overlays.get(&hmonitor) {
                 Some(overlay) => Some(*overlay),
@@ -3553,6 +3556,10 @@ fn run(receiver: Receiver<Job>) {    let mut overlays: HashMap<isize, isize> = H
                 }
                 // make sure the overlay has been composited before the real windows change
                 let _ = unsafe { DwmFlush() };
+                // Aether: the clock starts once the overlay is really on screen. Started before this flush (and the
+                // ack / placing that follow), the first moving frame came ~2 vsyncs late and showed the window
+                // already ~45% of the way there: the swap looked like a jump followed by a crawl.
+                animation.started = Instant::now();
                 animations.insert(hmonitor, animation);
                 COVERED_MONITORS.lock().insert(hmonitor);
             } else if matches!(job, Job::Workspace(_)) {
