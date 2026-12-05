@@ -166,7 +166,17 @@ PageScroll {
         }
     }
 
+    // Get / Look inside fills the picker below the list: bring it into view, the button gives no other sign
+    Connections {
+        target: StoreHub
+        function onScanChanged(): void {
+            if (StoreHub.scan)
+                Qt.callLater(() => page.reveal(whatsIn));
+        }
+    }
+
     SectionTitle {
+        id: whatsIn
         visible: !!StoreHub.scan
         text: StoreHub.scan ? `What's in ${StoreHub.scan.name}` : ""
         sub: "Switch off what you don't want"

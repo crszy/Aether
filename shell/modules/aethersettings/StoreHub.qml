@@ -165,7 +165,9 @@ Singleton {
 
         property string last: ""
         stdout: SplitParser {
-            onRead: line => {
+            onRead: raw => {
+                // PowerShell's WriteLine ends lines with \r\n: without this "OK <id>\r" never matched the scan's id
+                const line = raw.replace(/\r$/, "");
                 if (line.startsWith("PARTS ")) {
                     try {
                         const s = JSON.parse(line.slice(6));
@@ -266,7 +268,8 @@ Singleton {
         property string last: ""
         property string updating: ""
         stdout: SplitParser {
-            onRead: line => {
+            onRead: raw => {
+                const line = raw.replace(/\r$/, "");
                 installProc.last = line;
                 if (!/^(OK|ERROR) /.test(line)) {
                     hub.installStatus = line;
