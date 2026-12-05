@@ -41,7 +41,7 @@ Item {
         active: root.visible && Config.enabled && root.aura
     }
 
-    Motion {
+    SpectrumMotion {
         id: motion
         cfg: root.cfg
         style: root.style

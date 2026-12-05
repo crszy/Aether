@@ -7,6 +7,7 @@ import shell.services
 import "../services/lib/events.js" as EventsModel
 import "../services/lib/calendar.js" as CalendarModel
 import Ryoku.Ui.Singletons
+import "../modules/bar"
 
 // calendar surface content. header (month/year + prev/next), weekday strip,
 // day grid sized to exactly the rows the month needs. today gets a warm
