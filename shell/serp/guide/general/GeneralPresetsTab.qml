@@ -334,7 +334,10 @@ GuideTab {
     function applyPreset(preset) {
         preset = presets.find(p => preset && p.id === preset.id) || preset;
         if (!preset || !preset.settings) return;
-        Config.replaceSettings(withLocalMachineSettings(withInstalledDockApps(preset.settings)));
+        let appliedSettings = withLocalMachineSettings(withInstalledDockApps(preset.settings));
+        Config.replaceSettings(appliedSettings);
+        let appliedB64 = Qt.btoa(unescape(encodeURIComponent(JSON.stringify(appliedSettings, null, 2))));
+        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "apply_settings", Config.settingsJsonPath, appliedB64]);
 
         let widgets = preset.widgets || {};
         for (let mon in widgets) {
@@ -425,7 +428,7 @@ GuideTab {
         nameFilters: ["*.json"]
         onFileSelected: function(filePath, fileName) {
             if (!presetsTabRoot.exportTarget) return;
-            let dest = /\.json$/i.test(filePath) ? filePath : filePath + ".json";
+            let cleanPath = String(filePath).replace(/^file:\/\/\//, ""); let dest = /\.json$/i.test(cleanPath) ? cleanPath : cleanPath + ".json";
             exportProc.command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "export", presetsTabRoot.presetPath(presetsTabRoot.exportTarget.id), dest];
             exportProc.running = true;
         }

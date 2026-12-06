@@ -1,5 +1,20 @@
 param([string]$cmd, [string]$p1, [string]$p2, [string]$p3, [string]$p4)
 
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Write-Utf8NoBom([string]$path, [string]$text) {
+    $dir = Split-Path -Parent $path
+    if ($dir -and -not (Test-Path $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    [System.IO.File]::WriteAllText($path, $text, $utf8NoBom)
+}
+
+function Read-Utf8Clean([string]$path) {
+    $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+    return $raw.TrimStart([char]0xFEFF).Trim()
+}
+
 function Strip-Machine($obj) {
     if ($obj.PSObject.Properties['wallpapers']) { $obj.PSObject.Properties.Remove('wallpapers') }
     if ($obj.settings) {
@@ -15,6 +30,24 @@ function Strip-Machine($obj) {
         $obj.settings.PSObject.Properties.Remove('screenshotDir')
     }
     return $obj
+}
+
+function Get-PresetsJson([string]$dir) {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $objs = @()
+    Get-ChildItem $dir -Filter "*.json" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object {
+        try {
+            $r = Read-Utf8Clean $_.FullName
+            if (-not $r.StartsWith("{")) { return }
+            $id = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
+            if ($r -notmatch '"id"\s*:') {
+                $r = $r -replace '^\{', "{`"id`":`"$id`","
+            }
+            $objs += $r
+        } catch {}
+    }
+    if ($objs.Count -eq 0) { return "[]" }
+    return "[" + ($objs -join ",") + "]"
 }
 
 function Build-CompositePreview($presetsDir, $id, $jsonStr) {
@@ -81,117 +114,92 @@ function Build-CompositePreview($presetsDir, $id, $jsonStr) {
 
 switch ($cmd) {
     "list" {
-        New-Item -ItemType Directory -Path $p1 -Force | Out-Null
-        $items = @()
-        Get-ChildItem $p1 -Filter "*.json" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object {
-            try {
-                $raw = Get-Content $_.FullName -Raw
-                $id = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
-                $nameMatch = [regex]::Match($raw, '"name"\s*:\s*"([^"]+)"')
-                $name = if ($nameMatch.Success) { $nameMatch.Groups[1].Value } else { $id }
-                $createdMatch = [regex]::Match($raw, '"created"\s*:\s*(\d+)')
-                $created = if ($createdMatch.Success) { [long]$createdMatch.Groups[1].Value } else { 0 }
-                $items += [PSCustomObject]@{
-                    id = $id
-                    name = $name
-                    created = $created
-                    rawJson = $raw
-                }
-            } catch {}
-        }
-        if ($items.Count -eq 0) {
-            "[]"
-        } else {
-            $objs = $items | ForEach-Object {
-                $r = $_.rawJson.Trim()
-                if ($r -notmatch '"id"\s*:') {
-                    $r = $r -replace '^\{', "{`"id`":`"$($_.id)`","
-                }
-                $r
-            }
-            "[" + ($objs -join ",") + "]"
-        }
+        Get-PresetsJson $p1
     }
     "save" {
         New-Item -ItemType Directory -Path $p1 -Force | Out-Null
-        $jsonStr = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($p4))
+        $jsonStr = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($p4)).TrimStart([char]0xFEFF).Trim()
         $id = [System.IO.Path]::GetFileNameWithoutExtension($p3)
         if ($jsonStr -notmatch '"id"\s*:') {
-            $jsonStr = $jsonStr.Trim() -replace '^\{', "{`"id`":`"$id`","
+            $jsonStr = $jsonStr -replace '^\{', "{`"id`":`"$id`","
         }
         $wMap = @{}
         if (Test-Path $p2) {
             Get-ChildItem $p2 -Directory | ForEach-Object {
                 $lf = Join-Path $_.FullName "layout.json"
                 if (Test-Path $lf) {
-                    $wMap[$_.Name] = (Get-Content $lf -Raw).Trim()
+                    $wMap[$_.Name] = Read-Utf8Clean $lf
                 }
             }
         }
         if ($wMap.Count -gt 0) {
             $wPairs = $wMap.GetEnumerator() | ForEach-Object { "`"$($_.Key)`":$($_.Value)" }
-            $jsonStr = $jsonStr.Trim() -replace '\}$', ",`"widgets`":{$($wPairs -join ',')}}"
+            $jsonStr = $jsonStr -replace '\}$', ",`"widgets`":{$($wPairs -join ',')}}"
         }
-        Set-Content -Path $p3 -Value $jsonStr -Encoding UTF8
+        Write-Utf8NoBom $p3 $jsonStr
         try {
             Build-CompositePreview -presetsDir $p1 -id $id -jsonStr $jsonStr
         } catch {}
+        Get-PresetsJson $p1
     }
     "widgets" {
         if (Test-Path $p3) {
             try {
                 $id = [System.IO.Path]::GetFileNameWithoutExtension($p3)
-                $layerJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($p4))
-                $raw = Get-Content $p3 -Raw
+                $layerJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($p4)).TrimStart([char]0xFEFF).Trim()
+                $raw = Read-Utf8Clean $p3
                 if ($raw -match '"snapshot"\s*:\s*\{') {
                     $raw = $raw -replace '("snapshot"\s*:\s*\{)', "`$1`"widgets`":$layerJson,"
-                    Set-Content -Path $p3 -Value $raw -Encoding UTF8
+                    Write-Utf8NoBom $p3 $raw
                 }
                 Build-CompositePreview -presetsDir $p1 -id $id -jsonStr $raw
             } catch {}
         }
+        Get-PresetsJson $p1
     }
     "delete" {
         Remove-Item $p3 -Force -ErrorAction SilentlyContinue
         $base = [System.IO.Path]::GetFileNameWithoutExtension($p3)
         Get-ChildItem $p1 -Filter "${base}_*.png" -ErrorAction SilentlyContinue | Remove-Item -Force
+        Get-PresetsJson $p1
     }
     "export" {
         if (Test-Path $p1) {
-            try {
-                $obj = Get-Content $p1 -Raw | ConvertFrom-Json
-                $obj = Strip-Machine $obj
-                Set-Content -Path $p2 -Value ($obj | ConvertTo-Json -Depth 20 -Compress) -Encoding UTF8
-            } catch {
-                Copy-Item $p1 $p2 -Force
-            }
+            $dir = Split-Path -Parent $p2
+            if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            $raw = Read-Utf8Clean $p1
+            Write-Utf8NoBom $p2 ($raw + "`n")
         }
     }
     "import" {
         if (Test-Path $p1) {
             New-Item -ItemType Directory -Path $p2 -Force | Out-Null
-            $obj = Get-Content $p1 -Raw | ConvertFrom-Json
+            $obj = (Read-Utf8Clean $p1) | ConvertFrom-Json
             $obj = Strip-Machine $obj
             $id = [System.IO.Path]::GetFileNameWithoutExtension($p1)
             if (-not $obj.id) {
                 $obj | Add-Member -NotePropertyName "id" -NotePropertyValue $id -Force
             }
             $dest = Join-Path $p2 ($id + ".json")
-            Set-Content -Path $dest -Value ($obj | ConvertTo-Json -Depth 20 -Compress) -Encoding UTF8
+            Write-Utf8NoBom $dest ($obj | ConvertTo-Json -Depth 20 -Compress)
         }
+        Get-PresetsJson $p2
     }
     "copy" {
-        if (Test-Path $p1) {
-            Get-Content -Path $p1 -Raw -Encoding UTF8 | Set-Clipboard
+        $cleanPath = $p1 -replace '^file:///', ''
+        if (Test-Path $cleanPath) {
+            Read-Utf8Clean $cleanPath | Set-Clipboard
         }
     }
+    "apply_settings" {
+        $cleanPath = $p1 -replace '^file:///', ''
+        $jsonStr = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($p2)).TrimStart([char]0xFEFF).Trim()
+        Write-Utf8NoBom $cleanPath ($jsonStr + "`n")
+    }
     "layout" {
-        New-Item -ItemType Directory -Path $p1 -Force | Out-Null
-        Set-Content -Path (Join-Path $p1 "layout.json") -Value $p2 -Encoding UTF8
+        Write-Utf8NoBom (Join-Path $p1 "layout.json") $p2
     }
     "skip_confirm" {
-        $dir = Split-Path -Parent $p1
-        if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        Set-Content -Path $p1 -Value "1" -Encoding UTF8
+        Write-Utf8NoBom $p1 "1"
     }
 }
