@@ -1,4 +1,4 @@
-﻿# Installs a Quickshell config from a link into ~/.config/quickshell/<name> - how rices are shared on Linux
+# Installs a Quickshell config from a link into ~/.config/quickshell/<name> - how rices are shared on Linux
 # (a git repo you clone into ~/.config/quickshell) - and updates it later without losing your edits.
 # Used by Aether Settings > Quickshell configs.
 #   install-config.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Caelestia.exe>]
@@ -271,6 +271,7 @@ try {
             Keep-Hypr (Join-Path $tmp 'src') $Name
         }
         if ($ported) { . (Join-Path $PSScriptRoot 'port-keys.ps1'); [void](Port-Keybinds $dest $Launcher) }
+        . (Join-Path $PSScriptRoot 'add-tabs.ps1'); $sq = Get-ChildItem -LiteralPath $dest -Recurse -Depth 2 -Filter shell.qml -EA SilentlyContinue | Select-Object -First 1; if ($sq -and (Add-AetherTabs $sq.DirectoryName)) { Write-Output 'Windows fix: Alt+Tab window switcher (it has none of its own)' }
         Write-Output "OK $Name"
         exit 0
     }
@@ -307,6 +308,7 @@ try {
         Keep-Hypr (Join-Path $tmp 'src') $Name
     }
     Write-Output "Installed into ~/.config/quickshell/$Name"
+    . (Join-Path $PSScriptRoot 'add-tabs.ps1'); $sq = Get-ChildItem -LiteralPath $dest -Recurse -Depth 2 -Filter shell.qml -EA SilentlyContinue | Select-Object -First 1; if ($sq -and (Add-AetherTabs $sq.DirectoryName)) { Write-Output 'Windows fix: Alt+Tab window switcher (it has none of its own)' }
     Write-Output "OK $Name"
 } catch {
     Fail $_.Exception.Message
