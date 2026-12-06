@@ -1,0 +1,4 @@
+#!/bin/sh
+# kdialog on Windows (aether-tools.ps1): file choosers and simple message boxes with the Windows dialogs
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -STA -File "$tools" kdialog "$@"

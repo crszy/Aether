@@ -1,0 +1,4 @@
+#!/bin/sh
+# xdg-open on Windows (aether-tools.ps1): opens a link, file or folder with its Windows app
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$tools" xdg-open "$@"

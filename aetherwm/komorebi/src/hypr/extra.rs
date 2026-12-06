@@ -99,15 +99,21 @@ pub fn is_pinned(h: isize) -> bool {
 /// `pin`: Hyprland shows a pinned floating window above everything on every workspace; here it stays on top
 pub fn toggle_pin(h: isize) {
     let h = if h == 0 { fg() } else { h };
-    let pinned = {
+    let on = !is_pinned(h);
+    set_pin(h, on);
+}
+
+/// the pinned windows (focuspinned)
+pub fn pinned_list() -> Vec<isize> {
+    PINNED.lock().iter().copied().collect()
+}
+
+/// pins or unpins (topmost, the pin event); actions.rs also takes a pinned window off its workspace
+pub fn set_pin(h: isize, pinned: bool) {
+    {
         let mut set = PINNED.lock();
-        if !set.remove(&h) {
-            set.insert(h);
-            true
-        } else {
-            false
-        }
-    };
+        if pinned { set.insert(h) } else { set.remove(&h) };
+    }
     unsafe {
         let after = if pinned { HWND_TOPMOST } else { HWND_NOTOPMOST };
         let _ = SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -270,6 +276,8 @@ pub fn switch_layout(cmd: &str) -> String {
     unsafe {
         let _ = PostMessageW(Some(target), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(list[next].0 as isize));
     }
+    // Hyprland: activelayout>>KEYBOARD,LAYOUT (the language id, eg. 0409, stands in for the layout name)
+    super::ipc::broadcast_events(&[format!("activelayout>>keyboard,{:04X}", (list[next].0 as usize) & 0xFFFF)]);
     "ok".into()
 }
 
@@ -455,6 +463,73 @@ unsafe extern "system" fn note_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: L
             _ => DefWindowProcW(h, msg, wparam, lparam),
         }
     }
+}
+
+// ------------------------------------------------------------------------------------------- urgent
+
+/// the last window that flashed its taskbar button (Hyprland's urgent window), 0 = none
+pub static URGENT: AtomicIsize = AtomicIsize::new(0);
+static SHELLHOOK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const HSHELL_FLASH: usize = 0x8006;
+
+unsafe extern "system" fn urgent_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let hook = SHELLHOOK.load(Ordering::SeqCst);
+    if hook != 0 && msg == hook {
+        // a flash sends several messages, and apps like Discord flash on a timer: like Hyprland (urgency is set
+        // once until the window is focused), report a window once, then again only after it was activated
+        static REPORTED: AtomicIsize = AtomicIsize::new(0);
+        let w = lparam.0;
+        match wparam.0 & 0xFFFF {
+            HSHELL_FLASH => {
+                if w != 0 && w != fg() && REPORTED.swap(w, Ordering::SeqCst) != w {
+                    URGENT.store(w, Ordering::SeqCst);
+                    super::ipc::broadcast_events(&[format!("urgent>>{w:x}")]);
+                }
+            }
+            // HSHELL_WINDOWACTIVATED / HSHELL_RUDEAPPACTIVATED: the reported window got focus, it can be urgent again
+            0x4 | 0x8004 => {
+                let _ = REPORTED.compare_exchange(w, 0, Ordering::SeqCst, Ordering::SeqCst);
+                let _ = URGENT.compare_exchange(w, 0, Ordering::SeqCst, Ordering::SeqCst);
+            }
+            _ => {}
+        }
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(h, msg, wparam, lparam) }
+}
+
+/// `urgent>>ADDRESS` when a window asks for attention (FlashWindowEx), from a hidden shell-hook window
+pub fn watch_urgent() {
+    std::thread::spawn(|| unsafe {
+        let name = w!("AetherWMUrgent");
+        let class = WNDCLASSW { lpfnWndProc: Some(urgent_proc), lpszClassName: name, ..Default::default() };
+        RegisterClassW(&class);
+        // a real (never shown) top-level window: message-only windows get no shell hook messages
+        let Ok(win) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, name, w!("AetherWM urgent"), WS_POPUP, 0, 0, 0, 0, None, None, None, None)
+        else {
+            return;
+        };
+        // without Explorer nobody is the "task manager" window and Windows sends no shell hook messages at all:
+        // take that role only while it is free (Explorer, when it runs, keeps it)
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetTaskmanWindow() -> HWND;
+            fn SetTaskmanWindow(h: HWND) -> i32;
+        }
+        if GetTaskmanWindow().0.is_null() {
+            let _ = SetTaskmanWindow(win);
+        }
+        SHELLHOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::SeqCst);
+        if !RegisterShellHookWindow(win).as_bool() {
+            tracing::warn!("hypr: no shell hook, urgent events are off");
+            return;
+        }
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
 }
 
 fn register_class() -> PCWSTR {

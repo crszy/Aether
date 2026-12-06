@@ -43,4 +43,8 @@ foreach ($k in $values.Keys) { Set-ItemProperty $key -Name $k -Value $values[$k]
 New-ItemProperty $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty $key -Name EstimatedSize -Value $size -PropertyType DWord -Force | Out-Null
+
+# aether's Linux tools from any terminal: bin on PATH, Hyprland's environment, the PowerShell profile hook
+$term = Join-Path $Dir 'bin\install-path.ps1'
+if (Test-Path $term) { try { & $term -Dir $Dir } catch { } }
 exit 0

@@ -1,0 +1,29 @@
+#!/bin/sh
+# socat for Hyprland scripts on Windows: Hyprland's sockets are named pipes here, so the two things scripts do with
+# socat go through hyprctl:
+#   socat -U - UNIX-CONNECT:$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock   the event stream
+#   echo "j/clients" | socat - UNIX-CONNECT:.../.socket.sock                                   one request
+# Anything else goes to a real socat when there is one.
+for a in "$@"; do
+	case "$a" in
+		*UNIX-CONNECT:*.socket2.sock* | *unix-connect:*.socket2.sock* | *UNIX-CLIENT:*.socket2.sock*)
+			exec hyprctl --events ;;
+		*UNIX-CONNECT:*.socket.sock* | *unix-connect:*.socket.sock* | *UNIX-CLIENT:*.socket.sock*)
+			req=$(cat)
+			[ -n "$req" ] || exit 0
+			case "$req" in
+				'[[BATCH]]'*) exec hyprctl --batch "${req#\[\[BATCH\]\]}" ;;
+				j/*) exec hyprctl -j ${req#j/} ;;
+				*) exec hyprctl $req ;;
+			esac ;;
+	esac
+done
+self=$(cd "$(dirname "$0")" && pwd)
+IFS=:
+for d in $PATH; do
+	[ "$d" = "$self" ] && continue
+	[ -x "$d/socat" ] && exec "$d/socat" "$@"
+	[ -x "$d/socat.exe" ] && exec "$d/socat.exe" "$@"
+done
+echo "socat: only Hyprland's sockets work here (no socat installed)" >&2
+exit 1

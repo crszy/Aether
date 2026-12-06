@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# aether from Git Bash / sh (aether.cmd runs this too): see aether-bashrc
+if [ -n "$AETHER_BIN" ]; then here=$(cygpath -u "$AETHER_BIN"); here=${here%/}
+else here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd); fi
+export AETHER_HOME="${AETHER_HOME:-$(cygpath -w "$here/..")}"
+studio="$(cygpath -u "${USERPROFILE:-$HOME}")/.local/bin/aether.mjs"
+case "$1" in
+	status|say|talk|stop|ask|topic|attach|page)
+		[ -f "$studio" ] && exec node "$(cygpath -w "$studio")" "$@" ;;
+esac
+if [ $# -eq 0 ]; then
+	exec bash --rcfile "$here/aether-bashrc" -i
+fi
+export AETHER_QUIET=1
+. "$here/aether-bashrc"
+aether "$@"

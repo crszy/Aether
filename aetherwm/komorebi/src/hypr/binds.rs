@@ -470,8 +470,22 @@ unsafe fn reinstall(
     }
 }
 
+thread_local! {
+    /// set when the last dispatch on this thread named no dispatcher at all (the IPC answers "Invalid dispatcher")
+    pub static INVALID_DISPATCHER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Runs one dispatcher (also used by the IPC's `dispatch`).
 pub fn run(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
+    // Lua binds, per-window dispatchers, pin / pseudo / setprop, exact resizes, groups locks, swallowing (actions.rs)
+    if super::actions::run(wm, dispatcher, arg) {
+        return;
+    }
+    run_plain(wm, dispatcher, arg);
+}
+
+/// `run` without actions.rs (which calls this for the plain form of what it handles)
+pub fn run_plain(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
     // pin, focuswindow, groups, cursor, dpms, tags...: Hyprland dispatchers that need the window list or plain Win32
     if super::ipc::extra_dispatch(wm, dispatcher, arg) {
         return;
@@ -539,6 +553,10 @@ pub fn run(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
         Action::Drag(_) => {} // handled by the mouse hook
         Action::Nothing => {}
         Action::Unsupported(what) => tracing::info!("hypr: not supported yet: {what}"),
+        Action::Invalid(what) => {
+            tracing::info!("hypr: no dispatcher {what}");
+            INVALID_DISPATCHER.with(|c| c.set(true));
+        }
     }
 }
 
@@ -547,6 +565,14 @@ pub fn exec(command: &str) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let command = command.trim();
+    // `exec [float; workspace 2 silent] app`: rules for the window it opens
+    let (rules, command) = match command.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((rules, rest)) => (
+            rules.split(';').map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect::<Vec<_>>(),
+            rest.trim(),
+        ),
+        None => (Vec::new(), command),
+    };
     if command.is_empty() {
         return;
     }
@@ -554,8 +580,10 @@ pub fn exec(command: &str) {
         .raw_arg(format!("/D /C start \"\" {command}"))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
-    if let Err(error) = result {
-        tracing::warn!("hypr: exec {command}: {error}");
+    match result {
+        Ok(child) if !rules.is_empty() => super::actions::add_exec_rules(child.id(), rules),
+        Ok(_) => {}
+        Err(error) => tracing::warn!("hypr: exec {command}: {error}"),
     }
 }
 

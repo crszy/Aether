@@ -1,0 +1,215 @@
+# aether's Linux terminal: Git Bash with Hyprland's tools (hyprctl, hyprlua, qs / quickshell, socat for the event
+# socket, grim / wl-copy / notify-send ...) on PATH and the Hyprland environment set, so Linux commands and Hyprland
+# scripts work as they are. `aether` (no arguments) opens it; aether.cmd / aether pass AETHER_HOME (the package).
+#
+# Quickshell shells: `git clone <repo> ~/.config/quickshell/<name>` or `cp -r <folder> ~/.config/quickshell/` ports
+# the shell for Windows right after (port-shell.ps1), and `aether port <git url | folder> [name]` does it by hand.
+# `qs -c <name>` runs a config (porting it first if it never was).
+
+# the user's own bash setup first, then ours on top
+if [ -z "$AETHER_RC_LOADED" ] && [ -f "$HOME/.bashrc" ] && [ "$AETHER_NO_USER_RC" != 1 ]; then . "$HOME/.bashrc"; fi
+AETHER_RC_LOADED=1
+
+# ---- where things are ----------------------------------------------------------------------------------------------
+if [ -n "$AETHER_HOME" ]; then
+	AETHER_PKG=$(cd "$(cygpath -u "$AETHER_HOME")" 2>/dev/null && pwd)
+else
+	AETHER_PKG=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+fi
+AETHER_PKG=${AETHER_PKG%/}
+AETHER_QS_ROOT="$(cygpath -u "${USERPROFILE:-$HOME}")/.config/quickshell"
+AETHER_STUDIO="$(cygpath -u "${USERPROFILE:-$HOME}")/.local/bin/aether.mjs"
+export AETHER_PKG
+
+case ":$PATH:" in *":$AETHER_PKG/qs:"*) ;; *) PATH="$AETHER_PKG/bin:$AETHER_PKG/qs/linux:$AETHER_PKG/qs:/mingw64/bin:/usr/bin:$PATH" ;; esac
+export PATH
+
+# Hyprland's environment: hyprctl and scripts find the window manager's sockets (named pipes) through these
+export HYPRLAND_INSTANCE_SIGNATURE="${HYPRLAND_INSTANCE_SIGNATURE:-aether}"
+if [ -z "$XDG_RUNTIME_DIR" ]; then
+	# the window manager names its pipes after Windows' %TEMP% exactly as it reads it (often the short C:\Users\ABCDEF~1
+	# form), and Git Bash has replaced TEMP with /tmp by now: aether.cmd passes the original, else ask cmd
+	__t=${AETHER_WIN_TEMP:-$(cmd //d //c "echo %TEMP%" 2>/dev/null | tr -d '\r')}
+	XDG_RUNTIME_DIR=$(printf '%s' "$__t" | tr '\\' '/')
+	XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR%/}
+	unset __t
+fi
+export XDG_RUNTIME_DIR
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$(cygpath -u "${USERPROFILE:-$HOME}")/.config}"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Hyprland}"
+export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-Hyprland}"
+export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+
+# ---- the prompt: fora@aether:~$ ------------------------------------------------------------------------------------
+AETHER_USER="${AETHER_USER:-$(printf '%s' "${USERNAME:-$USER}" | tr '[:upper:]' '[:lower:]')}"
+PS1='\[\e[38;5;141m\]'"$AETHER_USER"'@aether\[\e[0m\]:\[\e[38;5;117m\]\w\[\e[0m\]\$ '
+
+# ---- Quickshell: qs / quickshell ------------------------------------------------------------------------------------
+__aether_ported() { [ "$1" = aether ] || [ -f "$AETHER_QS_ROOT/$1/.aether/port.json" ]; }
+
+qs() {
+	# qs                 -> Aether's own shell        qs -c <name> / --config <name> -> that config (like Linux)
+	# anything else (ipc, list, kill, log, -p ...) goes to Quickshell itself
+	if [ $# -eq 0 ]; then set -- -c aether; fi
+	if [ $# -eq 2 ] && { [ "$1" = -c ] || [ "$1" = --config ]; }; then
+		if [ "$2" != aether ] && [ ! -d "$AETHER_QS_ROOT/$2" ]; then
+			echo "qs: no config $2 in ~/.config/quickshell" >&2; return 1
+		fi
+		if ! __aether_ported "$2"; then __aether_port -Name "$2" || return $?; fi
+		"$AETHER_PKG/Caelestia.exe" --config "$2"
+		return $?
+	fi
+	"$AETHER_PKG/qs/qs.exe" "$@"
+}
+quickshell() { qs "$@"; }
+
+# ---- porting shells -------------------------------------------------------------------------------------------------
+__aether_port() {
+	local script="$AETHER_PKG/config/assets/port-shell.ps1"
+	[ -f "$script" ] || { echo "aether: port-shell.ps1 is missing from $AETHER_PKG/config/assets" >&2; return 1; }
+	printf '\e[38;5;141m\xe2\x9c\xa6\e[0m porting for Windows ...\n'
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$script")" "$@" | while IFS= read -r line; do
+		line=${line%$'\r'}
+		case "$line" in
+			"OK "*) printf '\e[38;5;114m\xe2\x9c\xa6 ported %s\e[0m - run it with: qs -c %s\n' "${line#OK }" "${line#OK }" ;;
+			"ERROR "*) printf '\e[38;5;203m\xe2\x9c\xa6 %s\e[0m\n' "$line" ;;
+			*) printf '  %s\n' "$line" ;;
+		esac
+	done
+	return "${PIPESTATUS[0]}"
+}
+
+# $1: a folder that was just cloned or copied. When it is a whole config, ~/.config/quickshell/<name> (with a
+# shell.qml), port it
+__aether_autoport() {
+	local dest root name
+	dest=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+	root=$(cd "$AETHER_QS_ROOT" 2>/dev/null && pwd -P) || return 0
+	[ "${dest%/*}" = "$root" ] || return 0
+	name=${dest##*/}
+	[ "$name" = aether ] && return 0
+	if [ ! -f "$dest/shell.qml" ]; then
+		local inner
+		inner=$(find "$dest" -maxdepth 4 -name shell.qml -not -path '*/.git/*' -print -quit 2>/dev/null)
+		[ -n "$inner" ] || return 0
+		# a dotfiles repo with the shell further down: port that folder as <name>-shell? no: tell, don't guess
+		printf '\e[38;5;141m\xe2\x9c\xa6\e[0m %s has its shell in %s - port it with: aether port "%s" <name>\n' \
+			"$name" "${inner%/shell.qml}" "${inner%/shell.qml}"
+		return 0
+	fi
+	__aether_port -Name "$name"
+}
+
+git() {
+	command git "$@"
+	local rc=$?
+	[ $rc -eq 0 ] && [ "$1" = clone ] || return $rc
+	shift
+	local args=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			-b|--branch|--depth|-o|--origin|-c|--config|--reference|--separate-git-dir|-j|--jobs|--filter|-u|--upload-pack|--template|--shallow-since|--shallow-exclude|--server-option|--bundle-uri) shift 2 ;;
+			--) shift; args+=("$@"); break ;;
+			-*) shift ;;
+			*) args+=("$1"); shift ;;
+		esac
+	done
+	[ ${#args[@]} -ge 1 ] || return $rc
+	local dest
+	if [ ${#args[@]} -ge 2 ]; then dest=${args[1]}; else dest=$(basename "${args[0]%/}" .git); fi
+	__aether_autoport "$dest"
+	return $rc
+}
+
+# cp / mv: whole configs copied or moved into ~/.config/quickshell get ported
+__aether_copy() {
+	local tool=$1; shift
+	local paths=() a
+	for a in "$@"; do case "$a" in -*) ;; *) paths+=("$(cygpath -u -- "$a")") ;; esac; done
+	local dst= into=0
+	if [ ${#paths[@]} -ge 2 ]; then
+		dst=${paths[$((${#paths[@]} - 1))]}
+		[ -d "$dst" ] && into=1
+	fi
+	command "$tool" "$@"
+	local rc=$?
+	[ $rc -eq 0 ] && [ -n "$dst" ] || return $rc
+	if [ $into = 1 ]; then
+		local i
+		for ((i = 0; i < ${#paths[@]} - 1; i++)); do
+			local src=${paths[$i]%/}
+			[ -d "$dst/${src##*/}" ] && __aether_autoport "$dst/${src##*/}"
+		done
+	else
+		__aether_autoport "$dst"
+	fi
+	return $rc
+}
+cp() { __aether_copy cp "$@"; }
+mv() { __aether_copy mv "$@"; }
+
+# ---- aether ---------------------------------------------------------------------------------------------------------
+__aether_help() {
+	cat <<EOF
+aether - Aether's Linux terminal
+
+  aether                          this terminal (Git Bash with Hyprland's tools)
+  aether <linux command>          run one command in it, e.g. aether ls -la ~/.config/hypr
+  aether port <git url | folder> [name]
+                                  port a Quickshell shell, run it with qs -c <name>
+  qs -c <name>  /  qs             run a config in ~/.config/quickshell  /  back to Aether
+  hyprctl ...                     Hyprland's hyprctl (clients, dispatch, keyword, -j, --batch ...)
+  hyprlua <config.lua>            check a Lua Hyprland config
+  socat - UNIX-CONNECT:\$XDG_RUNTIME_DIR/hypr/\$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock
+                                  Hyprland's event stream, for scripts
+  git clone <repo> ~/.config/quickshell/<name>   or   cp -r <folder> ~/.config/quickshell/
+                                  ports the shell right after
+EOF
+	if [ -f "$AETHER_STUDIO" ]; then
+		cat <<EOF
+
+Aether Studio:
+  aether status | say <text> | talk [off] | ask <name> <text> | topic <text> | page <name>
+EOF
+	fi
+}
+
+aether() {
+	case "$1" in
+		"") echo "aether: you are in it (exit to leave)"; return 0 ;;
+		help|-h|--help) __aether_help ;;
+		port)
+			shift
+			local src=$1 name=$2
+			[ -n "$src" ] || { echo "usage: aether port <git url | folder> [name]" >&2; return 2; }
+			if [ -d "$src" ]; then
+				local full root
+				full=$(cd "$src" && pwd -P)
+				root=$(cd "$AETHER_QS_ROOT" 2>/dev/null && pwd -P)
+				if [ -n "$root" ] && [ "${full%/*}" = "$root" ] && [ -z "$name" ]; then
+					__aether_port -Name "${full##*/}"
+				else
+					__aether_port -Folder "$(cygpath -w "$full")" ${name:+-Name "$name"}
+				fi
+			else
+				__aether_port -Url "$src" ${name:+-Name "$name"}
+			fi
+			;;
+		__autoport) shift; __aether_autoport "$1" ;;
+		status|say|talk|stop|ask|topic|attach|page)
+			if [ -f "$AETHER_STUDIO" ]; then node "$(cygpath -w "$AETHER_STUDIO")" "$@"
+			else echo "aether: Aether Studio's CLI (aether.mjs) is not installed" >&2; return 1; fi
+			;;
+		*) "$@" ;;
+	esac
+}
+
+# ---- the banner (interactive terminal only) ------------------------------------------------------------------------
+if [ -z "$AETHER_QUIET" ] && [[ $- == *i* ]]; then
+	__wm="not running"
+	hyprctl -q splash >/dev/null 2>&1 && __wm="instance $HYPRLAND_INSTANCE_SIGNATURE"
+	printf '\n \e[38;5;141m\xe2\x9c\xa6 aether\e[0m \e[2m\xe2\x94\x80 linux terminal\e[0m\n'
+	printf '   \e[2mhyprland 0.57 on aetherwm \xc2\xb7 %s\e[0m\n' "$__wm"
+	printf '   \e[38;5;117mhyprctl  hyprlua  qs  quickshell  aether port\e[0m \e[2m\xc2\xb7 aether help\e[0m\n\n'
+	unset __wm
+fi

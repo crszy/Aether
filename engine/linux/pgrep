@@ -1,0 +1,36 @@
+#!/bin/sh
+# pgrep on Windows: matches running program names (without .exe) from tasklist. -x whole name, -c count,
+# -l name too, -i ignore case; -f is taken as a name match (Windows command lines are not read). Exit 1: none.
+exact=0 count=0 long=0 icase=0 pat=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--) shift; pat="$1"; break ;;
+		-u|-U|-g|-G|-P|-s|-t|-d) shift ;;
+		-*)
+			f="${1#-}"
+			while [ -n "$f" ]; do
+				case "$f" in
+					x*) exact=1 ;; c*) count=1 ;; l*|a*) long=1 ;; i*) icase=1 ;;
+				esac
+				f="${f#?}"
+			done ;;
+		*) pat="$1" ;;
+	esac
+	shift
+done
+[ -n "$pat" ] || { echo "pgrep: no matching criteria specified" >&2; exit 2; }
+[ $exact = 1 ] && re="^($pat)\$" || re="$pat"
+[ $icase = 1 ] && flag=I || flag=
+list=$(tasklist.exe //fo csv //nh 2>/dev/null | tr -d '\r' | awk -F'","' -v re="$re" -v ic="$flag" '{
+	n = $1; sub(/^"/, "", n); sub(/\.[eE][xX][eE]$/, "", n)
+	m = n; r = re
+	if (ic == "I") { m = tolower(m); r = tolower(r) }
+	if (m ~ r || substr(m, 1, 15) ~ r) print $2 " " n
+}')
+if [ $count = 1 ]; then
+	if [ -z "$list" ]; then echo 0; exit 1; fi
+	echo "$list" | wc -l | tr -d ' '
+	exit 0
+fi
+[ -n "$list" ] || exit 1
+if [ $long = 1 ]; then echo "$list"; else echo "$list" | cut -d' ' -f1; fi

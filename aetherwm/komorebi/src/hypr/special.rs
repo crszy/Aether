@@ -21,10 +21,55 @@ use crate::winevent_listener;
 struct Special {
     hwnds: Vec<isize>,
     shown: bool,
+    /// the monitor it was last shown on (Hyprland binds a special workspace to a monitor)
+    monitor: Option<usize>,
 }
 
 static SPECIALS: LazyLock<Mutex<BTreeMap<String, Special>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static SPECIAL_HWNDS: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static IDS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Hyprland's ids: `special` is -99, named special workspaces -98, -97, ... in order of first use
+pub fn special_id(name: &str) -> i64 {
+    if name == "special" {
+        return -99;
+    }
+    let mut ids = IDS.lock();
+    let i = ids.iter().position(|n| n == name).unwrap_or_else(|| {
+        ids.push(name.to_string());
+        ids.len() - 1
+    });
+    -98 + i as i64
+}
+
+/// (id, "special:name", windows, monitor) of the special workspaces that have windows (hyprctl workspaces)
+pub fn workspaces() -> Vec<(i64, String, usize, usize)> {
+    let list: Vec<(String, usize, usize)> = SPECIALS
+        .lock()
+        .iter()
+        .map(|(n, s)| (n.clone(), s.hwnds.iter().filter(|h| WindowsApi::is_window(**h)).count(), s.monitor.unwrap_or(0)))
+        .filter(|(_, count, _)| *count > 0)
+        .collect();
+    list.into_iter().map(|(n, count, m)| (special_id(&n), format!("special:{n}"), count, m)).collect()
+}
+
+/// the special workspace shown on a monitor (hyprctl monitors' specialWorkspace)
+pub fn shown_on(monitor: usize) -> Option<(i64, String)> {
+    let name = SPECIALS.lock().iter().find(|(_, s)| s.shown && s.monitor == Some(monitor)).map(|(n, _)| n.clone())?;
+    Some((special_id(&name), format!("special:{name}")))
+}
+
+/// `activespecial>>special:name,MON` when shown, `activespecial>>,MON` when hidden
+fn announce(name: &str, shown: bool, monitor: Option<usize>) {
+    let model = super::ipc::current_model();
+    let mon = monitor.and_then(|m| model.monitors.get(m)).map(|m| m.name.clone()).unwrap_or_default();
+    let lines = if shown {
+        vec![format!("activespecial>>special:{name},{mon}"), format!("activespecialv2>>{},special:{name},{mon}", special_id(name))]
+    } else {
+        vec![format!("activespecial>>,{mon}"), format!("activespecialv2>>,,{mon}")]
+    };
+    super::ipc::broadcast_events(&lines);
+}
 
 /// komorebi must leave this window alone (it lives in a special workspace)
 pub fn is_special(hwnd: isize) -> bool {
@@ -92,6 +137,7 @@ pub fn move_active(wm: &Arc<Mutex<WindowManager>>, name: &str, silent: bool) {
     }
     SPECIAL_HWNDS.lock().insert(hwnd);
     untile(wm, hwnd);
+    let focused_monitor = wm.lock().focused_monitor_idx(); // before SPECIALS: never hold it while waiting for the WM
 
     let mut specials = SPECIALS.lock();
     let special = specials.entry(name.clone()).or_default();
@@ -99,11 +145,17 @@ pub fn move_active(wm: &Arc<Mutex<WindowManager>>, name: &str, silent: bool) {
     special.hwnds.push(hwnd);
     if special.shown || !silent {
         // Hyprland shows the special workspace when a window is moved there without `silent`
+        let was_shown = special.shown;
         special.shown = true;
+        let monitor = special.monitor.filter(|_| was_shown).unwrap_or(focused_monitor);
+        special.monitor = Some(monitor);
         let hwnds = special.hwnds.clone();
         drop(specials);
         if let Some(area) = focused_work_area(wm) {
             place(&hwnds, area);
+        }
+        if !was_shown {
+            announce(&name, true, Some(monitor));
         }
     } else {
         Window::from(hwnd).hide();
@@ -114,12 +166,17 @@ pub fn move_active(wm: &Arc<Mutex<WindowManager>>, name: &str, silent: bool) {
 /// `togglespecialworkspace name`
 pub fn toggle(wm: &Arc<Mutex<WindowManager>>, name: &str) {
     let name = name_of(name);
+    let focused_monitor = wm.lock().focused_monitor_idx();
     let mut specials = SPECIALS.lock();
     let special = specials.entry(name.clone()).or_default();
     prune(special);
     special.shown = !special.shown;
-    let (shown, hwnds) = (special.shown, special.hwnds.clone());
+    if special.shown {
+        special.monitor = Some(focused_monitor);
+    }
+    let (shown, hwnds, monitor) = (special.shown, special.hwnds.clone(), special.monitor);
     drop(specials);
+    announce(&name, shown, monitor);
     if shown {
         if let Some(area) = focused_work_area(wm) {
             place(&hwnds, area);

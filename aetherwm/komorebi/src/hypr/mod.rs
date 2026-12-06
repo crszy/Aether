@@ -11,6 +11,8 @@ pub mod lua;
 pub mod rules;
 pub mod looks;
 pub mod extra;
+pub mod actions;
+pub mod requests;
 
 use std::path::PathBuf;
 
@@ -160,6 +162,7 @@ pub fn reload(wm: &Arc<Mutex<WindowManager>>) {
     let conf = load_config();
     load(wm, &conf);
     tracing::info!("hypr: reloaded ({} binds)", conf.binds.len());
+    ipc::broadcast_events(&["configreloaded>>".to_string()]);
 }
 
 fn load(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
@@ -186,6 +189,7 @@ fn load(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
     apply_dwindle(wm, conf);
     apply_master(wm, conf);
     let count = rules::set_rules(&conf.window_rules, rules::parse_workspace_rules(conf));
+    actions::configure(conf);
     if count > 0 {
         tracing::info!("hypr: {count} window rules");
     }
@@ -225,6 +229,7 @@ pub fn start(wm: Arc<Mutex<WindowManager>>, alt_too: bool) {
     rules::start(wm.clone());
     adopt_open_windows(&wm);
     ipc::start(wm.clone());
+    actions::start(wm.clone());
     game_mode::start();
     binds::start(wm);
 }
@@ -289,7 +294,7 @@ pub fn adopt_unmanaged(wm: &WindowManager, window: crate::Window) -> bool {
     if !ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
         return false;
     }
-    if managed_anywhere(wm, window.hwnd) || special::is_special(window.hwnd) || crate::windows_api::WindowsApi::is_iconic(window.hwnd) {
+    if managed_anywhere(wm, window.hwnd) || special::is_special(window.hwnd) || actions::is_parked(window.hwnd) || crate::windows_api::WindowsApi::is_iconic(window.hwnd) {
         return false;
     }
     let mut debug = crate::window::RuleDebug::default();
@@ -569,6 +574,7 @@ pub fn apply_layouts(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
     apply_dwindle(wm, conf);
     apply_master(wm, conf);
     let count = rules::set_rules(&conf.window_rules, rules::parse_workspace_rules(conf));
+    actions::configure(conf);
     if count > 0 {
         tracing::info!("hypr: {count} window rules");
     }

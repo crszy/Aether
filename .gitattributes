@@ -14,3 +14,10 @@
 *.exe binary
 *.dll binary
 *.svg text
+# shell scripts run by Git Bash: keep LF on checkout
+tools/aether-term/aether text eol=lf
+tools/aether-term/aether-bashrc text eol=lf
+tools/aether-term/socat text eol=lf
+engine/linux/* text eol=lf
+engine/linux/*.ps1 text eol=crlf
+*.sh text eol=lf

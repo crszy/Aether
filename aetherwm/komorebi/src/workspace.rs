@@ -845,7 +845,7 @@ impl Workspace {
                                     WindowsApi::restore_window(window.hwnd);
                                 }
                             }
-                            moves.push((*window, *layout, false));
+                            moves.push((*window, crate::hypr::actions::pseudo_rect(window.hwnd, *layout), false));
                         }
                     }
                 }

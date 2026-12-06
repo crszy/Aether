@@ -10,7 +10,7 @@
 #include "lualib.h"
 
 int main(int argc, char** argv) {
-    if (argc < 2) { fprintf(stderr, "usage: hyprlua <hyprland.lua>\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: hyprlua <hyprland.lua> [--call-bind <id>]\n"); return 2; }
 
     char self[MAX_PATH]; GetModuleFileNameA(NULL, self, MAX_PATH);
     char* slash = strrchr(self, '\\'); if (slash) slash[1] = 0;
@@ -39,6 +39,15 @@ int main(int argc, char** argv) {
     }
 
     int rc = luaL_dofile(L, argv[1]);
+    /* hyprlua <config> --call-bind <id>: run a bind's Lua function (AetherWM, when the bind is pressed) */
+    if (argc >= 4 && strcmp(argv[2], "--call-bind") == 0) {
+        if (rc != LUA_OK) { fprintf(stderr, "hyprlua: %s\n", lua_tostring(L, -1)); return 1; }
+        lua_getglobal(L, "__hl_call_bind");
+        lua_pushstring(L, argv[3]);
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) { fprintf(stderr, "hyprlua: call: %s\n", lua_tostring(L, -1)); return 4; }
+        lua_close(L);
+        return 0;
+    }
     lua_getglobal(L, "__hl_dump");
     if (rc != LUA_OK) lua_pushvalue(L, -2); else lua_pushnil(L);
     if (lua_pcall(L, 1, 0, 0) != LUA_OK) { fprintf(stderr, "hyprlua: dump: %s\n", lua_tostring(L, -1)); return 4; }

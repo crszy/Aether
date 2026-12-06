@@ -857,7 +857,7 @@ impl Window {
         }
 
         // Hyprland: a window parked in a special workspace (scratchpad) is not tiled while it is there
-        if crate::hypr::special::is_special(self.hwnd) {
+        if crate::hypr::special::is_special(self.hwnd) || crate::hypr::actions::is_parked(self.hwnd) {
             return Ok(false);
         }
 

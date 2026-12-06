@@ -29,6 +29,8 @@ local function lit(v)
 end
 
 local DSP = {}
+-- like Hyprland, a descriptor is callable: hl.dsp.window.close()() runs it (recorded as a dispatch here)
+DSP.__call = function(self) R.dispatches[#R.dispatches + 1] = self.call; return true end
 local function descriptor(name, args)
   local parts = {}
   for i = 1, args.n do parts[#parts + 1] = lit(args[i]) end
@@ -92,12 +94,14 @@ local function keyId(k)
   table.sort(parts)
   return table.concat(parts, "+")
 end
+local FUNCS, nextBindId = {}, 0
 function hl.bind(keys, action, opts)
-  local b = { keys = tostring(keys), opts = opts or {}, submap = currentSubmap }
+  nextBindId = nextBindId + 1
+  local b = { keys = tostring(keys), opts = opts or {}, submap = currentSubmap, id = nextBindId }
   if getmetatable(action) == DSP then
     b.call = action.call; b.dsp = action.__dsp; b.argv = {}
     for i = 1, action.args.n do b.argv[i] = action.args[i] end
-  elseif type(action) == "function" then b.luaFunction = true
+  elseif type(action) == "function" then b.luaFunction = true; FUNCS[nextBindId] = action
   else b.call = tostring(action) end
   return handle(R.binds, b)
 end
@@ -148,12 +152,139 @@ function hl.dispatch(d) R.dispatches[#R.dispatches + 1] = (getmetatable(d) == DS
 function hl.version() return { tag = "caelestia-windows", branch = "windows" } end
 hl.plugin = { load = function(p) note("hl.plugin.load(" .. tostring(p) .. ")", "Hyprland plugins are Linux .so files") end }
 hl.notification = { create = function() return handle({}, {}) end, get = function() return {} end }
-for _, q in ipairs({ "get_windows", "get_workspaces", "get_monitors", "get_layers", "get_devices", "get_workspace_windows",
-                     "get_loaded_plugins" }) do hl[q] = function() return {} end end
-for _, q in ipairs({ "get_window", "get_active_window", "get_urgent_window", "get_workspace", "get_active_workspace",
-                     "get_active_special_workspace", "get_monitor", "get_active_monitor", "get_monitor_at",
-                     "get_monitor_at_cursor", "get_cursor_pos", "get_last_window", "get_last_workspace",
-                     "get_current_submap", "is_key_down", "get_scrolling_offset" }) do hl[q] = function() return nil end end
+-- ---------------------------------------------------------------- live state for bind functions
+-- When AetherWM runs a bind's Lua function it writes its state (hyprctl -j clients/workspaces/monitors/...) to the
+-- file in AETHER_HL_STATE, so hl.get_active_window() and friends answer like in Hyprland.
+local function decode(s)
+  local i = 1
+  local function ws() i = s:find("[^ \t\r\n]", i) or #s + 1 end
+  local val
+  local function str()
+    local out, j = {}, i + 1
+    while true do
+      local c = s:sub(j, j)
+      if c == "" or c == '"' then i = j + 1; break end
+      if c == "\\" then
+        local e = s:sub(j + 1, j + 1)
+        local map = { n = "\n", r = "\r", t = "\t", b = "\b", f = "\f", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
+        if e == "u" then
+          local cp = tonumber(s:sub(j + 2, j + 5), 16) or 63
+          out[#out + 1] = utf8.char(cp); j = j + 6
+        else out[#out + 1] = map[e] or e; j = j + 2 end
+      else out[#out + 1] = c; j = j + 1 end
+    end
+    return table.concat(out)
+  end
+  function val()
+    ws()
+    local c = s:sub(i, i)
+    if c == "{" then
+      local t = {}; i = i + 1; ws()
+      if s:sub(i, i) == "}" then i = i + 1; return t end
+      while true do
+        ws(); local k = str(); ws(); i = i + 1 -- :
+        t[k] = val(); ws()
+        local d = s:sub(i, i); i = i + 1
+        if d ~= "," then break end
+      end
+      return t
+    elseif c == "[" then
+      local t = {}; i = i + 1; ws()
+      if s:sub(i, i) == "]" then i = i + 1; return t end
+      while true do
+        t[#t + 1] = val(); ws()
+        local d = s:sub(i, i); i = i + 1
+        if d ~= "," then break end
+      end
+      return t
+    elseif c == '"' then return str()
+    elseif s:sub(i, i + 3) == "true" then i = i + 4; return true
+    elseif s:sub(i, i + 4) == "false" then i = i + 5; return false
+    elseif s:sub(i, i + 3) == "null" then i = i + 4; return nil
+    else
+      local num = s:match("^-?[%d%.eE+-]+", i) or "0"
+      i = i + #num
+      return math.tointeger(tonumber(num)) or tonumber(num)
+    end
+  end
+  local ok, v = pcall(val)
+  return ok and v or nil
+end
+
+local STATE
+local function state()
+  if STATE ~= nil then return STATE end
+  STATE = false
+  local path = os.getenv("AETHER_HL_STATE")
+  if path then
+    local f = io.open(path, "rb")
+    if f then STATE = decode(f:read("a")) or false; f:close() end
+  end
+  return STATE
+end
+local function list(k) local s = state(); return (s and s[k]) or {} end
+local function one(k) local s = state(); local v = s and s[k]; if type(v) == "table" and next(v) == nil then return nil end; return v end
+local function matchWindow(w, sel)
+  if type(sel) == "table" then return sel.address ~= nil and w.address == sel.address end
+  sel = tostring(sel or "")
+  local kind, rest = sel:match("^(%w+):(.*)$")
+  if not kind then return w.address == sel or (w.class or ""):find(sel) ~= nil end
+  if kind == "address" then return w.address == rest end
+  if kind == "class" then return (w.class or ""):find(rest) ~= nil end
+  if kind == "title" then return (w.title or ""):find(rest) ~= nil end
+  if kind == "initialclass" then return (w.initialClass or ""):find(rest) ~= nil end
+  if kind == "initialtitle" then return (w.initialTitle or ""):find(rest) ~= nil end
+  if kind == "pid" then return tostring(w.pid) == rest end
+  if kind == "tag" then for _, t in ipairs(w.tags or {}) do if t == rest then return true end end end
+  return false
+end
+local function wsMatch(ws, sel)
+  if type(sel) == "table" then sel = sel.id or sel.name end
+  return tostring(ws.id) == tostring(sel) or ws.name == tostring(sel) or ws.name == "name:" .. tostring(sel)
+end
+function hl.get_windows(f)
+  local out = {}
+  for _, w in ipairs(list("clients")) do
+    if not f or ((f.workspace == nil or wsMatch(w.workspace or {}, f.workspace)) and (f.monitor == nil or tostring(w.monitor) == tostring(f.monitor))) then out[#out + 1] = w end
+  end
+  return out
+end
+function hl.get_window(sel) for _, w in ipairs(list("clients")) do if matchWindow(w, sel) then return w end end end
+function hl.get_active_window() return one("activewindow") end
+function hl.get_last_window() return one("lastwindow") end
+function hl.get_urgent_window() for _, w in ipairs(list("clients")) do if w.urgent then return w end end end
+function hl.get_workspaces() return list("workspaces") end
+function hl.get_workspace(sel) for _, ws in ipairs(list("workspaces")) do if wsMatch(ws, sel) then return ws end end end
+function hl.get_workspace_windows(sel)
+  local out = {}
+  for _, w in ipairs(list("clients")) do if wsMatch(w.workspace or {}, sel) then out[#out + 1] = w end end
+  return out
+end
+function hl.get_active_workspace() return one("activeworkspace") end
+function hl.get_last_workspace() return one("lastworkspace") end
+function hl.get_active_special_workspace()
+  local m = hl.get_active_monitor(); local sw = m and m.specialWorkspace
+  if sw and sw.name and sw.name ~= "" then return sw end
+end
+function hl.get_monitors() return list("monitors") end
+function hl.get_monitor(sel)
+  for _, m in ipairs(list("monitors")) do if tostring(m.id) == tostring(sel) or m.name == tostring(sel) or m.description == tostring(sel) then return m end end
+end
+function hl.get_active_monitor() for _, m in ipairs(list("monitors")) do if m.focused then return m end end end
+function hl.get_monitor_at(x, y)
+  if type(x) == "table" then x, y = x.x or x[1], x.y or x[2] end
+  for _, m in ipairs(list("monitors")) do
+    if x >= m.x and y >= m.y and x < m.x + m.width and y < m.y + m.height then return m end
+  end
+end
+function hl.get_cursor_pos() local c = one("cursor"); return c and { x = c.x, y = c.y } or nil end
+function hl.get_monitor_at_cursor() local c = hl.get_cursor_pos(); return c and hl.get_monitor_at(c.x, c.y) end
+function hl.get_current_submap() local s = state(); return (s and s.submap) or "" end
+function hl.get_layers() return list("layers") end
+function hl.get_devices() return one("devices") or {} end
+function hl.get_loaded_plugins() return {} end
+function hl.is_key_down(k) local s = state(); return s and s.keysdown and s.keysdown[tostring(k):upper()] == true or false end
+function hl.get_scrolling_offset() return 0 end
 setmetatable(hl, { __index = function(_, k)
   return function() note("hl." .. tostring(k), "not in the Windows port yet") end
 end })
@@ -196,4 +327,19 @@ end
 function __hl_dump(err)
   if err then R.error = tostring(err) end
   io.write(json(R), "\n")
+end
+
+-- hyprlua.exe <config> --call-bind <id>: after the config ran, run bind <id>'s Lua function and print the
+-- dispatches it made ({ dispatches, execOnce, error }) for AetherWM to carry out
+function __hl_call_bind(id)
+  R.dispatches = {}; R.execOnce = {}
+  local f = FUNCS[tonumber(id)]
+  local out = { dispatches = R.dispatches, execOnce = R.execOnce }
+  if f then
+    local ok, e = pcall(f)
+    if not ok then out.error = tostring(e) end
+  else
+    out.error = "no Lua function bind " .. tostring(id)
+  end
+  io.write(json(out), "\n")
 end

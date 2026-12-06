@@ -1095,6 +1095,7 @@ namespace AetherSetup
             }
 
             Paths.WriteAppsEntry(target);
+            Paths.Terminal(target, false);
 
             Say("Starting Aether " + Paths.Version);
             Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
@@ -1158,13 +1159,28 @@ namespace AetherSetup
         public const string AppName = "Aether Shell"; // not "Aether": another program uses that name
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell"; // not "Aether": another program uses it
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public const string Version = "2.4.4";        // this build; releases are tagged v<Version> on GitHub
+        public const string Version = "2.4.5";        // this build; releases are tagged v<Version> on GitHub
         public const string Repo = "crszy/Aether";    // where AetherUpdate.exe looks for new releases
 
         // a folder that really is an Aether install (the only kind setup replaces or uninstall removes)
         public static bool IsAetherInstall(string dir)
         {
             return File.Exists(Path.Combine(dir, "Caelestia.exe")) && File.Exists(Path.Combine(dir, "qs", "qs.exe"));
+        }
+
+        // aether's Linux tools from any terminal (bin\install-path.ps1): bin on the user PATH, Hyprland's environment,
+        // the PowerShell profile hook. remove = undo it (uninstall). Best effort: setup never fails on it
+        public static void Terminal(string dir, bool remove)
+        {
+            string script = Path.Combine(dir, "bin", "install-path.ps1");
+            if (!File.Exists(script)) return;
+            try
+            {
+                Process p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Dir \"" + dir + "\"" + (remove ? " -Remove" : ""))
+                    { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+                p.WaitForExit(30000);
+            }
+            catch (Exception) { }
         }
 
         // the Settings > Apps entry (keeps what is there, sets the version and location)
@@ -1457,6 +1473,7 @@ namespace AetherSetup
 
                 // Settings > Apps entry
                 Paths.WriteAppsEntry(dir);
+                Paths.Terminal(dir, false);
 
                 // first start: the "Make it yours" setup, with the video behind the settings. An existing
                 // windows.json (someone who already uses Caelestia/Aether) is left exactly as it is.
@@ -1521,6 +1538,7 @@ namespace AetherSetup
             status.Text = "Closing Aether…";
             Refresh();
             Paths.StopRunning(dir);
+            Paths.Terminal(dir, true);
             try { if (Directory.Exists(Paths.StartMenuDir())) Directory.Delete(Paths.StartMenuDir(), true); } catch (Exception) { }
             try { if (File.Exists(Paths.DesktopLink())) File.Delete(Paths.DesktopLink()); } catch (Exception) { }
             try

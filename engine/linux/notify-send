@@ -1,0 +1,4 @@
+#!/bin/sh
+# notify-send on Windows (aether-tools.ps1): to the running shell's notifications, else a Windows notification
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$tools" notify-send "$@"

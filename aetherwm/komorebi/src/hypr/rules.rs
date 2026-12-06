@@ -318,7 +318,7 @@ pub fn animation_rule(hwnd: isize) -> AnimRule {
 }
 /// a window opened (ipc::on_state saw it): its rules run on the rules thread
 pub fn window_opened(hwnd: isize) {
-    if RULES.read().is_empty() {
+    if RULES.read().is_empty() && !super::actions::exec_rules_pending() {
         return;
     }
     if let Some(tx) = NEW_WINDOWS.get() {
@@ -358,7 +358,8 @@ fn apply(wm: &Arc<Mutex<WindowManager>>, hwnd: isize) {
         return;
     }
     let window = Window::from(hwnd);
-    let effects = effects_for(&class_candidates(window), &window.title().unwrap_or_default());
+    let mut effects = effects_for(&class_candidates(window), &window.title().unwrap_or_default());
+    effects.extend(super::actions::take_exec_rules(hwnd));
     if effects.is_empty() {
         return;
     }
@@ -426,7 +427,11 @@ fn apply(wm: &Arc<Mutex<WindowManager>>, hwnd: isize) {
                 }
             }
             "center" => center = true,
-            other => tracing::info!("hypr: window rule '{other}' is not done on Windows yet"),
+            other => {
+                if !super::actions::rule_effect(wm, hwnd, other, &rest) {
+                    tracing::info!("hypr: window rule '{other}' is not done on Windows yet");
+                }
+            }
         }
     }
 

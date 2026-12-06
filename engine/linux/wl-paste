@@ -1,0 +1,9 @@
+#!/bin/sh
+# wl-paste on Windows (aether-tools.ps1): wl-paste [-n] [-l] [--type T]
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+tmp="$(mktemp)"
+powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File "$tools" wl-paste "$(cygpath -m "$tmp")" "$@"
+rc=$?
+[ $rc -eq 0 ] && cat "$tmp"
+rm -f "$tmp"
+exit $rc

@@ -1,0 +1,19 @@
+#!/bin/sh
+# wl-copy on Windows (aether-tools.ps1): wl-copy [--type T] [-n] [--clear] [text...], else what comes in on stdin
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+text=no; skip=no
+for a in "$@"; do
+    if [ $skip = yes ]; then skip=no; continue; fi
+    case "$a" in
+        -t|--type|-s|--seat|-m|--mime-type) skip=yes ;;
+        -c|--clear) text=yes ;;
+        -*) ;;
+        *) text=yes ;;
+    esac
+done
+tmp="$(mktemp)"
+[ $text = no ] && cat > "$tmp"
+powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File "$tools" wl-copy "$(cygpath -m "$tmp")" "$@"
+rc=$?
+rm -f "$tmp"
+exit $rc

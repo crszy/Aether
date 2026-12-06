@@ -1,0 +1,14 @@
+#!/bin/sh
+# grim on Windows (aether-tools.ps1): grim [-o output] [-g "x,y wxh"] [-s scale] [file | -]
+tools="$(cygpath -m "$(dirname "$0")")/aether-tools.ps1"
+last=""
+for a in "$@"; do last="$a"; done
+if [ "$last" = "-" ]; then
+    tmp="$(mktemp -u)-grim.png"
+    n=$#; i=0
+    for a in "$@"; do i=$((i + 1)); [ $i -eq $n ] && set -- "$@" "$(cygpath -m "$tmp")" || set -- "$@" "$a"; done
+    shift $n
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$tools" grim "$@" || exit 1
+    cat "$tmp"; rc=$?; rm -f "$tmp"; exit $rc
+fi
+exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$tools" grim "$@"
