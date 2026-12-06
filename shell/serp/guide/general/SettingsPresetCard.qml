@@ -146,6 +146,15 @@ Rectangle {
             }
         }
 
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                let fullUrl = "file:///" + presetCard.tab.presetsDir + "/" + presetCard.modelData.id + "_full.png";
+                Qt.openUrlExternally(fullUrl);
+            }
+        }
+
         BoundedImage {
             anchors.fill: parent
             source: presetCard.wallpaperPath
@@ -280,3 +289,4 @@ Rectangle {
         }
     }
 }
+

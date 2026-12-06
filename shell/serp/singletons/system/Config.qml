@@ -142,7 +142,8 @@ Item {
         isWriting = true;
         let str = JSON.stringify(settingsObj, null, 2);
         lastWrittenContent = str;
-        SerpWin.writeFile(settingsJsonPath, str + "\n"); // Windows
+        let b64 = Qt.btoa(unescape(encodeURIComponent(str)));
+        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "apply_settings", settingsJsonPath, b64]);
         writerProc.command = ["cmd.exe", "/d", "/c", "exit", "0"];
         writerProc.running = true;
     }
@@ -212,6 +213,7 @@ Item {
         let targetObj = pendingPayload !== null ? pendingPayload : rawSettings;
         let str = JSON.stringify(targetObj, null, 2);
         lastWrittenContent = str;
-        SerpWin.writeFile(settingsJsonPath, str + "\n"); // Windows
+        let b64 = Qt.btoa(unescape(encodeURIComponent(str)));
+        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "apply_settings", settingsJsonPath, b64]);
     }
 }
