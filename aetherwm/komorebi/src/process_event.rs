@@ -1091,7 +1091,8 @@ fn clicked_monitor_surface(window: Window) -> bool {
         return true;
     }
     window.exe().is_ok_and(|exe| {
-        let exe = exe.to_ascii_lowercase();
-        exe == "qsw.exe" || exe == "qs.exe"
+        // up to the first dot: a running exe renamed for a backup reports the new name ("qsw.exe.before-x")
+        let stem = exe.split('.').next().unwrap_or_default().to_ascii_lowercase();
+        stem == "qsw" || stem == "qs"
     })
 }

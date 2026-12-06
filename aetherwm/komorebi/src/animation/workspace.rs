@@ -1309,9 +1309,13 @@ fn is_shell_window(raw: isize) -> bool {
     static SHELL_PIDS: std::sync::LazyLock<Mutex<HashMap<u32, bool>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
     let (pid, _) = WindowsApi::window_thread_process_id(raw);
     *SHELL_PIDS.lock().entry(pid).or_insert_with(|| {
-        crate::window::Window::from(raw)
-            .exe()
-            .is_ok_and(|exe| matches!(exe.to_ascii_lowercase().as_str(), "qsw.exe" | "qs.exe"))
+        // the name up to the first dot: a running exe renamed for a backup ("qsw.exe.before-focushold") still
+        // reports its new name, and an exact "qsw.exe" match lost the shell's wallpaper, so every animation slid
+        // over the black stand-in desktop (2026-12-06)
+        crate::window::Window::from(raw).exe().is_ok_and(|exe| {
+            let stem = exe.split('.').next().unwrap_or_default().to_ascii_lowercase();
+            matches!(stem.as_str(), "qsw" | "qs")
+        })
     })
 }
 
