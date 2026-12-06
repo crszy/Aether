@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import qs.services as CaeServices
 import "../"
 import "../../"
 import "../../reusables"
@@ -33,7 +34,7 @@ GuideTab {
             pendingRuns = pendingRuns.concat([args]);
             return;
         }
-        presetsProc.command = ["where.exe", "/q", "serp-linux-only", "serpantinum-core", "presets"].concat(args);
+        presetsProc.command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1")].concat(args);
         presetsProc.running = true;
     }
 
@@ -80,7 +81,8 @@ GuideTab {
     }
 
     function captureSurfaces(id, onDone) {
-        let screen = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+        WinFs.FsUtils.makePath(presetsTabRoot.presetsDir);
+        let screen = Quickshell.screens.find(s => s.name === "MSI G281UV") || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null);
         if (!screen) {
             onDone(null);
             return;
@@ -90,17 +92,24 @@ GuideTab {
             { key: "bar", win: ShellSurfaces.bars[screen.name] },
             { key: "dock", win: ShellSurfaces.docks[screen.name] }
         ];
+        let doneCalled = false;
+        let finishOnce = function() {
+            if (doneCalled) return;
+            doneCalled = true;
+            onDone(snapshot);
+        };
         let pending = 1;
         let finish = function() {
             pending--;
-            if (pending === 0) onDone(snapshot);
+            if (pending <= 0) finishOnce();
         };
         surfaces.forEach(function(surface) {
             let win = surface.win;
-            if (!win || !win.visible || !win.snapshotItem || win.width <= 0 || win.height <= 0) return;
+            let item = win ? (win.snapshotItem || win.contentItem) : null;
+            if (!win || !win.visible || !item || win.width <= 0 || win.height <= 0) return;
             let file = id + "_" + surface.key + ".png";
             let target = presetsTabRoot.presetsDir + "/" + file;
-            let started = win.snapshotItem.grabToImage(function(result) {
+            let started = item.grabToImage(function(result) {
                 result.saveToFile(target);
                 finish();
             });
@@ -108,8 +117,8 @@ GuideTab {
             pending++;
             snapshot[surface.key] = Object.assign({ file: file }, presetsTabRoot.surfaceRect(win, screen.width, screen.height));
         });
-
         finish();
+        Qt.callLater(function() { if (!doneCalled) finishOnce(); });
     }
 
     function getScreen(monName) {
@@ -206,7 +215,7 @@ GuideTab {
                     let captured = Object.assign({}, presetsTabRoot.capturedWidgets);
                     captured[id] = layer;
                     presetsTabRoot.capturedWidgets = captured;
-                    presetsTabRoot.runPresets(["widgets", presetsTabRoot.presetsDir, presetsTabRoot.widgetsDir, presetsTabRoot.presetPath(id), JSON.stringify(layer)]);
+                    presetsTabRoot.runPresets(["widgets", presetsTabRoot.presetsDir, presetsTabRoot.widgetsDir, presetsTabRoot.presetPath(id), Qt.btoa(unescape(encodeURIComponent(JSON.stringify(layer))))]);
                 }
                 widgetStage.finish();
             });
@@ -228,10 +237,28 @@ GuideTab {
             delete captured[id];
             capturedWidgets = captured;
         }
+        let caeWp = "";
+        try {
+            if (typeof CaeServices !== "undefined" && CaeServices.Wallpapers && CaeServices.Wallpapers.current) {
+                caeWp = String(CaeServices.Wallpapers.current).replace(/^file:\/\/\//, "");
+            }
+        } catch (e) {}
+        for (let i = 0; i < Quickshell.screens.length; i++) {
+            let sName = Quickshell.screens[i].name;
+            if (sName && !payload.wallpapers[sName]) {
+                let wp = Wallpaper.getWallpaperPath(sName) || caeWp;
+                if (wp) payload.wallpapers[sName] = wp;
+            }
+        }
         captureSurfaces(id, function(snapshot) {
             payload.snapshot = snapshot;
             if (snapshot) widgetCaptureQueue = widgetCaptureQueue.concat([id]);
-            presetsTabRoot.runPresets(["save", presetsTabRoot.presetsDir, presetsTabRoot.widgetsDir, presetsTabRoot.presetPath(id), JSON.stringify(payload)]);
+            let b64 = Qt.btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+            presetsTabRoot.runPresets(["save", presetsTabRoot.presetsDir, presetsTabRoot.widgetsDir, presetsTabRoot.presetPath(id), b64]);
+            Qt.callLater(function() {
+                presetsTabRoot.reloadPresets();
+                presetsTabRoot.startWidgetCapture();
+            });
         });
     }
 
@@ -314,9 +341,7 @@ GuideTab {
             let list = (Array.isArray(widgets[mon]) ? widgets[mon] : []).map((w, i) => Object.assign({}, w, {
                 wId: "w_" + Date.now() + "_" + i + "_" + Math.floor(Math.random() * 1000)
             }));
-            Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", "-c",
-                "mkdir -p \"$1\" && printf '%s' \"$2\" > \"$1/layout.json\"",
-                "_", Caching.getStateDir("widgets/" + mon), JSON.stringify(list)]);
+            Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "layout", Caching.getStateDir("widgets/" + mon), JSON.stringify(list)]);
             if (list.length > 0) {
                 WidgetSync.applyPreset(mon, list, true);
             } else {
@@ -376,7 +401,7 @@ GuideTab {
         onConfirmed: function(preset, dontShowAgain) {
             if (dontShowAgain) {
                 presetsTabRoot.skipConfirm = true;
-                Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", "-c", "mkdir -p \"$(dirname \"$1\")\" && printf '1\\n' > \"$1\"", "_", presetsTabRoot.skipConfirmPath]);
+                Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "skip_confirm", presetsTabRoot.skipConfirmPath]);
             }
             presetsTabRoot.applyPreset(preset);
         }
@@ -401,7 +426,7 @@ GuideTab {
         onFileSelected: function(filePath, fileName) {
             if (!presetsTabRoot.exportTarget) return;
             let dest = /\.json$/i.test(filePath) ? filePath : filePath + ".json";
-            exportProc.command = ["where.exe", "/q", "serp-linux-only", "bash", "-c", "jq \"$2\" \"$1\" > \"$3\"", "_", presetsTabRoot.presetPath(presetsTabRoot.exportTarget.id), presetsTabRoot.stripPresetFilter, dest];
+            exportProc.command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "export", presetsTabRoot.presetPath(presetsTabRoot.exportTarget.id), dest];
             exportProc.running = true;
         }
     }
@@ -418,7 +443,7 @@ GuideTab {
         nameFilters: ["*.json"]
         onFileSelected: function(filePath, fileName) {
             let path = String(filePath).replace(/^file:\/\//, "");
-            importProc.command = ["where.exe", "/q", "serp-linux-only", "bash", "-c", "mkdir -p \"$2\" && jq -e \"$3\" \"$1\" > \"$2/.import.tmp\" && mv -f \"$2/.import.tmp\" \"$2/$(basename \"$1\")\"", "_", path, presetsTabRoot.presetsDir, presetsTabRoot.stripPresetFilter];
+            importProc.command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "import", path, presetsTabRoot.presetsDir];
             importProc.running = true;
         }
     }
@@ -515,7 +540,7 @@ GuideTab {
                     iconFontSize: rootObj.s(15)
                     textFontSize: rootObj.s(12)
                     onTriggered: {
-                        Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "bash", "-c", "wl-copy < \"$1\"", "_", Config.settingsJsonPath]);
+                        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw -Path $args[0] | Set-Clipboard", Config.settingsJsonPath]);
                     }
                 }
             }
@@ -582,3 +607,12 @@ GuideTab {
         }
     }
 }
+
+
+
+
+
+
+
+
+
