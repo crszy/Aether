@@ -180,6 +180,11 @@ switch ($cmd) {
             Set-Content -Path $dest -Value ($obj | ConvertTo-Json -Depth 20 -Compress) -Encoding UTF8
         }
     }
+    "copy" {
+        if (Test-Path $p1) {
+            Get-Content -Path $p1 -Raw -Encoding UTF8 | Set-Clipboard
+        }
+    }
     "layout" {
         New-Item -ItemType Directory -Path $p1 -Force | Out-Null
         Set-Content -Path (Join-Path $p1 "layout.json") -Value $p2 -Encoding UTF8

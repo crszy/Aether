@@ -540,7 +540,7 @@ GuideTab {
                     iconFontSize: rootObj.s(15)
                     textFontSize: rootObj.s(12)
                     onTriggered: {
-                        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw -Path $args[0] | Set-Clipboard", Config.settingsJsonPath]);
+                        Quickshell.execDetached(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-presets.ps1"), "copy", Config.settingsJsonPath]);
                     }
                 }
             }
