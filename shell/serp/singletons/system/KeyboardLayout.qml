@@ -1,4 +1,4 @@
-// serpantinum (https://github.com/ilyamiro/serpantinum) - Copyright (C) 2026 Illia Miroshnichenko, AGPL-3.0.
+// serpantinum (https://github.com) - Copyright (C) 2026 Illia Miroshnichenko, AGPL-3.0.
 // Windows changes by dotfiles/serp-port.js (Aether, AGPL-3.0-or-later).
 pragma Singleton
 import QtQuick
@@ -10,7 +10,9 @@ import "../../"
 Singleton {
     id: root
 
-    property string layout: "US"
+    readonly property bool isWindows: Qt.platform.os === "windows"
+
+    property string layout: isWindows ? "EN" : "US"
     property bool ready: false
     property int subscribers: 0
     readonly property bool active: subscribers > 0
@@ -29,6 +31,11 @@ Singleton {
     }
 
     function start() {
+        if (isWindows) {
+            winWatcher.running = false;
+            winWatcher.running = true;
+            return;
+        }
         if (Compositor.name === "niri") {
             NiriState.subscribe();
             applyNiriLayout();
@@ -55,6 +62,10 @@ Singleton {
     }
 
     function stop() {
+        if (isWindows) {
+            winWatcher.running = false;
+            return;
+        }
         if (Compositor.name === "niri") {
             NiriState.unsubscribe();
             return;
@@ -75,12 +86,21 @@ Singleton {
     }
 
     function refresh() {
-        if (!active || Compositor.name !== "hyprland") return;
+        if (!active) return;
+        if (isWindows) {
+            if (!winWatcher.running) winWatcher.running = true;
+            return;
+        }
+        if (Compositor.name !== "hyprland") return;
         devicesPoller.running = false;
         devicesPoller.running = true;
     }
 
     function switchNext() {
+        if (isWindows) {
+            Quickshell.execDetached(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-bar-keyboard.ps1"), "-Action", "next"]);
+            return;
+        }
         if (Compositor.name === "niri") {
             Quickshell.execDetached(["where.exe", "/q", "serp-linux-only", "niri", "msg", "action", "switch-layout", "next"]);
         } else if (Compositor.name === "sway") {
@@ -103,7 +123,7 @@ Singleton {
 
     Connections {
         target: NiriState
-        enabled: Compositor.name === "niri" && root.active
+        enabled: !root.isWindows && Compositor.name === "niri" && root.active
         function onShortKeyboardLayoutChanged() { root.applyNiriLayout(); }
         function onKeyboardReadyChanged() { root.applyNiriLayout(); }
     }
@@ -116,7 +136,7 @@ Singleton {
 
     Connections {
         target: SwayState
-        enabled: Compositor.name === "sway" && root.active
+        enabled: !root.isWindows && Compositor.name === "sway" && root.active
         function onShortKeyboardLayoutChanged() { root.applySwayLayout(); }
         function onKeyboardReadyChanged() { root.applySwayLayout(); }
     }
@@ -128,7 +148,7 @@ Singleton {
 
     Connections {
         target: MangoState
-        enabled: Compositor.name === "mango" && root.active
+        enabled: !root.isWindows && Compositor.name === "mango" && root.active
         function onKeyboardLayoutChanged() { root.applyMangoLayout(); }
         function onKeyboardReadyChanged() { root.applyMangoLayout(); }
     }
@@ -140,20 +160,20 @@ Singleton {
 
     Connections {
         target: UmbrielState
-        enabled: Compositor.name === "umbriel" && root.active
+        enabled: !root.isWindows && Compositor.name === "umbriel" && root.active
         function onKeyboardLayoutChanged() { root.applyUmbrielLayout(); }
         function onKeyboardReadyChanged() { root.applyUmbrielLayout(); }
     }
 
     function applyLayoutName(name) {
-        let txt = (name && name !== "null") ? String(name) : "US";
+        let txt = (name && name !== "null") ? String(name) : (isWindows ? "EN" : "US");
         root.layout = txt.substring(0, 2).toUpperCase();
         root.ready = true;
     }
 
     Connections {
-        target: Compositor.name === "hyprland" ? Hyprland : null
-        enabled: Compositor.name === "hyprland" && root.active
+        target: (!root.isWindows && Compositor.name === "hyprland") ? Hyprland : null
+        enabled: !root.isWindows && Compositor.name === "hyprland" && root.active
         function onRawEvent(event) {
             if (!event || event.name !== "activelayout") return;
             let args = event.parse(2);
@@ -161,6 +181,25 @@ Singleton {
                 root.applyLayoutName(args[1]);
             } else if (!devicesPoller.running) {
                 devicesPoller.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: winWatcher
+        command: ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", Quickshell.shellPath("assets/serp-bar-keyboard.ps1"), "-Action", "watch"]
+        stdout: SplitParser {
+            onRead: data => {
+                let line = data.trim();
+                if (line === "") return;
+                if (line.charAt(0) === "{") {
+                    try {
+                        let info = JSON.parse(line);
+                        if (info && info.code) root.applyLayoutName(info.code);
+                    } catch (e) {}
+                } else {
+                    root.applyLayoutName(line);
+                }
             }
         }
     }
