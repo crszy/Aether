@@ -569,6 +569,34 @@ pub fn socket_dir() -> String {
     dir
 }
 
+/// every spelling of `dir` a client may build from its own XDG_RUNTIME_DIR: GetTempPath gives the 8.3 short form
+/// (`C:/Users/ADMINI~1/...`) in one process and the long one in another, and a pipe name is matched as plain text,
+/// so a shell started with the other spelling never reached the WM: dock clicks, task view focus and workspace
+/// events all went nowhere (2026-12-06)
+fn dir_spellings(dir: &str) -> Vec<String> {
+    use windows::Win32::Storage::FileSystem::GetLongPathNameW;
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+    let wide: Vec<u16> = dir.encode_utf16().chain(Some(0)).collect();
+    let convert = |long: bool| -> Option<String> {
+        let mut buf = vec![0u16; 1024];
+        let n = unsafe {
+            if long {
+                GetLongPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf))
+            } else {
+                GetShortPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf))
+            }
+        } as usize;
+        (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]).replace('\\', "/"))
+    };
+    let mut out = vec![dir.to_string()];
+    for spelling in [convert(true), convert(false)].into_iter().flatten() {
+        if !out.iter().any(|s| s.eq_ignore_ascii_case(&spelling)) {
+            out.push(spelling);
+        }
+    }
+    out
+}
+
 fn pipe_name(path: &str) -> Vec<u16> {
     format!(r"\\.\pipe\{path}").encode_utf16().chain(Some(0)).collect()
 }
@@ -774,9 +802,11 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
     *WM.lock() = Some(wm);
     *LAST.lock() = Some(current_model());
     let dir = socket_dir();
-    tracing::info!("hypr ipc: listening on {dir}/.socket.sock and .socket2.sock (named pipes)");
-    serve(pipe_name(&format!("{dir}/.socket.sock")), on_request_client);
-    serve(pipe_name(&format!("{dir}/.socket2.sock")), on_event_client);
+    for spelling in dir_spellings(&dir) {
+        tracing::info!("hypr ipc: listening on {spelling}/.socket.sock and .socket2.sock (named pipes)");
+        serve(pipe_name(&format!("{spelling}/.socket.sock")), on_request_client);
+        serve(pipe_name(&format!("{spelling}/.socket2.sock")), on_event_client);
+    }
     super::extra::watch_urgent();
     // layer surfaces (topmost windows nothing tiles) have no komorebi event: look once a second while someone listens
     std::thread::spawn(|| {

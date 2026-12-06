@@ -748,7 +748,7 @@ fn draggable(hwnd: isize) -> bool {
     app_window(hwnd) && !WindowsApi::window_text_w(hwnd).unwrap_or_default().is_empty()
 }
 
-fn root_window_at(pt: POINT) -> isize {
+pub(crate) fn root_window_at(pt: POINT) -> isize {
     unsafe {
         let hwnd = WindowFromPoint(pt);
         let root = GetAncestor(hwnd, GA_ROOT);

@@ -122,6 +122,10 @@ impl WindowManager {
             });
         }
 
+        if let WindowManagerEvent::FocusChange(_, window) = event {
+            record_foreground(window.hwnd);
+        }
+
         // Aether: a click on a monitor's desktop, its taskbar or a shell surface (bar, launcher) makes that monitor
         // the focused one - also when it has no windows - so the next app opens there, where the user clicked
         if let WindowManagerEvent::FocusChange(_, window) = event
@@ -309,13 +313,32 @@ impl WindowManager {
                 self.has_pending_raise_op = false;
             }
             WindowManagerEvent::Destroy(_, window) | WindowManagerEvent::Unmanage(window) => {
-                if self.focused_workspace()?.contains_window(window.hwnd) {
-                    self.focused_workspace_mut()?.remove_window(window.hwnd)?;
-                    self.update_focused_workspace(false, false)?;
+                // Aether: the workspace that holds it on whichever monitor: Windows hands focus to the next window
+                // in z-order (often on another monitor) before the destroy arrives, so the focused monitor may
+                // already have moved away from the closed window's
+                let holder = self.monitors().iter().position(|m| {
+                    m.focused_workspace().is_some_and(|w| w.contains_window(window.hwnd))
+                });
+                if let Some(idx) = holder {
+                    if idx == self.focused_monitor_idx() {
+                        self.focused_workspace_mut()?.remove_window(window.hwnd)?;
+                        self.update_focused_workspace(false, false)?;
+                    } else {
+                        if let Some(workspace) = self
+                            .monitors_mut()
+                            .get_mut(idx)
+                            .and_then(|m| m.focused_workspace_mut())
+                        {
+                            workspace.remove_window(window.hwnd)?;
+                        }
+                        self.update_focused_workspace_by_monitor_idx(idx)?;
+                    }
 
-                    let mut already_moved_window_handles = self.already_moved_window_handles.lock();
+                    self.already_moved_window_handles.lock().remove(&window.hwnd);
 
-                    already_moved_window_handles.remove(&window.hwnd);
+                    if matches!(event, WindowManagerEvent::Destroy(..)) && closed_window_had_focus(window.hwnd) {
+                        self.focus_after_close(idx)?;
+                    }
                 }
             }
             WindowManagerEvent::Minimize(_, window) => {
@@ -1095,4 +1118,61 @@ fn clicked_monitor_surface(window: Window) -> bool {
         let stem = exe.split('.').next().unwrap_or_default().to_ascii_lowercase();
         stem == "qsw" || stem == "qs"
     })
+}
+
+/// the last two foreground windows and when the newer one came: after an Alt+F4 Windows activates the next window
+/// in z-order (often on the other monitor) before the destroy event arrives
+static FOREGROUND_TRAIL: Mutex<(isize, isize, Option<std::time::Instant>)> = Mutex::new((0, 0, None));
+
+fn record_foreground(hwnd: isize) {
+    let mut trail = FOREGROUND_TRAIL.lock();
+    if trail.0 != hwnd {
+        *trail = (hwnd, trail.0, Some(std::time::Instant::now()));
+    }
+}
+
+/// the closed window was the one the user was in: still the foreground one, or it was until Windows handed focus on
+/// a moment ago. A window closing in the background (a popup, a game launcher) must not move focus
+fn closed_window_had_focus(hwnd: isize) -> bool {
+    let trail = FOREGROUND_TRAIL.lock();
+    trail.0 == hwnd
+        || (trail.1 == hwnd && trail.2.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(750)))
+}
+
+impl WindowManager {
+    /// Hyprland: after a close focus goes to the window under the cursor, else to the last focused window of the
+    /// workspace under the cursor - not to whatever Windows picked next in z-order on another monitor
+    fn focus_after_close(&mut self, closed_on: usize) -> eyre::Result<()> {
+        let target = self.monitor_idx_from_current_pos().unwrap_or(closed_on);
+        let under_cursor = WindowsApi::cursor_pos()
+            .map(crate::hypr::binds::root_window_at)
+            .unwrap_or_default();
+        let Some(workspace) = self.monitors().get(target).and_then(|m| m.focused_workspace()) else {
+            return Ok(());
+        };
+        let candidate = if under_cursor != 0 && workspace.contains_window(under_cursor) {
+            Some(under_cursor)
+        } else {
+            workspace
+                .focused_container()
+                .and_then(|c| c.focused_window())
+                .map(|w| w.hwnd)
+        };
+
+        if target != self.focused_monitor_idx() {
+            self.focus_monitor(target)?;
+        }
+        let Some(hwnd) = candidate else {
+            tracing::info!("focus after close: monitor {target} has no window to focus");
+            return Ok(());
+        };
+        if WindowsApi::foreground_window().is_ok_and(|fg| fg == hwnd) {
+            return Ok(());
+        }
+        if let Some(workspace) = self.monitors_mut().get_mut(target).and_then(|m| m.focused_workspace_mut()) {
+            let _ = workspace.focus_container_by_window(hwnd);
+        }
+        tracing::info!("focus after close: {hwnd} on monitor {target} (under the cursor or last focused there)");
+        Window::from(hwnd).focus(false)
+    }
 }
