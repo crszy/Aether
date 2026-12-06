@@ -18,6 +18,8 @@ inline BOOL systemParametersNoWait(UINT action, UINT uiParam, PVOID pvParam, UIN
 	return ok;
 }
 
+class QWindow;
+
 namespace qs::windows {
 
 struct MonitorRects {
@@ -30,6 +32,10 @@ struct MonitorRects {
 [[nodiscard]] QScreen* screenForMonitor(HMONITOR monitor);
 [[nodiscard]] QScreen* focusedScreen();
 void setFocusedScreen(QScreen* screen);
+// a panel holding the keyboard (an Alt+Tab, task view or overview) keeps the focused monitor where it opened:
+// moving the mouse to another monitor must not move it. window == nullptr drops the owner.
+void setFocusHold(const void* owner, QWindow* window);
+[[nodiscard]] bool focusHeld();
 void prioritizeInputThread(int priority);
 void optOutOfProcessPowerThrottling();
 [[nodiscard]] MonitorRects monitorRects(HMONITOR monitor);

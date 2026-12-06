@@ -223,40 +223,98 @@ bool insertLowers(HWND hwnd, HWND insertAfter) {
 	return false;
 }
 
-// The desktop window - Explorer's Progman, or AetherWM's black stand-in while Explorer is not running - is the
-// bottom of the stack and paints the whole screen. A shell's wallpaper sent to HWND_BOTTOM went UNDER it: a black
-// desktop after pinning the dock, which lowers the backgrounds again (2026-12-06, SekaiPop). So "bottom" for a
-// panel means just above the desktop window.
+// Background-layer surfaces of every Quickshell process carry this window property, so a Bottom-layer surface
+// keeps above them even when they belong to another shell: Ryoku's desktop widgets (Bottom) went to HWND_BOTTOM
+// under Aether's wallpaper (Background) - invisible, and the WM's workspace slide took the see-through widget
+// layer for the wallpaper and showed black behind it (2026-11-29).
+constexpr const wchar_t* BACKGROUND_PROP = L"QsPanelBackgroundLayer";
+
+bool isBackgroundSurface(HWND hwnd) {
+	return GetPropW(hwnd, BACKGROUND_PROP) != nullptr && IsWindowVisible(hwnd);
+}
+
+// The highest visible background surface in the z-order, other than hwnd.
+HWND highestBackground(HWND hwnd) {
+	for (auto* w = GetTopWindow(nullptr); w != nullptr; w = GetWindow(w, GW_HWNDNEXT)) {
+		if (w != hwnd && isBackgroundSurface(w)) return w;
+	}
+	return nullptr;
+}
+
+// Where a Bottom surface asked to go after `insertAfter` has to go instead to stay right above every background
+// surface. Returns false when the request does not reach under them; `target` nullptr means stay in place.
+bool bottomFloor(HWND hwnd, HWND insertAfter, HWND& target) {
+	auto* floor = highestBackground(hwnd);
+	if (floor == nullptr) return false;
+	auto* above = GetWindow(floor, GW_HWNDPREV);
+
+	auto lands = insertAfter == HWND_BOTTOM || insertAfter == floor || (above != nullptr && insertAfter == above);
+	for (auto* w = GetWindow(floor, GW_HWNDNEXT); !lands && w != nullptr; w = GetWindow(w, GW_HWNDNEXT)) {
+		if (w == insertAfter) lands = true;
+	}
+	if (!lands) return false;
+
+	target = above == hwnd ? nullptr : (above != nullptr ? above : HWND_TOP);
+	return true;
+}
+
+// Whether hwnd sits under some background surface
+bool belowBackground(HWND hwnd) {
+	for (auto* w = GetWindow(hwnd, GW_HWNDPREV); w != nullptr; w = GetWindow(w, GW_HWNDPREV)) {
+		if (isBackgroundSurface(w)) return true;
+	}
+	return false;
+}
+
+// The desktop window - Explorer's Progman, or AetherWM's black full-screen stand-in while Explorer is not running -
+// is the bottom of the stack and paints the whole screen. A wallpaper sent to HWND_BOTTOM went UNDER it: a black
+// desktop after pinning SekaiPop's dock, which lowers the backgrounds again (2026-12-06). Surfaces on the
+// Background / Bottom layers keep right above it.
+// on screen: visible, not minimized, not cloaked (the WM cloaks the windows of other workspaces)
+bool isShown(HWND hwnd) {
+	if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+	BOOL cloaked = FALSE;
+	return !(SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked);
+}
+
 bool isDesktopWindow(HWND hwnd) {
 	wchar_t cls[16] {};
 	if (GetClassNameW(hwnd, cls, 16) == 0) return false;
 	return wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0;
 }
 
-// the highest desktop window in the run at the bottom of the stack made of desktop windows, our own windows and
-// hidden ones (nullptr: none)
+// The highest desktop window in the run at the bottom of the stack made of desktop windows, Quickshell windows
+// and hidden ones (nullptr: none).
 HWND bottomDesktopWindow(HWND hwnd) {
 	HWND desktop = nullptr;
 	for (auto* w = GetWindow(hwnd, GW_HWNDLAST); w != nullptr; w = GetWindow(w, GW_HWNDPREV)) {
 		if (isDesktopWindow(w)) desktop = w;
-		else if (IsWindowVisible(w) && !isOwnProcessWindow(w)) break;
+		else if (isShown(w) && !isOwnProcessWindow(w) && !isBackgroundSurface(w)) break;
 	}
 	return desktop;
 }
 
-// insertAfter that puts hwnd at the bottom, above the desktop window; hwnd itself when it is right there already
-HWND bottomSlot(HWND hwnd) {
-	auto* desktop = bottomDesktopWindow(hwnd);
-	if (desktop == nullptr) return HWND_BOTTOM;
-	auto* above = GetWindow(desktop, GW_HWNDPREV);
-	return above == nullptr ? HWND_BOTTOM : above;
+// bottomFloor with the desktop window as the floor
+bool desktopFloor(HWND hwnd, HWND insertAfter, HWND& target) {
+	auto* floor = bottomDesktopWindow(hwnd);
+	if (floor == nullptr) return false;
+	auto* above = GetWindow(floor, GW_HWNDPREV);
+
+	auto lands = insertAfter == HWND_BOTTOM || insertAfter == floor || (above != nullptr && insertAfter == above);
+	for (auto* w = GetWindow(floor, GW_HWNDNEXT); !lands && w != nullptr; w = GetWindow(w, GW_HWNDNEXT)) {
+		if (w == insertAfter) lands = true;
+	}
+	if (!lands) return false;
+
+	target = above == hwnd ? nullptr : (above != nullptr ? above : HWND_TOP);
+	return true;
 }
 
-// is hwnd under the desktop window (only our own / hidden windows between them)?
+// Whether hwnd sits under the desktop window
 bool belowDesktop(HWND hwnd) {
 	for (auto* w = GetWindow(hwnd, GW_HWNDPREV); w != nullptr; w = GetWindow(w, GW_HWNDPREV)) {
 		if (isDesktopWindow(w)) return true;
-		if (IsWindowVisible(w) && !isOwnProcessWindow(w)) return false;
+		if (isShown(w) && !isOwnProcessWindow(w) && !isBackgroundSurface(w)) return false;
 	}
 	return false;
 }
@@ -367,6 +425,7 @@ public:
 			fullscreenPoll->setInterval(500);
 			QObject::connect(fullscreenPoll, &QTimer::timeout, VirtualDesktops::instance(), [] {
 				stack->setFullscreenAppActive(foregroundAppIsFullscreen());
+				stack->reassertTop();
 			});
 			fullscreenPoll->start();
 
@@ -409,10 +468,6 @@ public:
 		else if (insertAfter == HWND_BOTTOM) {
 			inPlace = onlyBelow(hwnd, [](HWND w) { return isOwnProcessWindow(w) || isDesktopWindow(w); })
 			       && !belowDesktop(hwnd);
-			if (!inPlace) {
-				insertAfter = bottomSlot(hwnd);
-				if (insertAfter == hwnd) return;
-			}
 		}
 
 		QList<HWND> overlays;
@@ -463,9 +518,21 @@ public:
 			if (onlyBelow(hwnd, [&](HWND w) { return isBackground(w) || isDesktopWindow(w); }) && !belowDesktop(hwnd)) {
 				continue;
 			}
-			auto* slot = bottomSlot(hwnd);
-			if (slot == hwnd) continue;
-			SetWindowPos(hwnd, slot, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+			// the WM_WINDOWPOSCHANGING guard stops this above the desktop window
+			SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+		}
+	}
+
+	// Windows or another app can strip WS_EX_TOPMOST from a Top panel (2026-11-30: the primary monitor's bar lost
+	// it and sat under Caelestia's frame until restart). Outside fullscreen every visible Top panel belongs in the
+	// topmost band, so put back any that fell out of it.
+	void reassertTop() {
+		if (this->mFullscreenApp) return;
+		for (auto* panel: this->mPanels) {
+			if (panel->bLayer != PanelLayer::Top || panel->isEmbedded()) continue;
+			auto* hwnd = panel->hwnd();
+			if (hwnd == nullptr || !IsWindowVisible(hwnd)) continue;
+			if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) panel->updateLayer();
 		}
 	}
 
@@ -590,6 +657,7 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 }
 
 WinPanelWindow::~WinPanelWindow() {
+	qs::windows::setFocusHold(this, nullptr);
 	this->releaseNativeState();
 	if (this->mReserveHwnd != nullptr) {
 		this->appBar.remove();
@@ -1202,8 +1270,20 @@ void WinPanelWindow::updateLayer() {
 	if (insertAfter == HWND_BOTTOM && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) {
 		SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	}
+	if (layer == PanelLayer::Background) SetPropW(hwnd, BACKGROUND_PROP, reinterpret_cast<HANDLE>(1)); // NOLINT
+	else RemovePropW(hwnd, BACKGROUND_PROP);
+
 	stack->restack(hwnd, insertAfter, layer != PanelLayer::Overlay);
-	if (layer == PanelLayer::Bottom) stack->lowerBackgrounds();
+	if (layer == PanelLayer::Bottom) {
+		stack->lowerBackgrounds();
+		// restack leaves it alone when only its own windows are under it, even under another shell's wallpaper
+		if (belowBackground(hwnd)) {
+			HWND target = nullptr;
+			if (bottomFloor(hwnd, HWND_BOTTOM, target) && target != nullptr) {
+				SetWindowPos(hwnd, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+			}
+		}
+	}
 
 	InputMaskTracker::instance()->refresh();
 }
@@ -1472,6 +1552,8 @@ void WinPanelWindow::updateFocus() {
 	}
 
 	this->updateFocusFlag();
+	// while it holds the keyboard and is in front, the focused monitor stays where it opened (see util.hpp)
+	qs::windows::setFocusHold(this, focus == PanelKeyboardFocus::Exclusive ? this->window : nullptr);
 
 	if (focus == PanelKeyboardFocus::Exclusive && this->isVisibleDirect()) {
 		this->focusWhenExposed();
@@ -1727,29 +1809,31 @@ bool WinPanelWindow::handleNativeMessage(MSG* msg, qintptr* result) {
 			// Windows hands HWND_NOTOPMOST in here as a concrete "insert after" window, so while the surface is still
 			// in the topmost band every z-order change passes: the guard only keeps a bottom surface from rising.
 			const bool stillTopmost = (GetWindowLongPtrW(msg->hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-			// a lowering that would end under the desktop window (HWND_BOTTOM, which Windows hands in here as the last
-			// window, or the desktop window itself) stops just above it
+			// a Bottom surface going under the wallpaper (of any shell) goes right above it instead
+			if (this->bLayer == PanelLayer::Bottom && !stillTopmost && !(pos->flags & SWP_NOZORDER)) {
+				HWND target = nullptr;
+				if (bottomFloor(msg->hwnd, pos->hwndInsertAfter, target)) {
+					if (target == nullptr) pos->flags |= SWP_NOZORDER;
+					else pos->hwndInsertAfter = target;
+					break;
+				}
+			}
+			// any bottom surface going under the desktop window goes right above it instead
 			if (!stillTopmost && !(pos->flags & SWP_NOZORDER) && pos->hwndInsertAfter != HWND_NOTOPMOST) {
-				if (auto* desktop = bottomDesktopWindow(msg->hwnd)) {
-					auto under = pos->hwndInsertAfter == HWND_BOTTOM || pos->hwndInsertAfter == desktop;
-					for (auto* w = GetWindow(desktop, GW_HWNDNEXT); !under && w != nullptr; w = GetWindow(w, GW_HWNDNEXT)) {
-						under = w == pos->hwndInsertAfter;
-					}
-					if (under) {
-						auto* slot = bottomSlot(msg->hwnd);
-						if (slot == msg->hwnd) pos->flags |= SWP_NOZORDER;
-						else pos->hwndInsertAfter = slot;
-						break;
-					}
+				HWND target = nullptr;
+				if (desktopFloor(msg->hwnd, pos->hwndInsertAfter, target)) {
+					if (target == nullptr) pos->flags |= SWP_NOZORDER;
+					else pos->hwndInsertAfter = target;
+					break;
 				}
 			}
 			if (!stillTopmost && !(pos->flags & SWP_NOZORDER) && pos->hwndInsertAfter != HWND_BOTTOM
 			    && pos->hwndInsertAfter != HWND_NOTOPMOST && !insertLowers(msg->hwnd, pos->hwndInsertAfter)) {
-				// coming up from under the desktop window to just above it is the one rise allowed
-				auto* slot = bottomSlot(msg->hwnd);
-				if (pos->hwndInsertAfter == slot) break;
-				if (this->bLayer == PanelLayer::Background && slot != msg->hwnd) pos->hwndInsertAfter = slot;
-				else pos->flags |= SWP_NOZORDER;
+				HWND target = nullptr;
+				if (this->bLayer != PanelLayer::Background) pos->flags |= SWP_NOZORDER;
+				else if (!desktopFloor(msg->hwnd, HWND_BOTTOM, target)) pos->hwndInsertAfter = HWND_BOTTOM;
+				else if (target == nullptr) pos->flags |= SWP_NOZORDER;
+				else pos->hwndInsertAfter = target;
 			}
 		}
 		break;

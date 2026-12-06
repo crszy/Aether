@@ -472,6 +472,10 @@ unsafe fn reinstall(
 
 /// Runs one dispatcher (also used by the IPC's `dispatch`).
 pub fn run(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
+    // pin, focuswindow, groups, cursor, dpms, tags...: Hyprland dispatchers that need the window list or plain Win32
+    if super::ipc::extra_dispatch(wm, dispatcher, arg) {
+        return;
+    }
     // the infinite canvas (milestone 7): canvas = go there / back, movetocanvas = push the active window onto it
     match dispatcher {
         "canvas" => return super::special::canvas_toggle(wm),

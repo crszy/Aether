@@ -446,6 +446,7 @@ void HyprlandIpc::updateFocusedWorkspace() {
 
 void HyprlandIpc::updateFocusedMonitor(HyprlandMonitor* monitor) {
 	if (monitor == nullptr) return;
+	if (monitor != this->bFocusedMonitor.value() && qs::windows::focusHeld()) return; // a viewer is open: stay put
 	qs::windows::setFocusedScreen(monitor->screen());
 	if (monitor == this->bFocusedMonitor.value()) return;
 	this->bFocusedMonitor = monitor;
@@ -615,7 +616,7 @@ QByteArray wmRequest(const std::wstring& pipe, const QByteArray& request) {
 bool wmForwarded(const QByteArray& name) {
 	static const QList<QByteArray> names = {
 	    "workspace", "workspacev2", "focusedmon", "focusedmonv2", "createworkspace", "createworkspacev2",
-	    "destroyworkspace", "destroyworkspacev2", "movewindow", "movewindowv2", "renameworkspace", "submap",
+	    "destroyworkspace", "destroyworkspacev2", "movewindow", "movewindowv2", "renameworkspace", "submap", "moveworkspace", "moveworkspacev2", "changeworkspaceid",
 	};
 	return names.contains(name);
 }
@@ -665,6 +666,18 @@ void HyprlandIpc::wmReadEvents() {
 		auto name = line.left(separator);
 		// Aether's own events ("aether>>wallpaper next" from a key): to QML at once, nothing to refresh for them
 		if (name == "aether") {
+			auto data = line.mid(separator + 2);
+			// `hyprctl dispatch global appid:name` reaches AetherWM, which hands it back here: the GlobalShortcut
+			if (data.startsWith("global ")) emit this->dispatchGlobal(QString::fromUtf8(data.mid(7)).trimmed());
+			else this->emitEvent(name, data);
+			continue;
+		}
+		// events that change nothing in the model: straight to Hyprland.rawEvent
+		static const QList<QByteArray> passThrough = {
+		    "custom", "pin", "urgent", "minimized", "kill", "bell", "togglegroup", "moveintogroup", "moveoutofgroup",
+		    "lockgroups", "screencast", "screencastv2", "changefloatingmode", "fullscreen", "openlayer", "closelayer",
+		};
+		if (passThrough.contains(name)) {
 			this->emitEvent(name, line.mid(separator + 2));
 			continue;
 		}
@@ -775,6 +788,10 @@ void HyprlandIpc::wmApply(const QByteArray& monitors, const QByteArray& workspac
 	this->mAllWorkspaces = list;
 	for (auto it = monitorOf.cbegin(); it != monitorOf.cend(); ++it) {
 		if (it.value() != nullptr) it.value()->setWmActiveWorkspace(this->workspaceById(activeOf.value(it.key())));
+	}
+	if (focused != nullptr && focused != this->bFocusedMonitor.value() && qs::windows::focusHeld()) {
+		focused = this->bFocusedMonitor.value(); // a viewer is open: the focused monitor stays where it opened
+		focusedId = focused == nullptr ? -1 : focused->bindableId().value();
 	}
 	if (focused != nullptr && focused != this->bFocusedMonitor.value()) {
 		qs::windows::setFocusedScreen(focused->screen());

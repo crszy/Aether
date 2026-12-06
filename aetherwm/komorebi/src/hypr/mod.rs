@@ -10,6 +10,7 @@ pub mod ipc;
 pub mod lua;
 pub mod rules;
 pub mod looks;
+pub mod extra;
 
 use std::path::PathBuf;
 

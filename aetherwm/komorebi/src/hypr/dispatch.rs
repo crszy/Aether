@@ -53,6 +53,11 @@ impl PartialEq for Action {
     }
 }
 
+/// `l` / `left` / `u`... for other modules (groups in ipc.rs)
+pub fn direction_of(arg: &str) -> Option<OperationDirection> {
+    direction(arg)
+}
+
 fn direction(arg: &str) -> Option<OperationDirection> {
     match arg.trim().to_ascii_lowercase().as_str() {
         "l" | "left" => Some(OperationDirection::Left),

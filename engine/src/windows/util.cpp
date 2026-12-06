@@ -2,9 +2,11 @@
 
 #include <atomic>
 #include <cmath>
+#include <utility>
 
 #include <qbytearray.h>
 #include <qguiapplication.h>
+#include <qhash.h>
 #include <qpointer.h>
 #include <qpoint.h>
 #include <qrect.h>
@@ -73,6 +75,25 @@ QPointer<QScreen> gFocusedScreen; // NOLINT
 
 QScreen* focusedScreen() { return gFocusedScreen.data(); }
 void setFocusedScreen(QScreen* screen) { gFocusedScreen = screen; }
+
+namespace {
+QHash<const void*, QPointer<QWindow>> gFocusHolds; // NOLINT
+}
+
+void setFocusHold(const void* owner, QWindow* window) {
+	if (window == nullptr) gFocusHolds.remove(owner);
+	else gFocusHolds.insert(owner, window);
+}
+
+bool focusHeld() {
+	if (gFocusHolds.isEmpty()) return false;
+	auto* foreground = GetForegroundWindow();
+	for (const auto& window: std::as_const(gFocusHolds)) {
+		if (window == nullptr || window->handle() == nullptr || !window->isVisible()) continue;
+		if (reinterpret_cast<HWND>(window->winId()) == foreground) return true; // NOLINT(performance-no-int-to-ptr)
+	}
+	return false;
+}
 
 MonitorRects monitorRects(HMONITOR monitor) {
 	MonitorRects rects;

@@ -6,6 +6,7 @@
 #include <qdir.h>
 #include <qfileinfo.h>
 #include <qregularexpression.h>
+#include <qset.h>
 #include <qstandardpaths.h>
 #include <qhash.h>
 #include <qlist.h>
@@ -320,8 +321,14 @@ void Process::onFinished(qint32 exitCode, QProcess::ExitStatus exitStatus) {
 
 void Process::onErrorOccurred(QProcess::ProcessError error) {
 	if (error == QProcess::FailedToStart) { // other cases should be covered by other events
-		qWarning() << "Process failed to start, likely because the binary could not be found. Command:"
-		           << this->mCommand;
+		// Linux shells retry Linux-only tools (pgrep, pactl, ddcutil...) on a timer: say it once per binary, not every try
+		static QSet<QString> reported; // NOLINT
+		auto program = this->mCommand.isEmpty() ? QString() : this->mCommand.first();
+		if (!reported.contains(program)) {
+			reported.insert(program);
+			qWarning() << "Process failed to start, likely because the binary could not be found (further failures of this program are not logged). Command:"
+			           << this->mCommand;
+		}
 		QObject::disconnect(this->process, nullptr, this, nullptr);
 		this->process->deleteLater();
 		this->process = nullptr;

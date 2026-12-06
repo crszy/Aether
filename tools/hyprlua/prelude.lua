@@ -4,7 +4,7 @@
 -- (src/config/lua/bindings in hyprwm/Hyprland).
 
 local R = { options = {}, binds = {}, execOnce = {}, rules = {}, workspaceRules = {}, layerRules = {}, curves = {},
-            animations = {}, env = {}, monitors = {}, devices = {}, gestures = {}, submaps = {}, notes = {}, unbinds = {} }
+            animations = {}, env = {}, monitors = {}, devices = {}, gestures = {}, submaps = {}, notes = {}, unbinds = {}, dispatches = {} }
 local inStart = false
 
 local function note(text, why) R.notes[#R.notes + 1] = { text = text, why = why } end
@@ -143,7 +143,8 @@ function hl.device(t) return handle(R.devices, t or {}) end
 function hl.gesture(t) R.gestures[#R.gestures + 1] = t end
 function hl.permission(...) note("hl.permission", "Windows has its own permissions") end
 function hl.timer() return handle({}, {}) end
-function hl.dispatch(d) note("hl.dispatch at load", "dispatchers only run from binds for now") end
+-- AetherWM runs these after `hyprctl eval` (a config file only records them)
+function hl.dispatch(d) R.dispatches[#R.dispatches + 1] = (getmetatable(d) == DSP and d.call) or tostring(d) end
 function hl.version() return { tag = "caelestia-windows", branch = "windows" } end
 hl.plugin = { load = function(p) note("hl.plugin.load(" .. tostring(p) .. ")", "Hyprland plugins are Linux .so files") end }
 hl.notification = { create = function() return handle({}, {}) end, get = function() return {} end }

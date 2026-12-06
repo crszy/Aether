@@ -23,6 +23,8 @@ pub struct HyprConf {
     pub env: Vec<(String, String)>,
     pub beziers: Vec<Bezier>,
     pub animations: Vec<Animation>,
+    /// `hl.dispatch(...)` calls a Lua config made while loading (hyprctl eval runs them)
+    pub dispatches: Vec<String>,
     /// files read, in order (main file first)
     pub files: Vec<PathBuf>,
     /// "file:line: message" for lines that could not be understood

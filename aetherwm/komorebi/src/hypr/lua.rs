@@ -62,6 +62,9 @@ fn text(v: &Value) -> String {
 }
 
 pub fn from_json(json: &Value, conf: &mut HyprConf) {
+    for call in json["dispatches"].as_array().into_iter().flatten() {
+        conf.dispatches.push(text(call));
+    }
     if let Some(options) = json["options"].as_object() {
         for (k, v) in options {
             conf.options.insert(k.clone(), text(v));
