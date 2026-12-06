@@ -55,8 +55,30 @@ function Shell-Set([string]$value) {   # '' = off (an empty argument, never the 
     $arg = if ($value) { "`"$value`"" } else { '""' }
     Start-Process $qs -ArgumentList "ipc -p `"$shellQml`" call windows set komorebi $arg" -NoNewWindow -Wait
 }
+function Aether-Shell-Running {   # Aether's own shell answers IPC; a ported shell (SekaiPop...) running instead does not
+    $qs = Find-Qs
+    if (-not $qs) { return $false }
+    # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'
+    $out = try { $ErrorActionPreference = 'Continue'; & $qs list -p $shellQml 2>&1 | Out-String } catch { '' }
+    return $out -match 'Instance '
+}
+# No Aether shell to ask (another Quickshell config is the active shell): start the window manager directly, with
+# the Hyprland-IPC environment the launcher normally gives it (CaelestiaShell.cpp), so shells and `reload` find it.
+# It reads its mode from ~/.config/aetherwm/mode itself.
+function Start-Wm-Direct {
+    $exe = Join-Path $bin 'aetherwm.exe'
+    if (-not (Test-Path $exe)) { Write-Host "aetherwm.exe not found in $bin" -ForegroundColor Red; exit 1 }
+    if (-not $env:HYPRLAND_INSTANCE_SIGNATURE) { $env:HYPRLAND_INSTANCE_SIGNATURE = 'aether' }
+    if (-not $env:XDG_RUNTIME_DIR) { $env:XDG_RUNTIME_DIR = [IO.Path]::GetTempPath().TrimEnd('\', '/').Replace('\', '/') }
+    New-Item -ItemType Directory -Force "$env:XDG_RUNTIME_DIR/hypr/$env:HYPRLAND_INSTANCE_SIGNATURE" | Out-Null
+    Start-Process $exe -ArgumentList '--hyprland' -WindowStyle Hidden
+    for ($i = 0; $i -lt 20 -and -not (Running); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Running) { Write-Host "aetherwm started ($(Get-Mode)) - directly, Aether's shell is not running" -ForegroundColor Green }
+    else { Write-Host 'aetherwm did not start - see %TEMP%\komorebi.log.*' -ForegroundColor Red; exit 1 }
+}
 function Start-Wm {
     if (Running) { Write-Host 'aetherwm is already running'; return }
+    if (-not (Aether-Shell-Running)) { Start-Wm-Direct; return }
     Shell-Set $binSetting
     for ($i = 0; $i -lt 20 -and -not (Running); $i++) { Start-Sleep -Milliseconds 500 }
     if (-not (Running)) {   # Aether only reacts to a change: switch it off and on again
@@ -66,7 +88,7 @@ function Start-Wm {
     if (Running) { Write-Host "aetherwm started ($(Get-Mode))" -ForegroundColor Green } else { Write-Host 'aetherwm did not start - see %TEMP%\komorebi.log.*' -ForegroundColor Red; exit 1 }
 }
 function Stop-Wm {
-    Shell-Set ''
+    if (Aether-Shell-Running) { Shell-Set '' }
     if (Test-Path "$bin\aetherwmc.exe") { & "$bin\aetherwmc.exe" stop 2>&1 | Out-Null }
     for ($i = 0; $i -lt 10 -and (Running); $i++) { Start-Sleep -Milliseconds 500 }
     Get-Process aetherwm -ErrorAction SilentlyContinue | Stop-Process -Force

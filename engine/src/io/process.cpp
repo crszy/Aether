@@ -231,6 +231,7 @@ void Process::startProcessIfReady() {
 	}
 
 	qs::io::process::prependPath(this->process, qs::io::process::fixLinuxCommand(cmd, args));
+	qs::io::process::quoteForMsys(this->process, cmd, args);
 	this->process->start(cmd, args);
 }
 
@@ -270,7 +271,9 @@ void Process::startDetached() {
 	this->setupEnvironment(&process);
 	qs::io::process::prependPath(&process, gitDir);
 	process.setProgram(cmd);
-	process.setArguments(args);
+	auto quoted = args; // the elevated spawn below quotes args itself
+	qs::io::process::quoteForMsys(&process, cmd, quoted);
+	process.setArguments(quoted);
 
 	process.setStandardInputFile(QProcess::nullDevice());
 	process.setStandardOutputFile(QProcess::nullDevice());

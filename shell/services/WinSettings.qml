@@ -21,6 +21,8 @@ Singleton {
     readonly property string ryokuUserShell: `${String(Quickshell.env("USERPROFILE") || "").replace(/\\/g, "/")}/.config/quickshell/ryoku/shell.qml`
     readonly property string ryokuShell: Win.FsUtils.classify(ryokuUserShell) === "file" ? ryokuUserShell : packageDir ? `${packageDir}/ryoku/shell/shell.qml` : ""
 
+    property alias titlebarMode: adapter.titlebarMode        // aether-titlebar: "off" | "list" (~/.config/caelestia/titlebar.json) | "all"
+    property alias titlebarStyle: adapter.titlebarStyle      // "shell" (scheme colours) | "adwaita"
     property alias hideTaskbar: adapter.hideTaskbar          // hide Windows' taskbar; it peeks out on hover
     property alias taskbarPeek: adapter.taskbarPeek          // with hideTaskbar: false = it never peeks out (Aether replaces it)
     property alias lockStyle: adapter.lockStyle              // "caelestia" (this shell's lock screen) or "windows"
@@ -676,6 +678,8 @@ Singleton {
         JsonAdapter {
             id: adapter
 
+            property string titlebarMode: "list"
+            property string titlebarStyle: "shell"
             property bool hideTaskbar: false
             property bool taskbarPeek: true
             property string lockStyle: "caelestia"

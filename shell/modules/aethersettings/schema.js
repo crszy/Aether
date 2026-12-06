@@ -83,6 +83,27 @@ var groups = [
                 desc: "Aether's bar takes over; Windows' own slides in at the edge"
             },
             {
+                key: "titlebarMode",
+                kind: "enum",
+                label: "Linux title bars on apps",
+                desc: "Replaces the plain Windows caption with a GNOME-style headerbar. Apps with their own bar (browsers, Discord, games) are never touched",
+                options: [
+                    { value: "list", label: "Listed apps" },
+                    { value: "all", label: "Every app" },
+                    { value: "off", label: "Off" }
+                ]
+            },
+            {
+                key: "titlebarStyle",
+                kind: "enum",
+                label: "Title bar look",
+                desc: "Follow the active shell's colours, or always GNOME's dark Adwaita",
+                options: [
+                    { value: "shell", label: "Match the shell" },
+                    { value: "adwaita", label: "Adwaita" }
+                ]
+            },
+            {
                 key: "notifScreens",
                 kind: "enum",
                 label: "Notifications show on",

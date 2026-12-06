@@ -24,6 +24,7 @@ Scope {
     property bool open: false
     property bool taskView: false
     property int index: 0
+    property var openScreen: null // the monitor it opened on
     property var mru: []          // window objects, most recently focused first
 
     readonly property var windows: {
@@ -45,6 +46,7 @@ Scope {
         if (!windows.length) return;
         if (!open) {
             taskView = view;
+            openScreen = Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0];
             // Alt+Tab starts on the window you were in before (index 1); task view on the current one
             index = view ? 0 : Math.min(1, windows.length - 1);
             open = true;
@@ -112,7 +114,7 @@ Scope {
         PanelWindow {
             id: win
 
-            screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
+            screen: root.openScreen // picked once at open: moving the mouse to another monitor must not move it
             color: "transparent"
             anchors {
                 top: true

@@ -122,6 +122,17 @@ impl WindowManager {
             });
         }
 
+        // Aether: a click on a monitor's desktop, its taskbar or a shell surface (bar, launcher) makes that monitor
+        // the focused one - also when it has no windows - so the next app opens there, where the user clicked
+        if let WindowManagerEvent::FocusChange(_, window) = event
+            && clicked_monitor_surface(window)
+            && let Some(monitor_idx) = self.monitor_idx_from_current_pos()
+            && monitor_idx != self.focused_monitor_idx()
+        {
+            tracing::info!("focus went to the desktop / shell on monitor {monitor_idx}: it is the focused monitor now");
+            self.focus_monitor(monitor_idx)?;
+        }
+
         let mut rule_debug = RuleDebug::default();
 
         let should_manage = event.window().should_manage(Some(event), &mut rule_debug)?;
@@ -248,6 +259,12 @@ impl WindowManager {
 
         // Make sure we have the most recently focused monitor from any event
         match event {
+            // Aether: only a window the user is already working with moves the focus to its monitor. A NEW window
+            // (Show, or the focus it takes on first appearing) shows up wherever its app last put it - usually a
+            // monitor that already has windows - and following it made every new app land there instead of on
+            // the monitor the user clicked. The new window is placed on the focused monitor instead.
+            WindowManagerEvent::FocusChange(_, window) | WindowManagerEvent::Show(_, window)
+                if !self.monitors().iter().any(|m| m.workspaces().iter().any(|w| w.contains_window(window.hwnd))) => {}
             WindowManagerEvent::FocusChange(_, window)
             | WindowManagerEvent::Show(_, window)
             | WindowManagerEvent::MoveResizeEnd(_, window) => {
@@ -1063,4 +1080,18 @@ impl WindowManager {
 
         Ok(())
     }
+}
+
+/// Aether: the desktop, a taskbar or one of the shell's own windows (qsw / qs) - what the user clicks on a monitor
+/// that has no app windows
+fn clicked_monitor_surface(window: Window) -> bool {
+    if let Ok(class) = window.class()
+        && matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    {
+        return true;
+    }
+    window.exe().is_ok_and(|exe| {
+        let exe = exe.to_ascii_lowercase();
+        exe == "qsw.exe" || exe == "qs.exe"
+    })
 }

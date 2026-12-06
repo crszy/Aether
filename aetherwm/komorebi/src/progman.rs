@@ -23,7 +23,15 @@ use windows::Win32::UI::WindowsAndMessaging::DispatchMessageW;
 use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
 use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 use windows::Win32::UI::WindowsAndMessaging::GetMessageW;
+use windows::Win32::UI::WindowsAndMessaging::GetWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+use windows::Win32::UI::WindowsAndMessaging::GW_HWNDNEXT;
+use windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE;
+use windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE;
+use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 use windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW;
@@ -246,6 +254,34 @@ fn make(announce: bool) -> bool {
     rx.recv().unwrap_or(false)
 }
 
+/// Some window on screen sits under the stand-in. It paints black over every monitor, so that window (an app sent
+/// "to the bottom", a shell's wallpaper) is hidden behind it: apps and SekaiPop's wallpaper vanished into black
+/// after its dock pin lowered windows (2026-12-06).
+fn something_below(progman: HWND) -> bool {
+    let mut w = unsafe { GetWindow(progman, GW_HWNDNEXT) };
+    while let Ok(h) = w {
+        if h.0.is_null() {
+            break;
+        }
+        unsafe {
+            if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
+                let mut cloaked = 0u32;
+                let got = DwmGetWindowAttribute(
+                    h,
+                    DWMWA_CLOAKED,
+                    (&mut cloaked as *mut u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                if got.is_err() || cloaked == 0 {
+                    return true;
+                }
+            }
+        }
+        w = unsafe { GetWindow(h, GW_HWNDNEXT) };
+    }
+    false
+}
+
 /// Starts (once) a watcher that keeps the stand-in desktop window in step with Explorer: made whenever no
 /// Explorer Progman exists - also when Explorer quits after AetherWM started (it used to be checked only once at
 /// start, so closing Explorer later left Wallpaper Engine with nowhere to draw) - and removed when Explorer's
@@ -271,7 +307,24 @@ pub fn ensure() {
                 } else if ours == 0 && !failed {
                     failed = !make(explorer_seen);
                 }
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                // keep ours at the very bottom, checked every half second between the 2 s Explorer checks
+                for _ in 0..4 {
+                    let ours = OURS.load(Ordering::SeqCst);
+                    if ours != 0 && something_below(HWND(ours as _)) {
+                        unsafe {
+                            let _ = SetWindowPos(
+                                HWND(ours as _),
+                                Some(HWND_BOTTOM),
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                            );
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
             }
         });
     });

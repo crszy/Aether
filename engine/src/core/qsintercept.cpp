@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include <qdir.h>
+#include <qfileinfo.h>
 #include <qhash.h>
 #include <qiodevice.h>
 #include <qlogging.h>
@@ -29,6 +30,27 @@ QUrl QsUrlInterceptor::intercept(
 	if (url.scheme().length() == 1 && url.scheme().at(0).isLetter()) {
 		url = QUrl::fromLocalFile(url.scheme() % u':' % url.path(QUrl::FullyDecoded));
 		qCDebug(logQsIntercept) << "Rewrote drive path" << originalUrl << "to" << url;
+	}
+
+	// A Git-sh path (/c/Users/...) a Linux script printed, made into file:///c/... or file:////c/...:
+	// the same file at C:/Users/... (only when that drive is there and the path as given is not)
+	if (url.scheme() == QStringLiteral("file")) {
+		auto path = url.path(QUrl::FullyDecoded);
+		qsizetype lead = 0;
+		while (lead < path.length() && path.at(lead) == u'/') lead++;
+		if (lead >= 1 && lead <= 2 && path.length() >= lead + 2 && path.at(lead).isLetter()
+		    && path.at(lead + 1) == u'/')
+		{
+			auto drive = QString(path.at(lead).toUpper()) % u':';
+			auto win = drive % path.sliced(lead + 1);
+			if (QDir(drive % u'/').exists() && !QFileInfo::exists(path.sliced(lead - 1))) {
+				auto fixed = QUrl::fromLocalFile(win);
+				fixed.setQuery(url.query());
+				fixed.setFragment(url.fragment());
+				qCDebug(logQsIntercept) << "Rewrote Git-sh path" << originalUrl << "to" << fixed;
+				url = fixed;
+			}
+		}
 	}
 #endif
 

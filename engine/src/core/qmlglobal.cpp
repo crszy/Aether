@@ -326,7 +326,9 @@ void QuickshellGlobal::execDetached(const qs::io::process::ProcessContext& conte
 	}
 
 	process.setProgram(cmd);
-	process.setArguments(args);
+	auto quoted = args; // the elevated spawn below quotes args itself
+	qs::io::process::quoteForMsys(&process, cmd, quoted);
+	process.setArguments(quoted);
 
 	process.setStandardInputFile(QProcess::nullDevice());
 

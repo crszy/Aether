@@ -78,8 +78,19 @@ bool startDetachedFree(QProcess* process);
 /// sh, Linux find...) runs from Git for Windows' usr/bin when Git is installed.
 /// Returns the Git tools folder when the command was sent there (empty otherwise): put it on the child's PATH
 /// with prependPath so a script it runs (sh -c "mkdir ... && touch ...") finds the other tools too.
+/// A Linux desktop tool with no Windows program (grim, wl-copy, wl-paste, notify-send, xdg-open) runs from the
+/// stand-ins in the linux folder next to qs.exe.
 QString fixLinuxCommand(QString& cmd, QStringList& args);
+/// Also, for every child: the stand-ins first and qs.exe's folder (qs, hyprctl) last on PATH, and the screens in
+/// AETHER_SCREENS, so a config's own scripts find them as on Linux.
 void prependPath(QProcess* process, const QString& dir);
+/// The stand-ins' folder (empty when it is not there).
+QString linuxToolsDir();
+/// An MSYS / Cygwin program (Git's sh, bash, coreutils): it globs every unquoted argument of its command line
+/// ({"a":1,"b":2} became two words, {"a":false} nothing), and Qt quotes only arguments with a space. For such a
+/// program this puts every argument in quotes itself (setNativeArguments) and empties `args`, so it gets them
+/// exactly, as a Linux program does. Call it after fixLinuxCommand, before start().
+void quoteForMsys(QProcess* process, const QString& cmd, QStringList& args);
 
 // Windows: the process (and everything it starts) ends with the shell - a helper such as cava under `sh -c` was
 // left running after every shell restart. Only for Process children, never for execDetached / startDetached.

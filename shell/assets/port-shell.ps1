@@ -5,8 +5,9 @@
 #   port-shell.ps1 -Folder <a folder on this PC>              [-Name <folder name>] [-Launcher <Caelestia.exe>]
 #   port-shell.ps1 -Name <an existing config>                 (fix + check again, e.g. after an update)
 # Steps: get it (install-config.ps1: git clone / download, Windows-unsafe file names, symlinks, the per-shell fixes in
-# shell-patches.json), apply the fixes every Linux shell needs (Port-Fixes below, safe to run again), give it a
-# Super+Escape key back to Aether, then compile every QML file with qmlcheck.ps1 and report what still fails.
+# shell-patches.json), apply the fixes every Linux shell needs (Port-Fixes below, safe to run again), turn its Hyprland
+# keybinds into Windows hotkeys (port-keys.ps1, with a key back to Aether), then compile every QML file with qmlcheck.ps1
+# and report what still fails.
 # The config is marked ported (.aether\port.json), so Update runs the fixes again after pulling.
 # Output: progress lines, "PORT FAIL <file> :: <error>" per file that still fails, "PORT CHECK <n> files, <m> failed",
 # and last "OK <name>" or "ERROR <what went wrong>".
@@ -100,14 +101,25 @@ try {
     New-Item -ItemType Directory -Force $meta | Out-Null
     [IO.File]::WriteAllText((Join-Path $meta 'port.json'), (@{ ported = (Get-Date).ToString('s'); fixes = $n } | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 
-    # its Linux keys come from Hyprland's config, which Windows doesn't have: at least one key back to Aether
-    $kb = Join-Path $dest 'defaults\windows\keybinds.json'
-    if ($Launcher -and -not (Test-Path -LiteralPath $kb)) {
-        New-Item -ItemType Directory -Force (Split-Path $kb) | Out-Null
-        $binds = @([pscustomobject]@{ keys = 'Super+Escape'; action = 'exec'; command = "`"$Launcher`" --config aether"; description = 'back to Aether' })
-        [IO.File]::WriteAllText($kb, ([pscustomobject]@{ binds = $binds } | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
-        Write-Output "Super+Escape = back to Aether"
+    # its keys live in the repo's Hyprland config, which Windows doesn't read: turn the shell's binds into Windows
+    # hotkeys (port-keys.ps1), plus a key back to Aether. The Hyprland folder: in the config, kept in .aether\hypr by
+    # the install, next to it in the folder given, or (a config ported before that was kept) fetched again
+    $hasHypr = { @(Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in ".conf", ".lua" -and $_.FullName.Substring($dest.Length) -match '\\hypr[^\\]*\\' -and $_.FullName -notmatch '\\(\.git|node_modules)\\' }).Count -gt 0 }
+    if ($Folder -and -not (& $hasHypr)) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $Folder -Recurse -Directory -Filter 'hypr*' -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notmatch '\\(\.git|node_modules)\\' -and $_.FullName -notlike "$dest*" } | Select-Object -First 4)) {
+            robocopy $d.FullName (Join-Path $meta "hypr\$($d.Name)") *.conf *.lua /S /NFL /NDL /NJH /NJS /NP | Out-Null
+        }
     }
+    if (-not (& $hasHypr) -and (Test-Path (Join-Path $meta 'source.json'))) {
+        Write-Output "Getting its Hyprland config (for its keys)"
+        $ErrorActionPreference = 'Continue'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-config.ps1') -HyprOnly -Name $Name 2>&1 | Out-Null
+        $ErrorActionPreference = 'Stop'
+    }
+    . (Join-Path $PSScriptRoot 'port-keys.ps1')
+    [void](Port-Keybinds $dest $Launcher)
 
     if (-not $NoCheck) {
         Write-Output "Checking every QML file (this can take a minute)"

@@ -19,7 +19,9 @@ PanelWindow {
     property string query: ""
     signal dismissed
 
-    screen: Quickshell.screens.find(s => s.name === Cae.Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
+    // the monitor it opened on, picked once: moving the mouse to another monitor must not move it
+    screen: Quickshell.screens[0]
+    Component.onCompleted: screen = Quickshell.screens.find(s => s.name === Cae.Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
     anchors {
         top: true
         bottom: true

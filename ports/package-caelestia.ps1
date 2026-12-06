@@ -17,6 +17,7 @@ Copy-Item "$qsb\qs.exe", "$qsb\qsw.exe" "$Out\qs\"
 Copy-Item "$qsb\qml_modules" "$Out\qs\qml_modules" -Recurse
 Copy-Item "$qsb\fonts" "$Out\qs\fonts" -Recurse
 Copy-Item "$root\quickshell-windows\shims" "$Out\qs\shims" -Recurse
+Copy-Item "$root\quickshell-windows\linux" "$Out\qs\linux" -Recurse   # grim, wl-copy, notify-send... for Linux shells
 Copy-Item "$root\quickshell-windows\LICENSE", "$root\quickshell-windows\LICENSE-GPL" "$Out\qs\"
 
 # 2. Caelestia plugin + M3Shapes

@@ -325,8 +325,13 @@ QPair<QString, QString> handledCommandProcess(const HandledCommand& result) {
 } // namespace qs::io::process
 
 #include <qfileinfo.h>
+#include <qguiapplication.h>
 #include <qregularexpression.h>
+#include <qscreen.h>
 #include <qstandardpaths.h>
+#ifdef _WIN32
+#include <qscreen_platform.h>
+#endif
 
 namespace qs::io::process {
 
@@ -346,9 +351,36 @@ QString fixLinuxCommand(QString& cmd, QStringList& args) {
 	if (cmd.contains(QLatin1Char('\\')) || (cmd.size() > 1 && cmd[1] == QLatin1Char(':'))) return {};
 	auto name = cmd.section(QLatin1Char('/'), -1);
 	auto onPath = QStandardPaths::findExecutable(name);
-	// Windows has its own, different programs by these names
-	static const QStringList clashes = {QStringLiteral("find"), QStringLiteral("sort"), QStringLiteral("timeout")};
-	if (clashes.contains(name)) onPath.clear();
+	// Windows has its own, different programs by these names (System32's find, sort, timeout and convert; WSL's
+	// bash in System32 / WindowsApps): only a copy elsewhere on PATH counts (ImageMagick's convert...)
+	static const QStringList clashes = {
+	    QStringLiteral("find"),
+	    QStringLiteral("sort"),
+	    QStringLiteral("timeout"),
+	    QStringLiteral("convert"),
+	    QStringLiteral("bash")
+	};
+	if (clashes.contains(name) && !onPath.isEmpty()) {
+		static const QString windir = QDir::fromNativeSeparators(qEnvironmentVariable("SystemRoot")).toLower();
+		auto windowsOwn = [](const QString& path) {
+			auto p = QDir::fromNativeSeparators(path).toLower();
+			return (!windir.isEmpty() && p.startsWith(windir + QLatin1Char('/')))
+			    || p.contains(QStringLiteral("/windowsapps/"));
+		};
+		auto first = onPath;
+		onPath.clear();
+		for (const auto& dir: qEnvironmentVariable("PATH").split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+			auto found = QStandardPaths::findExecutable(name, {dir});
+			if (!found.isEmpty() && !windowsOwn(found)) {
+				onPath = found;
+				break;
+			}
+		}
+		if (!onPath.isEmpty() && onPath != first) {
+			cmd = onPath; // the one that is not Windows' own
+			return {};
+		}
+	}
 	if (!onPath.isEmpty() && !cmd.startsWith(QLatin1Char('/'))) return {};
 	if (!onPath.isEmpty()) {
 		cmd = onPath; // "/usr/bin/foo" with foo on PATH
@@ -364,10 +396,21 @@ QString fixLinuxCommand(QString& cmd, QStringList& args) {
 			if (QFileInfo::exists(d + QStringLiteral("/sh.exe"))) return QDir(d).absolutePath();
 		return QString();
 	}();
+	if (gitBin.isEmpty()) return {};
 	auto exe = gitBin + QLatin1Char('/') + name + QStringLiteral(".exe");
-	if (gitBin.isEmpty() || !QFileInfo::exists(exe)) return {};
-	cmd = exe;
-	return gitBin;
+	if (QFileInfo::exists(exe)) {
+		cmd = exe;
+		return gitBin;
+	}
+	// a Linux desktop tool Aether stands in for (grim, wl-copy, wl-paste, notify-send, xdg-open): an sh script in
+	// the linux folder next to qs.exe, run by Git's sh
+	auto tools = linuxToolsDir();
+	if (!tools.isEmpty() && QFileInfo(tools + QLatin1Char('/') + name).isFile()) {
+		args.prepend(tools + QLatin1Char('/') + name);
+		cmd = gitBin + QStringLiteral("/sh.exe");
+		return gitBin;
+	}
+	return {};
 #else
 	Q_UNUSED(cmd);
 	Q_UNUSED(args);
@@ -375,11 +418,119 @@ QString fixLinuxCommand(QString& cmd, QStringList& args) {
 #endif
 }
 
+void quoteForMsys(QProcess* process, const QString& cmd, QStringList& args) {
+#ifdef _WIN32
+	if (args.isEmpty()) return;
+	auto exe = cmd;
+	if (!cmd.contains(QLatin1Char('/')) && !cmd.contains(QLatin1Char('\\'))) exe = QStandardPaths::findExecutable(cmd);
+	else if (!QFileInfo(exe).isFile() && QFileInfo(exe + QStringLiteral(".exe")).isFile()) exe += QStringLiteral(".exe");
+	if (exe.isEmpty()) return;
+	static QHash<QString, bool> known;
+	auto dir = QFileInfo(exe).absolutePath().toLower();
+	auto it = known.find(dir);
+	if (it == known.end()) {
+		it = known.insert(
+		    dir,
+		    QFileInfo::exists(dir + QStringLiteral("/msys-2.0.dll"))
+		        || QFileInfo::exists(dir + QStringLiteral("/cygwin1.dll"))
+		);
+	}
+	if (!it.value()) return;
+
+	// "..." around each; a quote as \" and the backslashes before it (or before the closing quote) doubled
+	QString line;
+	for (const auto& a: args) {
+		QString q;
+		qsizetype slashes = 0;
+		for (auto c: a) {
+			if (c == QLatin1Char('\\')) {
+				slashes++;
+				continue;
+			}
+			if (c == QLatin1Char('"')) q += QString(slashes * 2 + 1, QLatin1Char('\\')) + c;
+			else q += QString(slashes, QLatin1Char('\\')) + c;
+			slashes = 0;
+		}
+		q += QString(slashes * 2, QLatin1Char('\\'));
+		if (!line.isEmpty()) line += QLatin1Char(' ');
+		line += QLatin1Char('"') + q + QLatin1Char('"');
+	}
+	process->setNativeArguments(line);
+	args.clear();
+#else
+	Q_UNUSED(process);
+	Q_UNUSED(cmd);
+	Q_UNUSED(args);
+#endif
+}
+
+QString linuxToolsDir() {
+#ifdef _WIN32
+	static const QString dir = [] {
+		auto d = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("linux"));
+		return QFileInfo(d + QStringLiteral("/aether-tools.ps1")).isFile() ? d : QString();
+	}();
+	return dir;
+#else
+	return {};
+#endif
+}
+
+namespace {
+#ifdef _WIN32
+// the config's screens for the stand-ins (grim): name|logical x,y,w,h|physical x,y,w,h;...
+QString screensForTools() {
+	QStringList list;
+	for (auto* screen: QGuiApplication::screens()) {
+		auto l = screen->geometry();
+		auto dpr = screen->devicePixelRatio();
+		QRect p(l.x(), l.y(), qRound(l.width() * dpr), qRound(l.height() * dpr));
+		if (auto* native = screen->nativeInterface<QNativeInterface::QWindowsScreen>()) {
+			MONITORINFO info {};
+			info.cbSize = sizeof(info);
+			if (native->handle() != nullptr && GetMonitorInfoW(native->handle(), &info)) {
+				p = QRect(
+				    info.rcMonitor.left,
+				    info.rcMonitor.top,
+				    info.rcMonitor.right - info.rcMonitor.left,
+				    info.rcMonitor.bottom - info.rcMonitor.top
+				);
+			}
+		}
+		auto name = screen->name();
+		name.remove(QLatin1Char('|'));
+		name.remove(QLatin1Char(';'));
+		list << QStringLiteral("%1|%2,%3,%4,%5|%6,%7,%8,%9")
+		            .arg(name)
+		            .arg(l.x())
+		            .arg(l.y())
+		            .arg(l.width())
+		            .arg(l.height())
+		            .arg(p.x())
+		            .arg(p.y())
+		            .arg(p.width())
+		            .arg(p.height());
+	}
+	return list.join(QLatin1Char(';'));
+}
+#endif
+} // namespace
+
 void prependPath(QProcess* process, const QString& dir) {
-	if (dir.isEmpty()) return;
 	auto env = process->processEnvironment();
 	if (env.isEmpty()) env = QProcessEnvironment::systemEnvironment();
-	env.insert(QStringLiteral("PATH"), QDir::toNativeSeparators(dir) + QLatin1Char(';') + env.value(QStringLiteral("PATH")));
+	auto path = env.value(QStringLiteral("PATH"));
+	if (!dir.isEmpty()) path = QDir::toNativeSeparators(dir) + QLatin1Char(';') + path;
+#ifdef _WIN32
+	// the Linux tool stand-ins first and the folder of qs.exe (qs, hyprctl) last, for the scripts a config runs
+	auto tools = linuxToolsDir();
+	if (!tools.isEmpty()) path = QDir::toNativeSeparators(tools) + QLatin1Char(';') + path;
+	path += QLatin1Char(';') + QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+	if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()) != nullptr) {
+		env.insert(QStringLiteral("AETHER_SCREENS"), screensForTools());
+	}
+#endif
+	env.insert(QStringLiteral("PATH"), path);
 	process->setProcessEnvironment(env);
 }
 

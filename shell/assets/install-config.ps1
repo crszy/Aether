@@ -3,6 +3,7 @@
 # Used by Aether Settings > Quickshell configs.
 #   install-config.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Caelestia.exe>]
 #   install-config.ps1 -Update -Name <folder name> [-Launcher <Caelestia.exe>]
+#   install-config.ps1 -HyprOnly -Name <folder name>   (only fetch the repo's Hyprland config into .aether\hypr)
 # Getting it: git clone when git is installed; otherwise GitHub repos and .zip links are downloaded with Windows' own
 # curl + tar. The folder holding the shallowest shell.qml is the config (many rice repos keep it in a sub-folder).
 # Two kinds of install, remembered in <config>\.aether\source.json:
@@ -11,7 +12,7 @@
 #              (.aether\base.tsv); update = fetch again + the same merge as Aether's own config (your edits kept,
 #              both changed -> <file>.aether-new)
 # Prints "OK <name>" or "ERROR <what went wrong>" as its last line.
-param([string]$Url = "", [string]$Name = "", [switch]$Update, [string]$Launcher = "")
+param([string]$Url = "", [string]$Name = "", [switch]$Update, [switch]$HyprOnly, [string]$Launcher = "")
 # public repos only: never pop up a GitHub sign-in (a missing/private repo just fails)
 $env:GIT_TERMINAL_PROMPT = '0'; $env:GCM_INTERACTIVE = 'never'
 $ErrorActionPreference = 'Stop'
@@ -138,6 +139,22 @@ function Merge-In([string]$from, [string]$name) {
     if (Test-Path $report) { Get-Content $report | Select-Object -Skip 1 -First 1 | ForEach-Object { Write-Host $_ } }
 }
 
+# A Linux rice keeps its keys in the repo's Hyprland config (hypr/hyprland.conf or .lua), next to the shell, not in
+# it: keep a copy in <config>\.aether\hypr, where port-keys.ps1 turns the shell's binds into Windows hotkeys.
+function Keep-Hypr([string]$src, [string]$name) {
+    $dest = Join-Path $root $name
+    $dirs = @(Get-ChildItem -LiteralPath $src -Recurse -Directory -Filter 'hypr*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\(\.git|node_modules)\\' -and -not (Test-Path (Join-Path $_.FullName 'shell.qml')) })
+    $dirs = @($dirs | Where-Object { $d = $_.FullName; -not @($dirs | Where-Object { $d.StartsWith($_.FullName + '\') }).Count })
+    if (-not $dirs.Count) { return }
+    $keep = Join-Path $dest '.aether\hypr'
+    if (Test-Path $keep) { Remove-Item -Recurse -Force $keep }
+    foreach ($d in $dirs) {
+        robocopy $d.FullName (Join-Path $keep $d.Name) *.conf *.lua /S /NFL /NDL /NJH /NJS /NP | Out-Null
+    }
+    Write-Output "Kept its Hyprland config (for its keys)"
+}
+
 function Save-Source([string]$name, [string]$url, [string]$kind) {
     $meta = Join-Path $root "$name\.aether"
     New-Item -ItemType Directory -Force $meta | Out-Null
@@ -251,7 +268,19 @@ try {
             Apply-Patches $got.dir $source.url
             if ($ported) { [void](Port-Fixes $got.dir) }
             Merge-In $got.dir $Name
+            Keep-Hypr (Join-Path $tmp 'src') $Name
         }
+        if ($ported) { . (Join-Path $PSScriptRoot 'port-keys.ps1'); [void](Port-Keybinds $dest $Launcher) }
+        Write-Output "OK $Name"
+        exit 0
+    }
+
+    if ($HyprOnly) {
+        $sourceFile = Join-Path $root "$Name\.aether\source.json"
+        if (-not $Name -or -not (Test-Path $sourceFile)) { Fail "$Name was not installed from a link" }
+        $source = Get-Content $sourceFile -Raw | ConvertFrom-Json
+        [void](Fetch $source.url $tmp $false)
+        Keep-Hypr (Join-Path $tmp 'src') $Name
         Write-Output "OK $Name"
         exit 0
     }
@@ -275,6 +304,7 @@ try {
     } else {
         Merge-In $got.dir $Name
         Save-Source $Name $Url 'download'
+        Keep-Hypr (Join-Path $tmp 'src') $Name
     }
     Write-Output "Installed into ~/.config/quickshell/$Name"
     Write-Output "OK $Name"
