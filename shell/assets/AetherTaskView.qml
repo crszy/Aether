@@ -37,29 +37,75 @@ Scope {
         }
     }
 
+    // Opening waits for the cursor position (a few ms): it opens on the monitor under the mouse, not on the one
+    // Hyprland last called focused, which lags behind when you work on a monitor without clicking a window there.
+    property bool pending: false
+
     function show(view: bool, step: int): void {
         if (!windows.length) return;
-        if (!open) {
+        if (!open && !pending) {
             taskView = view;
-            openScreen = Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
             index = view ? 0 : (step < 0 ? windows.length - 1 : Math.min(1, windows.length - 1));
-            open = true;
+            pending = true;
+            cursorQuery.running = true;
         } else if (!taskView) {
             move(step);
         }
     }
+    function screenAt(x: real, y: real): var {
+        return Quickshell.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height) ?? null;
+    }
+    function finishOpen(cursorScreen: var): void {
+        if (!pending) return; // let go of Alt / Esc before the answer came
+        pending = false;
+        openScreen = cursorScreen ?? Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
+        open = true;
+    }
+    Process {
+        id: cursorQuery
+        command: ["hyprctl", "-j", "cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let s = null;
+                try {
+                    const p = JSON.parse(text);
+                    s = root.screenAt(p.x, p.y);
+                } catch (e) {}
+                root.finishOpen(s);
+            }
+        }
+        onExited: (code) => { if (code !== 0) root.finishOpen(null); }
+    }
+    Timer { interval: 400; running: root.pending; onTriggered: root.finishOpen(null) }
+
     function move(step: int): void {
         if (windows.length) index = ((index + step) % windows.length + windows.length) % windows.length;
     }
+    // Through the window manager, so it also switches to the window's workspace (and monitor); a plain activate
+    // only works for a window that is already on screen
+    function focusWindow(w: var): void {
+        const h = Hyprland.toplevels.values.find(t => t && t.wayland === w);
+        if (!h || !h.address) {
+            w.activate();
+            return;
+        }
+        const address = String(h.address).indexOf("0x") === 0 ? h.address : "0x" + h.address;
+        const ws = h.workspace ? h.workspace.id : 0;
+        const lua = Hyprland.usingLua !== false;
+        if (ws > 0) Hyprland.dispatch(lua ? "hl.dsp.focus({ workspace = " + ws + " })" : "workspace " + ws);
+        Hyprland.dispatch(lua ? "hl.dsp.focus({ window = \"address:" + address + "\" })" : "focuswindow address:" + address);
+    }
     function commit(): void {
         const w = windows[index];
+        const wasOpen = open || pending;
         open = false;
-        if (w) {
+        pending = false;
+        if (w && wasOpen) {
             if (w.minimized) w.minimized = false;
-            w.activate();
+            focusWindow(w);
         }
     }
-    function cancel(): void { open = false; }
+    function cancel(): void { open = false; pending = false; }
 
     GlobalShortcut { appid: "caelestia"; name: "switcher"; description: "Alt+Tab window switcher"; onPressed: root.show(false, 1) }
     GlobalShortcut { appid: "caelestia"; name: "switcherBack"; description: "Alt+Shift+Tab"; onPressed: root.open ? root.move(-1) : root.show(false, -1) }
