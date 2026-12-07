@@ -295,6 +295,12 @@ private:
 	// a shown QQuickWindow gets its own Direct3D device (AMD: ~8 driver threads and GPU memory each, 12 such
 	// windows on 3 monitors) - and a bare native window carries the reservation instead
 	bool mReserveOnly = false;
+	// Aether guest rice (AETHER_GUEST=1, services/GuestHost.qml): 0 not asked yet, 1 shown (opened by an Aether IPC
+	// call or an allowed namespace), 2 background (asked to show with no call before it: bar, dock, wallpaper)
+	int mGuestState = 0;
+	bool mGuestEverAllowed = false;
+	qint64 mGuestHiddenAt = 0;
+	bool guestBlocks();
 	bool mReserveVisible = false;
 	HWND mReserveHwnd = nullptr;
 	bool mInstantVisibility = false;

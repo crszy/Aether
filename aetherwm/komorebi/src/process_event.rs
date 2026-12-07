@@ -185,6 +185,17 @@ impl WindowManager {
             }
 
             if !transparency_override {
+                // Aether: a window turned down as it appears (no title / cloaked / still sizing up) gets another look
+                // for a few seconds; it used to stay floating until Task View or Alt+Tab focused it (2026-12-07)
+                if matches!(
+                    event,
+                    WindowManagerEvent::Show(WinEvent::ObjectShow, _)
+                        | WindowManagerEvent::Uncloak(_, _)
+                        | WindowManagerEvent::TitleUpdate(_, _)
+                ) && !self.known_hwnds.contains_key(&event.window().hwnd)
+                {
+                    crate::hypr::recheck_later(event.window(), &rule_debug);
+                }
                 if rule_debug.matches_ignore_identifier.is_some() {
                     border_manager::send_notification(Option::from(event.hwnd()));
                 }
@@ -961,9 +972,11 @@ impl WindowManager {
                     }
                 }
             }
-            WindowManagerEvent::MouseCapture(..)
-            | WindowManagerEvent::Cloak(..)
-            | WindowManagerEvent::TitleUpdate(..) => {}
+            // Aether: a window that got its title after it appeared qualifies now - tile it (2026-12-07)
+            WindowManagerEvent::TitleUpdate(_, window) => {
+                crate::hypr::adopt_unmanaged(self, window);
+            }
+            WindowManagerEvent::MouseCapture(..) | WindowManagerEvent::Cloak(..) => {}
         };
 
         // If we unmanaged a window, it shouldn't be immediately hidden behind managed windows

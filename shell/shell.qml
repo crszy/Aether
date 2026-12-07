@@ -48,6 +48,7 @@ ShellRoot {
         UserExt; // your own widgets, panels and launcher commands (~/.config/caelestia/user)
         BarLayout; // the one merged bar layout: loaded here so it is authoritative even if Settings is never opened
         HyprConf;
+        Recorder; // Windows: ffmpeg screen recording; loaded here so `qs ipc call recorder` works from a keybind
         Players;
         Brightness;
         Weather.reload();

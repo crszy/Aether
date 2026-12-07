@@ -59,6 +59,28 @@ PageScroll {
         piece: page.piece
     }
 
+    // a part borrowed from a rice (config:<name>): that rice's own settings change how it looks and works
+    // (SekaiPop: Settings > General > Quick Panel > Phone wallpaper is the launcher's background)
+    ActionRow {
+        readonly property string rice: page.piece && page.piece.mix && String(Cae.WinSettings[page.piece.mix]).startsWith("config:") ? String(Cae.WinSettings[page.piece.mix]).slice(7) : ""
+        id: riceRow
+        visible: rice !== ""
+        label: `${rice}'s own settings`
+        desc: `How ${rice}'s part looks and works (background, layout, behaviour) is set in ${rice} itself. Its files: ~/.config/quickshell/${rice}`
+        Btn {
+            primary: true
+            sym: "tune"
+            text: "Open settings"
+            onClicked: Cae.GuestHost.openSettings(riceRow.rice)
+        }
+        Btn {
+            variant: "text"
+            sym: "folder_open"
+            text: "Files"
+            onClicked: Qt.openUrlExternally("file:///" + `${Cae.GuestHost.base}/${riceRow.rice}`)
+        }
+    }
+
     // which picker Super+W opens (the only place this is set that is one click from the wallpaper options)
     SegRow {
         visible: page.pieceId === "wallpaper"

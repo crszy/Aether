@@ -973,6 +973,9 @@ void HotkeyManager::registerTriggers() {
 	for (auto i = 0; i < this->triggers.size(); i++) {
 		auto& trigger = this->triggers[i];
 		if (trigger.binds.isEmpty() || trigger.mechanism == Bind::Mechanism::Hotkey) continue;
+		// a rice run as a guest by Aether (AETHER_GUEST=1) takes no keys: Aether owns them and calls the guest over IPC
+		static const bool guest = qEnvironmentVariable("AETHER_GUEST") == QStringLiteral("1");
+		if (guest) continue;
 
 		auto useHook = trigger.kind != HookTrigger::Combo || (trigger.combo.mods & ModSuper) != 0;
 

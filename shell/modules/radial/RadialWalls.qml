@@ -39,7 +39,7 @@ Item {
             RadialBtn {
                 size: 30; sym: "folder_open"; accent: wp.accent
                 onClicked: {
-                    Quickshell.execDetached(["explorer.exe", String(Paths.wallsdir).split("/").join("\\")]);
+                    Quickshell.execDetached([(Quickshell.env("LOCALAPPDATA") || "") + "\\AetherShell\\aether-files\\aether-files.exe", String(Paths.wallsdir).split("/").join("\\")]);
                     wp.win.close();
                 }
             }

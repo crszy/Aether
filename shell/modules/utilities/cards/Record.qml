@@ -257,6 +257,7 @@ StyledRect {
                     isRound: true
                     label.animate: true
                     icon: Recorder.paused ? "play_arrow" : "pause"
+                    visible: Recorder.canPause
                     isToggle: true
                     checked: Recorder.paused
                     type: IconButton.Tonal

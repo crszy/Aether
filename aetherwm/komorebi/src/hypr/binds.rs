@@ -111,6 +111,56 @@ struct Drag {
     hwnd: isize,
     start: POINT,
     rect: Rect,
+    // AltSnap: the edges a resize moves, from where the window was grabbed: -1 left/top, 1 right/bottom, 0 neither
+    edges: (i8, i8),
+}
+
+/// AltSnap-style: grab a window's left/right third to move that edge, its top/bottom third for that edge, a corner
+/// for both; the middle resizes from the nearest corner (2026-12-07)
+fn grab_edges(rect: &Rect, pt: POINT) -> (i8, i8) {
+    let third = |pos: i32, start: i32, len: i32| -> i8 {
+        let rel = pos - start;
+        if rel < len / 3 {
+            -1
+        } else if rel >= len - len / 3 {
+            1
+        } else {
+            0
+        }
+    };
+    let mut x = third(pt.x, rect.left, rect.right);
+    let mut y = third(pt.y, rect.top, rect.bottom);
+    if x == 0 && y == 0 {
+        x = if pt.x - rect.left < rect.right / 2 { -1 } else { 1 };
+        y = if pt.y - rect.top < rect.bottom / 2 { -1 } else { 1 };
+    }
+    (x, y)
+}
+
+/// the rect after a resize drag by (dx, dy) on these edges (Rect holds width/height in right/bottom)
+fn resized(r: &Rect, edges: (i8, i8), dx: i32, dy: i32) -> Rect {
+    const MIN_W: i32 = 120;
+    const MIN_H: i32 = 80;
+    let mut out = *r;
+    match edges.0 {
+        -1 => {
+            let w = (r.right - dx).max(MIN_W);
+            out.left = r.left + r.right - w;
+            out.right = w;
+        }
+        1 => out.right = (r.right + dx).max(MIN_W),
+        _ => {}
+    }
+    match edges.1 {
+        -1 => {
+            let h = (r.bottom - dy).max(MIN_H);
+            out.top = r.top + r.bottom - h;
+            out.bottom = h;
+        }
+        1 => out.bottom = (r.bottom + dy).max(MIN_H),
+        _ => {}
+    }
+    out
 }
 
 static TABLE: RwLock<Vec<Compiled>> = RwLock::new(Vec::new());
@@ -532,6 +582,33 @@ fn open_aether_menu(page: &str) {
     }
 }
 
+/// layouts the workspaces had before togglebsp put them on BSP
+static BEFORE_BSP: std::sync::LazyLock<Mutex<std::collections::HashMap<(usize, usize), crate::core::DefaultLayout>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn toggle_bsp(wm: &Arc<Mutex<WindowManager>>) {
+    use crate::core::DefaultLayout;
+    let (key, current) = {
+        let wm = wm.lock();
+        let key = (wm.focused_monitor_idx(), wm.focused_workspace_idx().unwrap_or(0));
+        let current = match wm.focused_workspace().map(|w| w.layout.clone()) {
+            Ok(crate::core::Layout::Default(l)) => Some(l),
+            _ => None,
+        };
+        (key, current)
+    };
+    let next = if current == Some(DefaultLayout::BSP) {
+        BEFORE_BSP.lock().remove(&key).unwrap_or(DefaultLayout::Scrolling)
+    } else {
+        if let Some(l) = current {
+            BEFORE_BSP.lock().insert(key, l);
+        }
+        DefaultLayout::BSP
+    };
+    tracing::info!("hypr: togglebsp {:?} -> {next:?}", current);
+    let _ = crate::process_command::run_command(wm, crate::core::SocketMessage::ChangeLayout(next));
+}
+
 /// `run` without actions.rs (which calls this for the plain form of what it handles)
 pub fn run_plain(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
     // pin, focuswindow, groups, cursor, dpms, tags...: Hyprland dispatchers that need the window list or plain Win32
@@ -555,6 +632,8 @@ pub fn run_plain(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
             return;
         }
         "workspace" => super::special::canvas_leave(wm, false),
+        // Aether: BSP on the focused workspace, and back to what it had (2026-12-07)
+        "togglebsp" => return toggle_bsp(wm),
         _ => {}
     }
     // dwindle workspaces: togglesplit / resizeactive act on the split itself (exact pixels, one split)
@@ -833,7 +912,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 let dy = info.pt.y - drag.start.y;
                 let rect = match drag.kind {
                     MouseDrag::Move => Rect { left: drag.rect.left + dx, top: drag.rect.top + dy, ..drag.rect },
-                    MouseDrag::Resize => Rect { right: (drag.rect.right + dx).max(120), bottom: (drag.rect.bottom + dy).max(80), ..drag.rect },
+                    MouseDrag::Resize => resized(&drag.rect, drag.edges, dx, dy),
                 };
                 let _ = WindowsApi::position_window_without_waiting(drag.hwnd, &rect, false);
             }
@@ -860,7 +939,8 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
                     }
                     if let Ok(rect) = WindowsApi::window_rect(hwnd) {
-                        *DRAG.lock() = Some(Drag { kind, button, hwnd, start: info.pt, rect });
+                        let edges = grab_edges(&rect, info.pt);
+                        *DRAG.lock() = Some(Drag { kind, button, hwnd, start: info.pt, rect, edges });
                     }
                 } else {
                     queue(bind);
@@ -902,6 +982,19 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn altsnap_edges() {
+        let r = Rect { left: 100, top: 100, right: 300, bottom: 300 };
+        assert_eq!(grab_edges(&r, POINT { x: 110, y: 110 }), (-1, -1));
+        assert_eq!(grab_edges(&r, POINT { x: 390, y: 250 }), (1, 0));
+        assert_eq!(grab_edges(&r, POINT { x: 200, y: 390 }), (0, 1));
+        assert_eq!(grab_edges(&r, POINT { x: 240, y: 260 }), (-1, 1));
+        let left = resized(&r, (-1, 0), 50, 0);
+        assert_eq!((left.left, left.right), (150, 250));
+        let tiny = resized(&r, (1, 1), -1000, -1000);
+        assert_eq!((tiny.right, tiny.bottom), (120, 80));
+    }
 
     #[test]
     fn key_names() {

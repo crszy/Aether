@@ -136,6 +136,8 @@ QString parsingNameForKey(const QString& key) {
 		auto id = key.sliced(appIconPrefix.length());
 		auto token = WindowsDesktopEntryBackend::parsingNameForId(id);
 		if (token.isEmpty()) return QString();
+		// a Start Menu shortcut the Apps folder had not listed: its own path
+		if (token.size() > 2 && token[1] == u':') return token;
 		return QStringLiteral("shell:AppsFolder\\") + token;
 	}
 

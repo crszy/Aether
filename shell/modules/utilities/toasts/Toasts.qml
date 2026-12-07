@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Caelestia
 import Caelestia.Config
+import Caelestia.State
 import qs.components
 import qs.services
 
@@ -14,6 +15,9 @@ Item {
     property bool flag
 
     function shouldShowToast(toast: Toast): bool {
+        // Aether: nothing pops up over a game (a mic reconnecting mid-fight); only errors get through
+        if (RuntimeState.gameMode)
+            return toast.type === Toast.Error;
         if (!Notifs.hasFullscreen())
             return true;
         if (GlobalConfig.utilities.toasts.fullscreen === "all")

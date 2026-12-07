@@ -988,7 +988,7 @@ Singleton {
 
 $mainMod = ALT
 $terminal = wt.exe
-$fileManager = explorer.exe
+$fileManager = "%LOCALAPPDATA%\\AetherShell\\aether-files\\aether-files.exe"
 $browser = explorer.exe https://
 
 # exec-once = runs once when Caelestia starts       exec = runs on every reload
@@ -1055,6 +1055,11 @@ binde = $mainMod CTRL, down, resizeactive, 0 40
 # hold the mod and drag: left button moves a window (drop it on another one to swap them), right button resizes
 bindm = $mainMod, mouse:272, movewindow
 bindm = $mainMod, mouse:273, resizewindow
+# AltSnap: Alt + left drag moves, Alt + right drag resizes from the nearest edge or corner (not in games)
+bindm = ALT, mouse:272, movewindow
+bindm = ALT, mouse:273, resizewindow
+# BSP on this workspace and back to the layout it had (works in games too)
+bind = $mainMod, B, togglebsp
 
 bind = $mainMod, 1, workspace, 1
 bind = $mainMod, 2, workspace, 2

@@ -4,6 +4,8 @@
 #include <utility>
 
 #include <qcontainerfwd.h>
+#include <qcoreapplication.h>
+#include <qdatetime.h>
 #include <qdebug.h>
 #include <qlogging.h>
 #include <qloggingcategory.h>
@@ -63,6 +65,8 @@ bool IpcFunction::resolve(QString& error) {
 }
 
 void IpcFunction::invoke(QObject* target, IpcCallStorage& storage) const {
+	// Aether: when Aether last called this instance (a guest rice's windows may show only right after one)
+	qApp->setProperty("aetherLastIpcCall", QDateTime::currentMSecsSinceEpoch());
 	auto getArg = [&](size_t i) {
 		return i < storage.argumentSlots.size() ? storage.argumentSlots.at(i).asGenericArgument()
 		                                        : QGenericArgument();

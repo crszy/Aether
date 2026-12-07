@@ -3846,6 +3846,8 @@ impl WindowManager {
 
         *LAST_WORKSPACE_FOCUS.lock() = Some(Instant::now());
 
+        let before = (self.focused_monitor_idx(), self.focused_workspace_idx().unwrap_or(0));
+
         self.focused_monitor_mut()
             .ok_or_eyre("there is no workspace")?
             .focus_workspace(idx)?;
@@ -3870,7 +3872,10 @@ impl WindowManager {
             .ok_or_eyre("there is no workspace")?;
         monitor.load_focused_workspace(mouse_follows_focus)?;
 
-        self.update_focused_workspace(false, true)
+        let result = self.update_focused_workspace(false, true);
+        // Aether: games (never tiled) stay on their own workspace (2026-12-07)
+        crate::hypr::game_mode::follow_workspace(self, before);
+        result
     }
 
     #[tracing::instrument(skip(self))]

@@ -24,6 +24,85 @@ use crate::Window;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// A game window seen in front, and the workspace it belongs to. A game is never tiled, so a workspace switch used
+/// to leave it covering every workspace; now it is minimized when its workspace is left and comes back with it
+/// (2026-12-07). Switch with Super+number in a game - binds without SUPER go to the game.
+struct Game {
+    path: String,
+    home: Option<(usize, usize)>,
+    minimized_by_us: bool,
+}
+
+static GAMES: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<isize, Game>>> =
+    std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+
+/// the shell reads this: the path of a running game, empty when there is none (Settings > Game mode turns on by it)
+fn running_path() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE")?;
+    Some(PathBuf::from(home).join(".config").join("aether").join("game-running.txt"))
+}
+
+fn write_running(path: &str) {
+    if let Some(file) = running_path() {
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(file, path);
+    }
+}
+
+/// after a workspace switch: games on the workspace that was left are minimized, games on the one shown come back.
+/// `before` is the (monitor, workspace) that was focused before the switch.
+pub fn follow_workspace(wm: &mut crate::window_manager::WindowManager, before: (usize, usize)) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, SetForegroundWindow, ShowWindowAsync, SW_MINIMIZE, SW_RESTORE};
+    let hwnds: Vec<isize> = GAMES.lock().keys().copied().collect();
+    for hwnd in hwnds {
+        let h = HWND(hwnd as _);
+        if !unsafe { IsWindow(Some(h)) }.as_bool() {
+            GAMES.lock().remove(&hwnd);
+            continue;
+        }
+        let iconic = unsafe { IsIconic(h) }.as_bool();
+        let monitor = wm.monitor_idx_from_window(Window::from(hwnd));
+        let mut games = GAMES.lock();
+        let Some(game) = games.get_mut(&hwnd) else { continue };
+        // restored by hand somewhere else (taskbar, Alt+Tab): it lives where it was restored
+        if game.minimized_by_us && !iconic {
+            game.minimized_by_us = false;
+            game.home = None;
+        }
+        if game.home.is_none() {
+            if iconic {
+                continue; // minimized by the user: leave it alone
+            }
+            let Some(m) = monitor else { continue };
+            let ws = if m == before.0 {
+                before.1
+            } else {
+                wm.monitors().get(m).map(|x| x.focused_workspace_idx()).unwrap_or(0)
+            };
+            game.home = Some((m, ws));
+        }
+        let Some((m, ws)) = game.home else { continue };
+        let Some(shown) = wm.monitors().get(m).map(|x| x.focused_workspace_idx()) else { continue };
+        if shown != ws && !iconic {
+            tracing::info!("hypr: game {} stays on workspace {} - minimizing it", game.path, ws + 1);
+            game.minimized_by_us = true;
+            unsafe {
+                let _ = ShowWindowAsync(h, SW_MINIMIZE);
+            }
+        } else if shown == ws && game.minimized_by_us {
+            tracing::info!("hypr: back on workspace {} - restoring game {}", ws + 1, game.path);
+            game.minimized_by_us = false;
+            unsafe {
+                let _ = ShowWindowAsync(h, SW_RESTORE);
+                let _ = SetForegroundWindow(h);
+            }
+        }
+    }
+}
+
 /// a game is in front: binds without the Windows key must let keys through
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -63,6 +142,7 @@ pub fn start() {
         let mut last_hwnd = 0isize;
         let mut last_game = false;
         let mut ticks = 0u32;
+        let mut running = String::from("?");
         loop {
             // pick up edits to the list without a restart
             if let Some(file) = &list_file {
@@ -86,6 +166,26 @@ pub fn start() {
                         _ => false,
                     }
                 };
+            }
+            if last_game && hwnd != 0 {
+                GAMES.lock().entry(hwnd).or_insert_with(|| Game {
+                    path: Window::from(hwnd).path().unwrap_or_default(),
+                    home: None,
+                    minimized_by_us: false,
+                });
+            }
+            // a game counts as running until its window closes, in front or not
+            let now_running = {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+                let mut games = GAMES.lock();
+                games.retain(|h, _| unsafe { IsWindow(Some(HWND(*h as _))) }.as_bool());
+                games.values().next().map(|g| g.path.clone()).unwrap_or_default()
+            };
+            if now_running != running {
+                tracing::info!("hypr: running game: {}", if now_running.is_empty() { "none" } else { now_running.as_str() });
+                write_running(&now_running);
+                running = now_running;
             }
             let game = last_game || exclusive_fullscreen();
             if ACTIVE.swap(game, Ordering::Relaxed) != game {

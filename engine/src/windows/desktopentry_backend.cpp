@@ -4,9 +4,11 @@
 
 #include <qdebug.h>
 #include <qdir.h>
+#include <qdiriterator.h>
 #include <qfileinfo.h>
 #include <qloggingcategory.h>
 #include <qmutex.h>
+#include <qset.h>
 #include <qstring.h>
 #include <qstringlist.h>
 #include <qthreadpool.h>
@@ -70,6 +72,11 @@ QString linkTarget(const ComPtr<IShellItem>& item) {
 }
 
 } // namespace
+
+// a launch token that is a shortcut's own path (a Start Menu .lnk the Apps folder had not listed yet)
+static bool isPathToken(const QString& token) {
+	return token.size() > 2 && token[1] == u':' && token.endsWith(QStringLiteral(".lnk"), Qt::CaseInsensitive);
+}
 
 QMutex WindowsDesktopEntryBackend::sRegistryMutex;
 QHash<QString, QString> WindowsDesktopEntryBackend::sRegistry;    // NOLINT
@@ -274,6 +281,57 @@ QList<ParsedDesktopEntryData> WindowsDesktopEntryBackend::scan() {
 		}
 	}
 
+	// The Apps folder is a shell view that only refreshes with Explorer: without explorer.exe (Aether's own shell)
+	// a program installed while Aether runs stayed missing from it, so the launcher could not find it until a
+	// restart. List the Start Menu shortcuts it has not got yet straight from the folders.
+	{
+		auto knownTargets = QSet<QString>();
+		for (const auto& t: std::as_const(linkTargets)) knownTargets.insert(normalizedExe(t));
+
+		for (const auto& root: WindowsDesktopEntryBackend::watchPaths()) {
+			QDirIterator it(root, {QStringLiteral("*.lnk")}, QDir::Files, QDirIterator::Subdirectories);
+			while (it.hasNext()) {
+				auto info = QFileInfo(it.next());
+				auto base = info.completeBaseName();
+				auto id = base.toLower();
+				if (id.isEmpty() || registry.contains(id) || id.contains(QStringLiteral("uninstall"))) continue;
+
+				auto path = QDir::toNativeSeparators(info.absoluteFilePath());
+				ComPtr<IShellItem> link;
+				auto wpath = path.toStdWString();
+				if (FAILED(SHCreateItemFromParsingName(wpath.c_str(), nullptr, IID_PPV_ARGS(&link)))) continue;
+
+				auto target = linkTarget(link);
+				// the Apps folder merges shortcuts to one program; do the same
+				if (!target.isEmpty() && knownTargets.contains(normalizedExe(target))) continue;
+
+				ParsedDesktopEntryData data;
+				data.id = id;
+				data.name = base;
+				data.comment = path;
+				data.icon = QStringLiteral("appicon:") + id;
+				data.execString = path;
+				data.command = {path};
+				data.workingDirectory = info.absolutePath();
+				data.categories = {QStringLiteral("Application")};
+				data.keywords = {base, info.fileName()};
+
+				registry.insert(id, path);
+				results.append(std::move(data));
+
+				if (!target.isEmpty()) {
+					knownTargets.insert(normalizedExe(target));
+					linkTargets.insert(id, target);
+					if (!exeNameOf(target).isEmpty() && !targets.contains(normalizedExe(target))) {
+						targets.insert(normalizedExe(target), id);
+					}
+					auto exeName = exeNameOf(target);
+					if (!exeName.isEmpty() && !exeNames.contains(exeName)) exeNames.insert(exeName, id);
+				}
+			}
+		}
+	}
+
 	{
 		QMutexLocker locker(&WindowsDesktopEntryBackend::sRegistryMutex);
 		WindowsDesktopEntryBackend::sRegistry = registry;
@@ -290,6 +348,22 @@ namespace {
 
 void launchToken(const QString& token, const QString& workingDirectory) {
 	auto com = ComApartment(COINIT_APARTMENTTHREADED);
+
+	if (isPathToken(token)) {
+		auto wpath = token.toStdWString();
+		auto wdir = workingDirectory.toStdWString();
+		auto info = SHELLEXECUTEINFOW {};
+		info.cbSize = sizeof(info);
+		info.fMask = SEE_MASK_NOASYNC;
+		info.lpVerb = L"open";
+		info.lpFile = wpath.c_str();
+		info.lpDirectory = wdir.empty() ? nullptr : wdir.c_str();
+		info.nShow = SW_SHOWNORMAL;
+		if (!ShellExecuteExW(&info)) {
+			qCWarning(logAppsFolder) << "ShellExecuteExW failed for" << token << ":" << GetLastError();
+		}
+		return;
+	}
 
 	ComPtr<IApplicationActivationManager> activationManager;
 	auto hr = CoCreateInstance(

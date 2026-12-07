@@ -18,7 +18,10 @@
 #include <qloggingcategory.h>
 #include <qnamespace.h>
 #include <qobject.h>
+#include <qcoreapplication.h>
+#include <qdatetime.h>
 #include <qqmlengine.h>
+#include <qregularexpression.h>
 #include <qquickwindow.h>
 #include <qrect.h>
 #include <qregion.h>
@@ -853,7 +856,48 @@ void WinPanelWindow::onReserveDimensionsChanged() {
 	this->updateDimensions();
 }
 
+// Aether: a rice borrowed for one part (Mix & match "config:<rice>") runs as a hidden guest instance. Only what
+// Aether opens shows: a window that first asks to show within 3 s of an IPC call from Aether (the launcher), or
+// whose namespace matches AETHER_GUEST_ALLOW (the notifications / OSD parts Aether borrows). A window that asks to
+// show with no call before it is the rice's own desktop (bar, dock, wallpaper, hot edges) and never shows - however
+// slowly the guest starts and however often it rebuilds the window (a timed hider missed those: issue "the whole
+// dock and bar come with the launcher").
+bool WinPanelWindow::guestBlocks() {
+	static const bool guest = qEnvironmentVariable("AETHER_GUEST") == QStringLiteral("1");
+	if (!guest) return false;
+	if (this->mGuestState == 1) return false;
+
+	static const auto allowText = qEnvironmentVariable("AETHER_GUEST_ALLOW");
+	static const auto allow = QRegularExpression(allowText, QRegularExpression::CaseInsensitiveOption);
+	auto ns = this->bNamespace.value();
+	if (!allowText.isEmpty() && allow.isValid() && allow.match(ns).hasMatch()) {
+		this->mGuestState = 1;
+		return false;
+	}
+
+	auto now = QDateTime::currentMSecsSinceEpoch();
+	auto lastCall = qApp->property("aetherLastIpcCall").toLongLong();
+	auto reshow = this->mGuestEverAllowed && now - this->mGuestHiddenAt < 500; // hidden and shown again (new screen)
+	if (reshow || (lastCall > 0 && now - lastCall < 3000)) {
+		this->mGuestState = 1;
+		this->mGuestEverAllowed = true;
+		return false;
+	}
+
+	// a window Aether opened before may be shown again only by another call; one it never opened stays hidden
+	if (this->mGuestState == 0 && !this->mGuestEverAllowed) {
+		this->mGuestState = 2;
+		qInfo() << "Aether guest: keeping the rice's own window hidden:" << ns;
+	}
+	return true;
+}
+
 void WinPanelWindow::setVisibleDirect(bool visible) {
+	if (visible && this->guestBlocks()) return;
+	if (!visible && this->mGuestState == 1) {
+		this->mGuestState = 0;
+		this->mGuestHiddenAt = QDateTime::currentMSecsSinceEpoch();
+	}
 	// Aether: a 1x1 (or smaller) panel only reserves space - see mReserveOnly.
 	// A panel anchored on all four sides fills its screen whatever its implicit size (DMS's launcher is 0x0 and
 	// anchored everywhere): it was taken for a reserve-only panel and never showed.

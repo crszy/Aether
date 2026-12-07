@@ -129,7 +129,7 @@ function defaultMenus() {
                 type: "root", name: "Aether", icon: "blur_on", iconTheme: "material-symbols-rounded",
                 children: [
                     btn("Terminal", "terminal", [{ type: "execute-command", command: "wt.exe" }]),
-                    btn("Files", "folder", [{ type: "execute-command", command: "explorer.exe" }]),
+                    btn("Files", "folder", [{ type: "execute-command", command: "%LOCALAPPDATA%\\AetherShell\\aether-files\\aether-files.exe" }]),
                     btn("Browser", "public", [{ type: "open-uri", uri: "https://www.google.com" }]),
                     {
                         type: "submenu", name: "Media", icon: "music_note", iconTheme: "material-symbols-rounded",

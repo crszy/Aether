@@ -169,8 +169,28 @@ Scope {
         }
     }
 
+    // Aether: AetherWM writes the path of a running game it recognised (engine, game library folder, Roblox,
+    // games.txt) to game-running.txt - game mode turns on for it without listing it here (2026-12-07)
+    property string wmGame: ""
+    FileView {
+        id: wmGameFile
+
+        path: root.gamesFileDir.length > 12 ? `${root.gamesFileDir}/game-running.txt` : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            root.wmGame = String(wmGameFile.text() || "").trim();
+            root.followFullscreen();
+        }
+        onLoadFailed: {
+            root.wmGame = "";
+            root.followFullscreen();
+        }
+    }
+
     function followFullscreen(): void {
-        const want = (Win.WindowManager.fullscreenApp && WinSettings.autoGameMode) || root.runningGame !== "";
+        const want = (Win.WindowManager.fullscreenApp && WinSettings.autoGameMode) || root.runningGame !== "" || root.wmGame !== "";
         if (want && !RuntimeState.gameMode) {
             root.autoOn = true;
             RuntimeState.gameMode = true;

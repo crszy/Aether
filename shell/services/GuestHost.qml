@@ -2,13 +2,14 @@ pragma Singleton
 
 // Windows (Aether): borrowed parts. Mix & match (or the Helper: "launcher from SekaiPop") can pick "config:<name>"
 // for a part: any Quickshell rice in ~/.config/quickshell/<name>. That rice then runs as a second, hidden instance
-// ("guest"): every window it shows when it starts (its bar, dock, wallpaper...) is hidden by aether-guest.ps1, and
-// only windows it opens later stay - its launcher, notification pop-ups, OSD. Nothing in the guest rice is changed.
+// ("guest"): the engine (AETHER_GUEST=1) never shows its own desktop (bar, dock, wallpaper...): only windows Aether
+// opens over IPC (its launcher, lock) and the notification / OSD pop-ups when those parts are borrowed (see allowFor).
+// aether-guest.ps1 still hides whatever else shows while it starts. Nothing in the guest rice is changed.
 //
 // <rice>/.aether/parts.json (optional, user-editable - the Helper writes a starter with "port <name>"):
 //   { "parts": { "launcher": { "ipc": ["applauncher", "toggle"] }, "lock": { "ipc": ["lock", "lock"] } },
 //     "settle": 8,                  seconds the guest gets to show its always-on windows before they are hidden
-//     "keep": ["Notifications"] }   window titles never hidden
+//     "keep": ["Notifications"] }   window titles (hider) / layer namespaces (engine) always allowed
 // A part without "ipc" is looked up in `qs ipc show` of the running guest (a target named like the part, with
 // toggle / open / show).
 
@@ -67,8 +68,64 @@ Singleton {
             return false;
         }
         const qs = WinSettings.packageDir ? `${WinSettings.packageDir}/qs/qs.exe` : "qs";
-        Quickshell.execDetached([qs, "ipc", "-p", root.shellOf(name), "call", c[0], c[1], ...c[2]]);
+        const cmd = [qs, "ipc", "-p", root.shellOf(name), "call", c[0], c[1], ...c[2]];
+        // while the guest is settling, every window it shows is taken for an always-on one and hidden for good:
+        // a launcher opened then would never be seen again. Run the call once the settle time is over.
+        const wait = (root.readyAt[name] ?? 0) - Date.now();
+        if (wait > 0) {
+            root.pending = root.pending.filter(p => p.name !== name || p.cmd[6] !== c[0]).concat([{ name, at: Date.now() + wait, cmd }]);
+            pendingTimer.restart();
+            return true;
+        }
+        Quickshell.execDetached(cmd);
         return true;
+    }
+
+    // the rice's own settings window (its `settings` IPC target, else parts.json "settings": [target, fn])
+    function openSettings(name: string): bool {
+        const m = root.manifests[name]?.settings;
+        const c = m && m.length >= 2 ? [String(m[0]), String(m[1])] : ["settings", "show"];
+        const qs = WinSettings.packageDir ? `${WinSettings.packageDir}/qs/qs.exe` : "qs";
+        const cmd = [qs, "ipc", "-p", root.shellOf(name), "call", c[0], c[1]];
+        const wait = (root.readyAt[name] ?? 0) - Date.now();
+        if (wait > 0) {
+            root.pending = root.pending.concat([{ name, at: Date.now() + wait, cmd }]);
+            pendingTimer.restart();
+        } else {
+            Quickshell.execDetached(cmd);
+        }
+        return true;
+    }
+
+    // name -> ms time the guest's settle ends; calls held until then
+    property var readyAt: ({})
+    property var pending: []
+    Timer {
+        id: pendingTimer
+        interval: 250
+        repeat: true
+        onTriggered: {
+            const now = Date.now();
+            for (const p of root.pending.filter(p => p.at <= now))
+                Quickshell.execDetached(p.cmd);
+            root.pending = root.pending.filter(p => p.at > now);
+            if (!root.pending.length)
+                stop();
+        }
+    }
+
+    // The engine shows a guest's window only right after Aether calls it (the launcher, the lock) or when its layer
+    // namespace matches this: the parts that pop up on their own (notifications, OSD), only if Aether takes them from
+    // this rice, plus the rice's own "keep" list (namespaces). Everything else (bar, dock, wallpaper) never shows.
+    function allowFor(name: string): string {
+        const pats = [];
+        if (String(WinSettings.mixNotifs ?? "") === `config:${name}`)
+            pats.push("notif", "toast");
+        if (String(WinSettings.mixOsd ?? "") === `config:${name}`)
+            pats.push("osd", "volume", "brightness");
+        for (const k of (root.manifests[name]?.keep || []))
+            pats.push(String(k));
+        return pats.join("|");
     }
 
     // part -> target names to look for, best first
@@ -140,7 +197,7 @@ Singleton {
             property Process proc: Process {
                 running: true
                 command: [WinSettings.packageDir ? `${WinSettings.packageDir}/qs/qsw.exe` : "qsw", "-p", root.shellOf(guest.modelData)]
-                environment: ({ "QML_XHR_ALLOW_FILE_READ": "1", "AETHER_GUEST": "1" })
+                environment: ({ "QML_XHR_ALLOW_FILE_READ": "1", "AETHER_GUEST": "1", "AETHER_GUEST_ALLOW": root.allowFor(guest.modelData) })
                 stdout: SplitParser {}
                 stderr: SplitParser {}
                 onExited: (code, status) => console.warn(`[guest] ${guest.modelData} exited ${code}`)
@@ -148,9 +205,13 @@ Singleton {
                     console.info(`[guest] ${guest.modelData} started, pid ${processId}`);
                     const m = root.manifests[guest.modelData] || {};
                     const keep = (m.keep || []).map(String).join("|");
+                    const settle = Number(m.settle) > 0 ? Number(m.settle) : 8;
+                    const ready = Object.assign({}, root.readyAt);
+                    ready[guest.modelData] = Date.now() + settle * 1000 + 1500;
+                    root.readyAt = ready;
                     Quickshell.execDetached(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
                         "-File", Quickshell.shellPath("services/aether-guest.ps1"), "-GuestPid", String(processId),
-                        "-Settle", String(Number(m.settle) > 0 ? Number(m.settle) : 8), "-Keep", keep || "none"]);
+                        "-Settle", String(settle), "-Keep", keep || "none"]);
                     showTimer.restart();
                 }
             }

@@ -22,11 +22,18 @@ signals:
 private slots:
 	void onDirectoryChanged(const QString& path);
 	void processChanges();
+	void processFollowup();
 
 private:
 	void startMonitoring();
-	static void scanAndWatch(QStringList& paths, const QString& dirPath);
+	static void scanAndWatch(QStringList& paths, const QString& dirPath, int depth = 0);
 
 	QFileSystemWatcher watcher;
 	QTimer debounceTimer;
+	// Windows: the Apps folder lists a new shortcut a few seconds after the file appears, and installers add
+	// their shortcuts after creating the folder: scan again a little later, twice, after any change
+	QTimer followupTimer;
+	int followups = 0;
+	// and every few minutes, for apps whose shortcuts land somewhere not watched
+	QTimer periodicTimer;
 };

@@ -105,7 +105,7 @@ pub fn parse_colour(value: &str) -> Option<(u32, u32, u32)> {
 /// Hyprland's layouts on komorebi's (until the real dwindle / master of milestone 2)
 pub fn layout_for(name: &str) -> Option<DefaultLayout> {
     match name.trim() {
-        "dwindle" => Some(DefaultLayout::BSP),
+        "dwindle" | "bsp" => Some(DefaultLayout::BSP),
         "master" => None, // apply_master (orientation + mfact)
         "scrolling" => Some(DefaultLayout::Scrolling),
         _ => None, // "canvas" and others: leave the workspace as it is
@@ -317,6 +317,65 @@ pub fn adopt_unmanaged(wm: &WindowManager, window: crate::Window) -> bool {
     true
 }
 
+static RECHECKING: std::sync::LazyLock<Mutex<std::collections::HashSet<isize>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+/// A window that was turned down when it appeared (no title yet, still cloaked, still sizing up - Zen, Electron
+/// and UWP apps do that) was never looked at again: it stayed floating until Task View / Alt+Tab focused it.
+/// Look again for a few seconds and tile it as soon as it qualifies (2026-12-07).
+pub fn recheck_later(window: crate::Window, rules: &crate::window::RuleDebug) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GetWindowLongPtrW, GWL_EXSTYLE, GWL_STYLE, GW_OWNER};
+    if !ACTIVE.load(std::sync::atomic::Ordering::SeqCst)
+        || rules.matches_permaignore_class.is_some()
+        || (rules.matches_ignore_identifier.is_some() && rules.matches_managed_override.is_none())
+    {
+        return;
+    }
+    // only real app windows: top level, no owner (dialogs, menus, tooltips have one), not a tool window
+    let h = HWND(window.hwnd as _);
+    let owned = unsafe { GetWindow(h, GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
+    let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
+    let ex = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32;
+    if owned || style & 0x4000_0000 != 0 /* WS_CHILD */ || ex & 0x80 != 0 /* WS_EX_TOOLWINDOW */ || ex & 0x0800_0000 != 0
+    /* WS_EX_NOACTIVATE */
+    {
+        return;
+    }
+    if !RECHECKING.lock().insert(window.hwnd) {
+        return;
+    }
+    tracing::info!(
+        "hypr: {} ({}) not tiled yet (title {}, size {}x{}, cloaked {}) - looking again",
+        window.hwnd,
+        window.exe().unwrap_or_default(),
+        rules.has_title,
+        rules.has_minimum_width,
+        rules.has_minimum_height,
+        rules.is_cloaked
+    );
+    std::thread::spawn(move || {
+        use crate::windows_api::WindowsApi;
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if !WindowsApi::is_window(window.hwnd) {
+                break;
+            }
+            if !WindowsApi::is_window_visible(window.hwnd) || WindowsApi::is_iconic(window.hwnd) {
+                continue;
+            }
+            let mut debug = crate::window::RuleDebug::default();
+            if matches!(window.should_manage(None, &mut debug), Ok(true)) {
+                tracing::info!("hypr: {} ({}) qualifies now - tiling it", window.hwnd, window.exe().unwrap_or_default());
+                // the Manage handler skips windows that are already held somewhere
+                let _ = crate::winevent_listener::event_tx().send(crate::window_manager_event::WindowManagerEvent::Manage(window));
+                break;
+            }
+        }
+        RECHECKING.lock().remove(&window.hwnd);
+    });
+}
+
 /// at start: every open window that komorebi left out
 fn adopt_open_windows(wm: &Arc<Mutex<WindowManager>>) {
     let Ok(windows) = crate::windows_api::WindowsApi::alt_tab_windows() else { return };
@@ -342,7 +401,7 @@ fn apply_dwindle(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
     if conf.get_bool("aether:desktop_window").unwrap_or(true) { crate::progman::ensure(); }
     let layout = conf.get("general:layout").unwrap_or("dwindle").trim().to_string();
     // dwindle is Hyprland's default; canvas is not part of the window manager yet: dwindle meanwhile
-    if !matches!(layout.as_str(), "dwindle" | "canvas" | "") {
+    if !matches!(layout.as_str(), "dwindle" | "bsp" | "canvas" | "") {
         return;
     }
     let multiplier = conf.get_f64("dwindle:split_width_multiplier").map(|v| v as f32);
