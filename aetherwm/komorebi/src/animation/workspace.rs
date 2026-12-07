@@ -2960,7 +2960,13 @@ impl Animation {
             let frozen = if !FREEZE_RESIZE.load(Ordering::Relaxed) {
                 None
             } else if carried.is_some() {
+                // a picture the previous animation already holds is kept even for `nosnapshot` (the rule was
+                // read when it was taken), so a chained resize does not switch to the live window midway
                 carried
+            } else if resized && crate::hypr::rules::animation_rule(hwnd).nosnapshot {
+                // Aether: see-through windows (`windowrule = nosnapshot`, or a backdrop rule) are drawn live: a
+                // still picture of them has the wallpaper behind baked in, which stretched and looked frozen
+                None
             } else if let Some(from) = resized
                 .then(|| match previous {
                     // Aether gray-on-resize: right after another animation (the workspace slide a float / unfloat

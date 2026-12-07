@@ -1,4 +1,6 @@
 import QtQml
+import Quickshell
+import Quickshell.Io
 import Quickshell.Windows
 
 // Windows stand-in for Quickshell.Services.Pam.PamContext.
@@ -67,9 +69,29 @@ QtObject {
         root.active = false;
     }
 
+    // Aether's lock PIN (Settings, ~/.config/caelestia/windows.json pinHash/pinSalt, PBKDF2 only) works in every
+    // shell's lock, not only while Aether's own config is running: read it fresh before each check
+    property FileView _settings: FileView {
+        path: (Quickshell.env("USERPROFILE") || "").split(String.fromCharCode(92)).join("/") + "/.config/caelestia/windows.json"
+        blockLoading: true
+        printErrors: false
+    }
+
+    function _loadPin() {
+        try {
+            root._settings.reload();
+            const s = JSON.parse(root._settings.text() || "{}");
+            if (typeof s.pinHash === "string" && typeof s.pinSalt === "string") {
+                PasswordCheck.pinSalt = s.pinSalt;
+                PasswordCheck.pinHash = s.pinHash;
+            }
+        } catch (e) { }
+    }
+
     function respond(response) {
         if (!root.active || !root.responseRequired) return;
         root.responseRequired = false;
+        root._loadPin();
         root._checking = true;
         PasswordCheck.verify(response === undefined || response === null ? "" : response);
     }

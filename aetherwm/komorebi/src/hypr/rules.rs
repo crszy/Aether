@@ -123,7 +123,7 @@ fn backdrop_for(effects: &[String]) -> Option<(i32, bool, bool)> {
 /// effects that only change how a window looks or animates (no reason to focus it for them)
 fn is_passive(effect: &str) -> bool {
     let name = effect.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-    matches!(name.as_str(), "acrylic" | "glass" | "mica" | "mica-alt" | "micaalt" | "tabbed" | "noanim" | "animation" | "animspeed" | "caption")
+    matches!(name.as_str(), "acrylic" | "glass" | "mica" | "mica-alt" | "micaalt" | "tabbed" | "noanim" | "animation" | "animspeed" | "caption" | "nosnapshot")
 }
 
 #[repr(C)]
@@ -295,6 +295,10 @@ pub struct AnimRule {
     pub noanim: bool,
     pub style: Option<String>,
     pub speed: Option<f64>,
+    /// Aether `nosnapshot`: drawn live while it resizes, never from a still picture (`aether:resize_snapshot`). A
+    /// see-through window's picture has what was behind it baked in, so it warped and looked frozen while stretched.
+    /// Windows given a backdrop (acrylic / glass / mica / tabbed) are see-through, so they get it too.
+    pub nosnapshot: bool,
 }
 
 pub fn animation_rule(hwnd: isize) -> AnimRule {
@@ -311,6 +315,12 @@ pub fn animation_rule(hwnd: isize) -> AnimRule {
             "noanim" => out.noanim = !matches!(arg.trim(), "0" | "off" | "false"),
             "animation" if !arg.trim().is_empty() => out.style = Some(arg.trim().to_string()),
             "animspeed" => out.speed = arg.trim().parse::<f64>().ok().filter(|s| *s > 0.0),
+            "nosnapshot" => out.nosnapshot = !matches!(arg.trim(), "0" | "off" | "false"),
+            "acrylic" | "glass" | "mica" | "mica-alt" | "micaalt" | "tabbed"
+                if !arg.split_whitespace().any(|w| matches!(w.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")) =>
+            {
+                out.nosnapshot = true
+            }
             _ => {}
         }
     }
