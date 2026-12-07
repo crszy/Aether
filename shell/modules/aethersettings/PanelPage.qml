@@ -210,7 +210,7 @@ PageScroll {
     }
     ToggleRow {
         label: "Live glass"
-        desc: "Read the screen behind the window every frame. While on, the window is left out of screenshots and screen sharing. Off: the glass bends your wallpaper"
+        desc: "Read the screen behind the window live (it still shows in screenshots, recordings and screen sharing). Off: the glass bends your wallpaper"
         checked: Prefs.liqLive
         onToggled: v => Prefs.setLiqLive(v)
     }

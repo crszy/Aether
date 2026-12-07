@@ -148,12 +148,13 @@ FloatingWindow {
         Win.WindowFrame.bringToFront(w);
         applyCapture();
     }
-    // the VS menu's liquid glass reads the screen behind the window: the window itself stays out of that capture.
-    // (It also leaves it out of screenshots and screen sharing while that menu is open, Panel > Live glass turns it off.)
+    // the window always shows in screenshots, recordings and screen sharing: the live glass now grabs the screen
+    // behind it with BackdropGrab (the window left out of that grab only), so nothing excludes it from capture.
+    // (Older builds set WDA_EXCLUDEFROMCAPTURE here: cleared, in case a window still has it.)
     function applyCapture() {
         const w = frame.Window.window;
         if (w)
-            Win.WindowFrame.excludeFromCapture(w, Prefs.vsMenu && Prefs.liqLive);
+            Win.WindowFrame.excludeFromCapture(w, false);
     }
     // the search box is the first thing anyone types into, so it starts focused (was click-to-focus only,
     // which made the window look like its search did nothing)
@@ -332,10 +333,10 @@ FloatingWindow {
             opacity: 0.55
         }
 
-        // what the VS menu's liquid glass bends: the screen BEHIND the window, live. The window is left out of screen
-        // capture (WDA_EXCLUDEFROMCAPTURE, applyFrame), so a capture of its monitor shows what is underneath it; that
-        // capture, cut to where the window is, is the backdrop the glass refracts every frame - the windows, icons and
-        // wallpaper really behind it. (Apple's glass works the same way: it samples the layers under it.) Under the
+        // what the VS menu's liquid glass bends: the screen BEHIND the window, live. BackdropGrab grabs the screen
+        // where the window is with the window itself left out (only from its own grab: screenshots and recordings
+        // still see it), so that grab is the backdrop the glass refracts - the windows, icons and wallpaper really
+        // behind it. (Apple's glass works the same way: it samples the layers under it.) Under the
         // capture, the wallpaper at the same spot, for the moment before the first frame. Your video, if one is set,
         // replaces both (Panel > Background video).
         Item {
@@ -369,23 +370,15 @@ FloatingWindow {
                 asynchronous: true
                 cache: true
             }
-            CaptureSession {
-                screenCapture: ScreenCapture {
-                    id: cap
-                    active: bgLayer.live
-                    screen: bgLayer.scr
-                    onErrorOccurred: (e, s) => console.warn("[VsGlass] screen capture:", s)
-                }
-                videoOutput: capOut
-            }
-            VideoOutput {
-                id: capOut
-                visible: bgLayer.live
-                x: -bgLayer.sx
-                y: -bgLayer.sy
-                width: bgLayer.sw
-                height: bgLayer.sh
-                fillMode: VideoOutput.Stretch
+            // the live backdrop: what is on screen behind the window, grabbed with the window itself left out
+            // (Magnification API), so the window still shows in screenshots and recordings. About 30 grabs a
+            // second while the backdrop moves, a few while it is still, none while the window is hidden.
+            Loader {
+                id: grabLoader
+                anchors.fill: parent
+                active: bgLayer.live
+                source: "BackdropGrabLayer.qml"
+                visible: status === Loader.Ready && item && item.ready
             }
             // Your own video behind the pages (Panel page -> Background video). Loaded only when a path is set and
             // motion is not reduced; the VS menu plays it even with Reduce motion on (you picked it).

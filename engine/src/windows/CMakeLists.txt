@@ -63,6 +63,7 @@ qt_add_library(quickshell-windows STATIC
 	system/autostart.cpp
 	system/app_actions.cpp
 	system/window_frame.cpp
+	system/backdrop_grab.cpp
 	system/caption_skin.cpp
 	system/calendar_ics.cpp
 	system/calendar_events.cpp
