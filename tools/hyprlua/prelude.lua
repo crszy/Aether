@@ -9,6 +9,23 @@ local inStart = false
 
 local function note(text, why) R.notes[#R.notes + 1] = { text = text, why = why } end
 
+-- hyprlua.exe takes os.execute / io.popen away (a config is read here, never run as a program), but Linux configs
+-- probe the machine with them (Ryoku: io.popen over /sys/class/drm). Nil made the whole config fail; these act like
+-- a command that printed nothing and failed, which is what those probes find on Windows anyway.
+local function deadHandle()
+  local h = {}
+  function h:read(fmt) fmt = fmt or "l"; if fmt == "a" or fmt == "*a" then return "" end return nil end
+  function h:lines() return function() return nil end end
+  function h:close() return nil, "exit", 127 end
+  function h:write() return h end
+  function h:flush() return h end
+  function h:setvbuf() return true end
+  function h:seek() return nil, "not supported" end
+  return h
+end
+io.popen = function(cmd) note("io.popen(" .. tostring(cmd):sub(1, 60) .. ")", "commands are not run while reading a config") return deadHandle() end
+os.execute = function(cmd) if cmd == nil then return false end return nil, "exit", 127 end
+
 -- ---------------------------------------------------------------- dispatcher descriptors
 -- hl.dsp.window.close() returns a value describing the call; it becomes the Lua call text the port's
 -- Hyprland dispatcher understands ("hl.dsp.window.close()", "hl.dsp.focus({ workspace = 1 })").

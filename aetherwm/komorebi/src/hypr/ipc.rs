@@ -981,6 +981,8 @@ pub fn handle_request(request: &str) -> String {
         }
         "layouts" => out(json!(["dwindle", "master", "scrolling", "columns", "rows", "grid"]), "dwindle\nmaster\nscrolling\ncolumns\nrows\ngrid\n".into()),
         "plugin" => "no plugins loaded".into(),
+        // night light: hyprsunset's IPC (SekaiPop drives it through hyprctl); the WM tints the monitors itself
+        "hyprsunset" => super::sunset::request(args),
         "rollinglog" => super::requests::rolling_log(args),
         "systeminfo" => format!("AetherWM {} on Windows\n", env!("CARGO_PKG_VERSION")),
         "output" => "outputs are your real monitors on Windows (no headless outputs)".into(),
@@ -1157,6 +1159,20 @@ fn target(selector: &str) -> isize {
         return 0;
     }
     find_client(selector).map_or(-1, |c| c.hwnd as isize)
+}
+
+/// the dispatchers extra_dispatch runs itself (focusmonitor only by name; the config test asks this)
+#[cfg(test)]
+pub fn extra_handles(dispatcher: &str) -> bool {
+    matches!(
+        dispatcher,
+        "focuswindow" | "focusurgentorlast" | "focuscurrentorlast" | "forcekillactive" | "signal" | "signalwindow"
+            | "centerwindow" | "bringactivetotop" | "alterzorder" | "moveactive" | "movewindowpixel"
+            | "resizewindowpixel" | "movecursortocorner" | "movecursor" | "dpms" | "tagwindow" | "sendshortcut"
+            | "global" | "event" | "renameworkspace" | "focusworkspaceoncurrentmonitor" | "swapactiveworkspaces"
+            | "moveworkspacetomonitor" | "togglegroup" | "moveintogroup" | "moveoutofgroup" | "movewindoworgroup"
+            | "changegroupactive" | "movegroupwindow" | "lockgroups" | "lockactivegroup"
+    )
 }
 
 /// Hyprland dispatchers that are not about tiling (extra.rs) or need the window list; true = handled

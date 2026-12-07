@@ -1377,6 +1377,7 @@ impl WindowManager {
         tracing::info!(
             "received stop command, restoring all hidden windows and terminating process"
         );
+        crate::hypr::sunset::restore(); // a night light from `hyprctl hyprsunset` ends with the WM
 
         let state = &State::from(&*self);
         std::fs::write(

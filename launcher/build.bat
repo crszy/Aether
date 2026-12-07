@@ -19,7 +19,7 @@ rem 2. Caelestia.exe (launcher) with the icon
 > out\launcher.rc echo 1 ICON "caelestia.ico"
 rc /nologo /fo out\launcher.res out\launcher.rc || exit /b 1
 cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE CaelestiaShell.cpp out\launcher.res /Fo"out\\" /Fe"out\Caelestia.exe" ^
-   /link /SUBSYSTEM:WINDOWS shell32.lib user32.lib advapi32.lib >out\launcher.log || (type out\launcher.log & exit /b 1)
+   /link /SUBSYSTEM:WINDOWS shell32.lib user32.lib advapi32.lib ole32.lib >out\launcher.log || (type out\launcher.log & exit /b 1)
 
 rem 3. caelestia.exe (CLI shim used by the shell's QML)
 cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE caelestia.cpp /Fo"out\cli\\" /Fe"out\cli\caelestia.exe" ^

@@ -477,11 +477,59 @@ thread_local! {
 
 /// Runs one dispatcher (also used by the IPC's `dispatch`).
 pub fn run(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
+    // `layoutmsg splitratio -0.1`: dwindle's layout message (Hyprland's Lua hl.dsp.layout("splitratio ..."), used by
+    // SekaiPop) is the same as the splitratio dispatcher
+    if dispatcher == "layoutmsg"
+        && let Some(ratio) = arg.trim().strip_prefix("splitratio")
+    {
+        return run(wm, "splitratio", ratio.trim());
+    }
     // Lua binds, per-window dispatchers, pin / pseudo / setprop, exact resizes, groups locks, swallowing (actions.rs)
     if super::actions::run(wm, dispatcher, arg) {
         return;
     }
     run_plain(wm, dispatcher, arg);
+}
+
+/// Caelestia.exe (Aether's launcher): CAELESTIA_PACKAGE_DIR when the launcher started the WM, otherwise the
+/// running watcher's path (a WM started by hand has no such variable)
+fn aether_launcher() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("CAELESTIA_PACKAGE_DIR") {
+        let exe = std::path::Path::new(&dir).join("Caelestia.exe");
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    let mut system = sysinfo::System::new();
+    system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    system
+        .processes()
+        .values()
+        .filter(|p| p.name().eq_ignore_ascii_case("Caelestia.exe"))
+        .find_map(|p| p.exe().map(|e| e.to_path_buf()))
+}
+
+/// `aethermenu [page]`: Caelestia.exe --settings [page] in its own process, so the WM never waits on it
+fn open_aether_menu(page: &str) {
+    let Some(exe) = aether_launcher() else {
+        tracing::warn!("aethermenu: Caelestia.exe not found (no CAELESTIA_PACKAGE_DIR and no running launcher)");
+        return;
+    };
+    let mut command = std::process::Command::new(&exe);
+    command.arg("--settings");
+    if !page.is_empty() {
+        command.arg(page);
+    }
+    // the bind's key press gives the WM the right to bring a window forward; pass it on to the launcher
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+            windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+        );
+    }
+    match command.spawn() {
+        Ok(_) => tracing::info!("aethermenu: {} --settings {page}", exe.display()),
+        Err(error) => tracing::warn!("aethermenu: cannot start {}: {error}", exe.display()),
+    }
 }
 
 /// `run` without actions.rs (which calls this for the plain form of what it handles)
@@ -495,6 +543,9 @@ pub fn run_plain(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &str) {
         "canvas" => return super::special::canvas_toggle(wm),
         "movetocanvas" => return super::special::canvas_push(wm),
         "aether" => return super::ipc::aether_event(arg), // eg. aether, wallpaper next (the shell listens)
+        // the way out when stuck: Aether Settings (or, from another shell, the offer to go back to Aether).
+        // Runs Caelestia.exe, not the shell's IPC, so it works with any shell running, or a hung one.
+        "aethermenu" => return open_aether_menu(arg.trim()),
         // niri's column actions: niri, switch-preset-column-width / maximize-column / set-column-width -10% ...
         "niri" => {
             let (action, rest) = arg.trim().split_once(' ').unwrap_or((arg.trim(), ""));

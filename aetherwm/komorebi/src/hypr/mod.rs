@@ -14,6 +14,7 @@ pub mod extra;
 pub mod actions;
 pub mod requests;
 pub mod monitors;
+pub mod sunset;
 
 use std::path::PathBuf;
 

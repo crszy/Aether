@@ -331,6 +331,36 @@ static DWORD runQs(const std::wstring& args, DWORD waitMs) {
     return code;
 }
 
+// `qs ipc ... call <target> <fn>`: 0 only when the call really reached a handler. qs prints "Target not found." /
+// "No running instances" and still exits 0, so the exit code alone said Settings had opened under a shell without
+// Aether's (SekaiPop, 2026-12-07) and the "Switch back to Aether?" offer never came. A call that hangs is killed.
+static DWORD runQsIpc(const std::wstring& args, DWORD waitMs) {
+    std::wstring exe = qsDir() + L"\\qs.exe";
+    std::wstring cmd = L"\"" + exe + L"\" ipc " + args;
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 1 << 16)) return 127;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si{}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, g_pkg.c_str(), &si, &pi)) {
+        CloseHandle(rd); CloseHandle(wr); return 127;
+    }
+    CloseHandle(wr);
+    DWORD code = 1;
+    if (WaitForSingleObject(pi.hProcess, waitMs) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+    else GetExitCodeProcess(pi.hProcess, &code);
+    std::string out; char buf[4096]; DWORD n = 0, avail = 0;
+    while (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail && ReadFile(rd, buf, sizeof buf, &n, nullptr) && n)
+        out.append(buf, n);
+    CloseHandle(rd); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    if (code == 0 && (out.find("not found") != std::string::npos || out.find("No running") != std::string::npos ||
+                      out.find("No such") != std::string::npos))
+        code = 2;
+    return code;
+}
+
 // ---- running as administrator or not ------------------------------------------------------------------------
 // windows.json "runAsAdmin": true  -> the shell runs as administrator (asks UAC once), so it can tile and move
 //                                     administrator windows too; apps it starts still run as normal apps.
@@ -590,9 +620,23 @@ static void openSettings(const std::wstring& page = L"") {
     // another Quickshell config may not have Aether's Settings: one try, then offer the way back to Aether
     const std::wstring name = aeConfigName();
     const bool own = name == L"aether" || !aeExists(aeUserConfigDir(name) + L"\\shell.qml");
-    for (int i = 0; i < (own ? 100 : 1); i++) {   // the shell may still be loading
-        if (runQs(L"ipc -p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
+    // the shell may still be loading: up to 30 s, then a hung shell (the reason for the Super+Ctrl+Escape key) is
+    // offered a restart instead of the old 100 tries x 3 s wait
+    const ULONGLONG until = GetTickCount64() + (own ? 30000 : 0);
+    do {
+        if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
         Sleep(200);
+    } while (GetTickCount64() < until);
+    if (own) {
+        if (MessageBoxW(nullptr, L"Aether's shell is not answering.\n\nRestart it and open Settings?", L"Aether",
+                        MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) != IDYES) return;
+        stop();
+        if (!start()) return;
+        for (int i = 0; i < 100; i++) {   // a fresh shell: give it the time it needs to load
+            if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
+            Sleep(200);
+        }
+        return;
     }
     if (!own && MessageBoxW(nullptr, (L"The Quickshell config \"" + name + L"\" is running, and it has no Aether Settings.\n\n"
                                       L"Switch back to Aether?").c_str(), L"Aether", MB_YESNO | MB_ICONQUESTION) == IDYES)
@@ -693,7 +737,7 @@ static void lockAtSignIn() {
     for (int i = 0; i < 60; i++) {   // the shell loads its config first: up to ~30 s
         if (running())
             for (auto* call: calls)
-                if (runQs(L"ipc -p \"" + cfgPath() + L"\" " + call, 3000) == 0) { aeLog(std::wstring(L"session: locked (") + call + L")"); return; }
+                if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) { aeLog(std::wstring(L"session: locked (") + call + L")"); return; }
         Sleep(500);
     }
     aeLog(L"session: no shell lock answered - Windows' lock screen instead");

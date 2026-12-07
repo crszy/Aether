@@ -381,6 +381,7 @@ fn main() -> eyre::Result<()> {
     let state = State::from(&*wm.lock());
     std::fs::write(dumped_state, serde_json::to_string_pretty(&state)?)?;
 
+    komorebi::hypr::sunset::restore(); // a night light from `hyprctl hyprsunset` ends with the WM
     ANIMATION_ENABLED_PER_ANIMATION.lock().clear();
     ANIMATION_ENABLED_GLOBAL.store(false, Ordering::SeqCst);
     wm.lock().restore_all_windows(false)?;

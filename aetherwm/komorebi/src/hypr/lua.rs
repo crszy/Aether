@@ -945,4 +945,43 @@ mod example {
         assert!(conf.binds.iter().any(|b| b.flags.mouse));
         assert!(unknown.is_empty(), "{unknown:?}");
     }
+
+    /// the real hyprlua.exe output of the rices' own Hyprland configs (dotfiles/hyprlua/out/*.json besides the
+    /// example: SekaiPop, Ryoku): every bind has a dispatcher the WM knows
+    #[test]
+    fn rice_configs() {
+        let Ok(dir) = std::fs::read_dir("../../dotfiles/hyprlua/out") else { return };
+        let mut bad = Vec::new();
+        for entry in dir.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert!(json.get("error").is_none(), "{}: {}", path.display(), json["error"]);
+            let mut conf = super::HyprConf::default();
+            super::from_json(&json, &mut conf);
+            for b in &conf.binds {
+                // the bind path (binds::run) tries these before translate: actions.rs, the IPC's extra dispatchers
+                // (global, centerwindow, focuscurrentorlast...) and layoutmsg splitratio
+                if crate::hypr::actions::handles(&b.dispatcher)
+                    || crate::hypr::ipc::extra_handles(&b.dispatcher)
+                    || (b.dispatcher == "layoutmsg" && b.arg.trim().starts_with("splitratio"))
+                {
+                    continue;
+                }
+                if matches!(
+                    crate::hypr::dispatch::translate(&b.dispatcher, &b.arg),
+                    crate::hypr::dispatch::Action::Unsupported(_) | crate::hypr::dispatch::Action::Invalid(_)
+                ) {
+                    bad.push(format!("{}: {} {}", path.file_name().unwrap().to_string_lossy(), b.dispatcher, b.arg));
+                }
+            }
+            println!("{}: binds {}, rules {}", path.display(), conf.binds.len(), conf.window_rules.len());
+        }
+        for b in &bad {
+            println!("UNSUPPORTED {b}");
+        }
+        assert!(bad.is_empty(), "{} unsupported", bad.len());
+    }
 }

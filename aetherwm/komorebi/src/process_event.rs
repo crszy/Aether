@@ -501,6 +501,17 @@ impl WindowManager {
                     tracing::info!("ignoring uncloak after monocle move by mouse across monitors");
                     self.uncloack_to_ignore = self.uncloack_to_ignore.saturating_sub(1);
                 } else {
+                    // Aether: a window opening for the first time goes to the monitor under the mouse,
+                    // as on Hyprland; it went to whichever monitor the WM last had focused, so an app
+                    // started on one screen opened on the other (2026-12-07).
+                    if !matches!(event, WindowManagerEvent::Uncloak(_, _))
+                        && !self.known_hwnds.contains_key(&window.hwnd)
+                        && let Some(cursor_idx) = self.monitor_idx_from_current_pos()
+                        && cursor_idx != self.focused_monitor_idx()
+                    {
+                        self.focus_monitor(cursor_idx)?;
+                    }
+
                     let focused_monitor_idx = self.focused_monitor_idx();
                     let focused_workspace_idx =
                         self.focused_workspace_idx_for_monitor_idx(focused_monitor_idx)?;

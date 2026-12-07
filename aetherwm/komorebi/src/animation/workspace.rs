@@ -1725,7 +1725,11 @@ fn desktop_layers(work_area: Rect) -> Vec<isize> {
             && rect.top <= work_area.top
             && rect.right >= work_area.left + work_area.right
             && rect.bottom >= work_area.top + work_area.bottom;
-        if !covers {
+        let overlaps = rect.left < work_area.left + work_area.right
+            && rect.right > work_area.left
+            && rect.top < work_area.top + work_area.bottom
+            && rect.bottom > work_area.top;
+        if !overlaps {
             continue;
         }
         let mut class = [0u16; 64];
@@ -1734,7 +1738,10 @@ fn desktop_layers(work_area: Rect) -> Vec<isize> {
         if class.starts_with("komorebi") {
             continue;
         }
-        if class == "Progman" || class == "WorkerW" || is_shell_window(raw) {
+        // Aether: the shell's desktop widgets and dock are windows of their own, smaller than the screen; only
+        // full-screen layers were drawn, so every animation hid them (SekaiPop's clock, cards and dock, 2026-12-07).
+        // Each one is drawn cut to its own rect (see `render`).
+        if (covers && (class == "Progman" || class == "WorkerW")) || is_shell_window(raw) {
             layers.push(raw);
         }
     }
@@ -3168,21 +3175,28 @@ impl Animation {
         let hide_shadow = !draw_shadow && (self.shadow_level > 0.002 || progress == 0.0);
 
         // the wallpaper part of the desktop window which sits behind the work area
+        // Aether: each layer cut to where it overlaps the work area (a widget or the dock is smaller than it)
         for &(wallpaper, desktop) in &self.wallpaper {
+            let (left, top) = (desktop.left.max(wa.left), desktop.top.max(wa.top));
+            let (right, bottom) = (desktop.right.min(wa.left + wa.right), desktop.bottom.min(wa.top + wa.bottom));
+            if right <= left || bottom <= top {
+                hide(wallpaper);
+                continue;
+            }
             let source = RECT {
-                left: wa.left - desktop.left,
-                top: wa.top - desktop.top,
-                right: wa.left - desktop.left + wa.right,
-                bottom: wa.top - desktop.top + wa.bottom,
+                left: left - desktop.left,
+                top: top - desktop.top,
+                right: right - desktop.left,
+                bottom: bottom - desktop.top,
             };
 
             update(
                 wallpaper,
                 RECT {
-                    left: 0,
-                    top: 0,
-                    right: wa.right,
-                    bottom: wa.bottom,
+                    left: left - wa.left,
+                    top: top - wa.top,
+                    right: right - wa.left,
+                    bottom: bottom - wa.top,
                 },
                 Some(source),
                 255,
