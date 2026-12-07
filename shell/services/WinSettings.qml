@@ -409,6 +409,8 @@ Singleton {
     function callPart(part: string, shell: string): bool {
         if (part === "lock" && shell === "ryoku")   // Ryoku's qylock is its own Quickshell instance
             return RyokuHost.lock();
+        if (String(shell).indexOf("config:") === 0)   // a part borrowed from another rice (services/GuestHost.qml)
+            return GuestHost.call(part, String(shell).slice(7));
         const c = partIpc[part]?.[shell];
         if (!c)
             return false;

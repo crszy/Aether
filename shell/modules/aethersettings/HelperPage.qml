@@ -53,7 +53,12 @@ PageScroll {
             try { binds = JSON.parse(bindText); } catch (e) { bindsOk = false; }
         }
         const pkg = Cae.WinSettings.packageDir;
+        // other rices that can lend parts (services/GuestHost.qml) and their .aether/parts.json, "" when there is none
+        const rices = Cae.GuestHost.rices();
+        const riceParts = {};
+        rices.forEach(n => { riceParts[n] = readText(Cae.GuestHost.base + "/" + n + "/.aether/parts.json") || ""; });
         return { keys: keys, shells: Cat.shells, pieces: Cat.pieces, tabs: Cat.flatTabs(), schema: Schema.groups,
+                 rices: rices, riceBase: Cae.GuestHost.base, riceParts: riceParts, riceIpc: Cae.GuestHost.found,
                  wallDir: CaeCfg.GlobalConfig.paths.wallpaperDir, games: keys.gmGames, gmShell: keys.gmShell,
                  cmds: Cae.UserExt.fileCommands, cmdPath: Cae.UserExt.dir + "/commands.json", cmdError: Cae.UserExt.commandsError,
                  binds: binds, bindsOk: bindsOk, bindPath: Cae.HyprConf.keybindsPath,

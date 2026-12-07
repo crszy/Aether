@@ -9,7 +9,7 @@ Grid {
     id: sp
 
     property var piece: null
-    readonly property var model: Cat.pickerModel(piece, !piece ? [] : piece.user === "lock" ? Cae.UserExt.lockNames : piece.user === "osd" ? Cae.UserExt.osdNames : [])
+    readonly property var model: Cat.pickerModel(piece, !piece ? [] : piece.user === "lock" ? Cae.UserExt.lockNames : piece.user === "osd" ? Cae.UserExt.osdNames : [], Cae.GuestHost.rices())
     readonly property string current: piece && piece.mix ? String(Cae.WinSettings[piece.mix]) : ""
 
     width: parent ? parent.width : 600

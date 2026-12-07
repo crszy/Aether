@@ -42,6 +42,7 @@ ShellRoot {
         Notifs;
         WinSettings;
         LinuxCompat; // Windows: the ported shells' wl-copy, xdg-open, wpctl... answered here
+        GuestHost; // Windows: runs a rice that lends parts (Mix & match "config:<name>") as a hidden second instance
         RyokuHost; // Windows: runs Ryoku (its own Quickshell instance) while Mix & match picks it
         ConfigParts;
         UserExt; // your own widgets, panels and launcher commands (~/.config/caelestia/user)

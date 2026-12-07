@@ -123,6 +123,21 @@ a terminal tab. Tell them to type `hotwire >bottom`, then give them the panel fi
 a Rectangle with `position: "bottom"`, `fullWidth: true`, a header with `Uptime {}`, and
 `Tabs { titles: ["Lyrics", "Video", "Terminal"]; Lyrics {} Video { source: "..." } Console {} }`.
 
+## Borrowing parts of another rice
+
+Any Quickshell rice in `~/.config/quickshell/<name>` (with a `shell.qml`) can lend its launcher, notifications,
+OSD or lock to Aether, with no code change:
+
+- `rices`: lists the rices that can lend parts
+- `launcher from SekaiPop`, `use sekaipop's notifications`, `osd from X`, `lock from X`: sets Mix & match to
+  `config:<name>`. That rice then runs as a hidden second instance; the windows it shows at start (bar, dock,
+  wallpaper) are hidden, and only what it opens later (launcher, pop-ups) is shown.
+- `port <rice>`: writes `<rice>/.aether/parts.json`, which says how to open each part:
+  `{ "parts": { "launcher": { "ipc": ["applauncher", "toggle"] } }, "settle": 8, "keep": ["Notifications"] }`.
+  Without it Aether reads the rice's `qs ipc show` and guesses. Ship a rice with this file to make it portable.
+- `edit rice <rice>` / `open <rice>'s dock`: opens the rice's folder to edit its QML (dock, bar, configs).
+- Mix & match in Aether settings puts a part back.
+
 ## Rules
 
 - Quickshell on Windows: there is no Hyprland, no Wayland layer-shell and no bash. Windows helpers run through

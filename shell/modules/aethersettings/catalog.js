@@ -131,6 +131,8 @@ var mixParts = ["bar", "launcher", "notifs", "osd", "lock", "wallpaper", "dock",
 
 function shell(id) {
     id = String(id);
+    if (id.indexOf("config:") === 0)
+        return { id: id, name: id.slice(7), colour: "#9ECAFF", ported: true, blurb: "Borrowed from the rice " + id.slice(7) };
     if (id.indexOf("user:") === 0)
         return { id: id, name: id.slice(5) + " (yours)", colour: "#D0BCFF", ported: true, blurb: "Your own file" };
     if (id === "off")
@@ -148,7 +150,9 @@ function shell(id) {
 }
 
 // the choices for one part: its own list, or every shell + Off + your files
-function pickerModel(piece, userNames) {
+// rices: other Quickshell rices that can lend this part (services/GuestHost.qml; only pop-up parts)
+var borrowable = { launcher: true, notifs: true, osd: true, lock: true };
+function pickerModel(piece, userNames, rices) {
     if (!piece || !piece.mix)
         return [];
     if (piece.choices)
@@ -160,6 +164,10 @@ function pickerModel(piece, userNames) {
     (userNames || []).forEach(function (n) {
         out.push({ id: "user:" + n, name: n, colour: "#D0BCFF", blurb: "Yours · user/" + piece.user + "/" + n + ".qml", offered: true });
     });
+    if (borrowable[mixPartOf(piece)])
+        (rices || []).forEach(function (n) {
+            out.push({ id: "config:" + n, name: n, colour: "#9ECAFF", blurb: "Borrowed · runs the rice " + n + " hidden and shows only its " + piece.name.toLowerCase(), offered: true });
+        });
     return out;
 }
 
@@ -199,4 +207,12 @@ var headers = { aether: "aether.jpg", caelestia: "caelestia.jpg", noctalia: "noc
 
 function headerFile(id) {
     return headers[String(id)] || "";
+}
+
+// "mixLauncher" -> "launcher" (the pieces key of a piece)
+function mixPartOf(piece) {
+    for (var k in pieces)
+        if (pieces[k] === piece)
+            return k;
+    return "";
 }

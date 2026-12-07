@@ -161,6 +161,7 @@ function search(ctx, q) {
 var helpText = "Just type what you want in your own words. Every change shows a preview first: Try it, then Keep or Undo.\n\n" +
     "Pick the look\n" +
     "  bar noctalia · launcher dms · dock off          which shell draws each part\n" +
+    "  launcher from SekaiPop · rices · port <rice> · edit rice <rice>   borrow parts of another rice\n" +
     "  scheme dynamic · scheme tokyonight · schemes    colours (dynamic = from your wallpaper)\n" +
     "  walls D:/Wallpapers · skins · skin <Name>       wallpaper folder · your skins\n" +
     "  animations · animations off                     window animations (AetherWM)\n\n" +
@@ -552,6 +553,11 @@ function plan(text, ctx) {
     if (/^(reload|restart) (the )?(shell|aether|everything)$/.test(t))
         return { kind: "reload", title: "Reload Aether", text: "Reloads the whole shell in place (a second or two). Aether keeps running; nothing closes.", full: true };
 
+    // ---- borrowed parts: another rice's launcher / notifications / OSD / lock (services/GuestHost.qml)
+    var rp = ricePlan(raw, t, ctx);
+    if (rp)
+        return rp;
+
     // ---- looks: colour schemes (caelestia scheme set), window animations (hyprland.conf animations {})
     if (/^(colou?r ?schemes?|schemes?|themes?|list (colou?r )?schemes)$/.test(t))
         return { kind: "run", title: "Colour schemes", text: "Opens the scheme picker in the launcher. Or type one here: scheme dynamic (from your wallpaper), scheme tokyonight, scheme gruvbox ...", run: { ipc: ["launcherpick", "scheme"] } };
@@ -939,4 +945,98 @@ function prompt(ask, zip) {
         "What I want: " + ask + "\n\n" +
         "Please give me an Aether pack zip (aether-pack.json plus user/ for my own parts or files/, as SKILL.md describes) that I can import with " +
         "\">aether import <zip>\". Keep my own changes from patches/ and user/, and tell me what you are unsure of.";
+}
+
+// ---- borrowed parts (services/GuestHost.qml): any rice in ~/.config/quickshell/<name> can lend its launcher,
+// notifications, OSD or lock. It runs hidden as a second instance and shows only what it opens later.
+var borrowParts = { launcher: "mixLauncher", notifs: "mixNotifs", osd: "mixOsd", lock: "mixLock" };
+var borrowWords = [
+    { re: /\b(launcher|app ?launcher|spotlight|app menu|start menu|search)\b/, part: "launcher" },
+    { re: /\b(notifications?|notifs?|toasts?|pop-?ups?)\b/, part: "notifs" },
+    { re: /\b(osd|volume( pop-?up)?|brightness( pop-?up)?)\b/, part: "osd" },
+    { re: /\b(lock ?screen|lock)\b/, part: "lock" }
+];
+
+function riceNamed(ctx, word) {
+    var w = String(word || "").toLowerCase().replace(/^config:/, "").replace(/'s$/, "");
+    var list = ctx.rices || [];
+    for (var i = 0; i < list.length; i++)
+        if (list[i].toLowerCase() === w || list[i].toLowerCase().replace(/[-_ ]/g, "") === w.replace(/[-_ ]/g, ""))
+            return list[i];
+    return "";
+}
+
+function partsStarter(name, ctx) {
+    var found = (ctx.riceIpc || {})[name] || {};
+    var parts = {};
+    for (var p in borrowParts)
+        if (found[p])
+            parts[p] = { ipc: found[p] };
+    if (!parts.launcher)
+        parts.launcher = { ipc: ["launcher", "toggle"] };
+    return JSON.stringify({
+        "_help": "Aether borrows parts of this rice: it runs it hidden and shows only what it opens later. ipc = [target, function, args...] as in `qs ipc call` (see: qs ipc -p <this rice>/shell.qml show). settle = seconds its always-on windows (bar, dock, wallpaper) get to show before they are hidden. keep = window titles never hidden.",
+        parts: parts, settle: 8, keep: []
+    }, null, 4) + "\n";
+}
+
+function ricePlan(raw, t, ctx) {
+    var m, list = ctx.rices || [];
+    var listText = list.length ? list.join(", ") : "(none: put a rice in ~/.config/quickshell/<name> with its shell.qml)";
+    if (/^(rices|my rices|other rices|configs|list rices|borrow|what can i borrow\??|which rices\??)$/.test(t))
+        return { kind: "answer", title: "Rices that can lend parts", hits: [],
+                 text: "Installed: " + listText + "\n\nBorrow a part (the rice runs hidden; only that part shows):\n" +
+                       "  launcher from <rice> · notifications from <rice> · osd from <rice> · lock from <rice>\n" +
+                       "  launcher back to aether   (or: launcher caelestia)\n\n" +
+                       "Port a rice / tell Aether how to open its parts: port <rice> (writes <rice>/.aether/parts.json)\n" +
+                       "Edit a rice's own QML (its dock, bar...): edit rice <rice> (opens its folder; saved files reload by themselves)" };
+
+    // "port SekaiPop", "edit SekaiPop parts", "parts.json for SekaiPop"
+    if ((m = raw.match(/^(?:port|set ?up|setup)\s+(?:the\s+)?(?:rice\s+)?(\S+)$/i)) || (m = raw.match(/^edit\s+(\S+?)(?:'s)?\s+parts(?:\.json)?$/i)) ||
+        (m = raw.match(/^parts(?:\.json)?\s+(?:for|of)\s+(\S+)$/i))) {
+        var pn = riceNamed(ctx, m[1]);
+        if (!pn)
+            return { kind: "answer", title: "No rice called " + m[1], text: "Installed rices: " + listText, hits: [] };
+        var have = (ctx.riceParts || {})[pn];
+        return { kind: "change", title: (have ? "Edit " : "Port ") + pn + ": .aether/parts.json",
+                 text: "Says how Aether opens " + pn + "'s parts (launcher, notifications, OSD, lock) when you borrow them. " +
+                       (have ? "Opens the file you have." : "Starts from what " + pn + " answers on `qs ipc show` (when it has run once here), else a guess.") +
+                       " Then: launcher from " + pn + ".", changes: [],
+                 files: [{ path: ctx.riceBase + "/" + pn + "/.aether/parts.json", label: pn + "/.aether/parts.json", from: have ? "yours" : "(none)", to: have ? "yours" : "starter", edit: true, text: have || partsStarter(pn, ctx) }] };
+    }
+
+    // "edit rice SekaiPop", "open SekaiPop's folder", "edit SekaiPop dock"
+    if ((m = raw.match(/^(?:edit|open|change)\s+(?:the\s+)?rice\s+(\S+)/i)) || (m = raw.match(/^(?:edit|open)\s+(\S+?)(?:'s)?\s+(?:folder|files|qml|config|dock|bar|launcher)$/i))) {
+        var en = riceNamed(ctx, m[1]);
+        if (en)
+            return { kind: "run", title: "Open the rice " + en, text: "Opens " + ctx.riceBase + "/" + en + " - its QML files (dock, bar, launcher...) are yours to edit; a saved file reloads that rice by itself. Its parts Aether borrows: port " + en + ".", run: { exec: ["explorer.exe", String(ctx.riceBase + "/" + en).replace(/\//g, "\\")] } };
+    }
+
+    // "launcher from SekaiPop", "use SekaiPop's notifications", "borrow the lock from x", "notifications config:x"
+    var part = "", rice = "", rest = t;
+    for (var i = 0; i < borrowWords.length && !part; i++)
+        if (borrowWords[i].re.test(rest)) {
+            part = borrowWords[i].part;
+            rest = rest.replace(borrowWords[i].re, " ");
+        }
+    if (!part)
+        return null;
+    var ws = rest.replace(/[^\w:\-' ]/g, " ").split(/\s+/).filter(function (w) { return w; });
+    for (var j = 0; j < ws.length && !rice; j++)
+        rice = riceNamed(ctx, ws[j]);
+    if (!rice)
+        return null;
+    var filler = { use: 1, using: 1, borrow: 1, from: 1, the: 1, take: 1, get: 1, my: 1, s: 1, want: 1, give: 1, me: 1, please: 1, set: 1, to: 1, make: 1, put: 1, config: 1, rice: 1, as: 1, of: 1, i: 1, show: 1, bring: 1, into: 1, in: 1, aether: 1 };
+    var left = ws.filter(function (w) { return !filler[w.replace(/'s$/, "")] && riceNamed(ctx, w) !== rice; });
+    if (left.length)
+        return null;
+    var key = borrowParts[part];
+    var note = "";
+    var found = ((ctx.riceIpc || {})[rice] || {})[part];
+    var declared = (ctx.riceParts || {})[rice] && /"ipc"/.test(ctx.riceParts[rice]);
+    if ((part === "launcher" || part === "lock") && !found && !declared)
+        note = "\nAether finds how to open it once " + rice + " runs (qs ipc show). If the key does nothing: port " + rice + " and fill in its ipc.";
+    return { kind: "change", title: ({ launcher: "Launcher", notifs: "Notifications", osd: "OSD", lock: "Lock screen" })[part] + " from " + rice,
+             text: rice + " runs hidden next to Aether: its bar, dock and wallpaper are hidden and only its " + part + " shows." + note,
+             changes: [change(ctx, key, "config:" + rice, ({ launcher: "Launcher", notifs: "Notifications", osd: "OSD", lock: "Lock screen" })[part])] };
 }
