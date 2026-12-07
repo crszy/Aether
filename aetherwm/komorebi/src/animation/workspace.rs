@@ -51,6 +51,7 @@ use windows::Win32::Graphics::Gdi::BITMAPINFO;
 use windows::Win32::Graphics::Gdi::BITMAPINFOHEADER;
 use windows::Win32::Graphics::Gdi::BLENDFUNCTION;
 use windows::Win32::Graphics::Gdi::BitBlt;
+use windows::Win32::Graphics::Gdi::GdiFlush;
 use windows::Win32::Graphics::Gdi::CreateCompatibleDC;
 use windows::Win32::Graphics::Gdi::CreateDIBSection;
 use windows::Win32::Graphics::Gdi::DIB_RGB_COLORS;
@@ -1997,6 +1998,84 @@ fn wallpaper_layers() -> Vec<(isize, RECT)> {
     layers
 }
 
+/// Aether: `walls` plus the shell's own layers over them (desktop widgets, a dock on the bottom layer), bottom to top
+/// on each monitor - what a see-through window really has behind it
+fn with_shell_layers(walls: &[(isize, RECT)]) -> Vec<(isize, RECT)> {
+    if walls.is_empty() {
+        return vec![];
+    }
+    let mut layers: Vec<(isize, RECT)> = walls.to_vec();
+    for display in win32_display_data::connected_displays_all().flatten() {
+        let area = Rect {
+            left: display.size.left,
+            top: display.size.top,
+            right: display.size.right - display.size.left,
+            bottom: display.size.bottom - display.size.top,
+        };
+        for hwnd in desktop_layers(area) {
+            if is_shell_window(hwnd)
+                && !layers.iter().any(|(h, _)| *h == hwnd)
+                && let Some(rect) = raw_window_rect(hwnd)
+            {
+                layers.push((hwnd, rect));
+            }
+        }
+    }
+    layers
+}
+
+/// Draws a see-through layer's picture (premultiplied BGRA) over `dst` at (x, y). A picture with no transparency
+/// information (every pixel fully opaque, or fully clear) is left out: drawing it would black out the wallpaper.
+#[allow(clippy::too_many_arguments)]
+fn blend_layer(dst: &mut [u32], dw: i32, dh: i32, src: &[u32], sw: i32, sh: i32, x: i32, y: i32) -> bool {
+    let (mut clear, mut opaque) = (0usize, 0usize);
+    for p in src {
+        match p >> 24 {
+            0 => clear += 1,
+            255 => opaque += 1,
+            _ => {}
+        }
+    }
+    if clear == src.len() {
+        return false;
+    }
+    // PrintWindow hands back quickshell's layers (DirectComposition) with the alpha forced to 255: their
+    // transparent area is premultiplied black. Rebuild an alpha from the colour then (premultiplied colour is
+    // never above its alpha, so max(r, g, b) is the least it can be): black is see-through, the dock and
+    // clock keep soft edges, and the patch is blurred afterwards anyway. A layer with no black at all really
+    // is opaque.
+    let keyed = opaque == src.len() && src.iter().any(|p| p & 0x00ff_ffff == 0);
+    if opaque == src.len() && !keyed {
+        return false;
+    }
+    for row in 0..sh {
+        let ty = y + row;
+        if ty < 0 || ty >= dh {
+            continue;
+        }
+        for col in 0..sw {
+            let tx = x + col;
+            if tx < 0 || tx >= dw {
+                continue;
+            }
+            let s = src[(row * sw + col) as usize];
+            let a = if keyed { ((s >> 16) & 0xff).max((s >> 8) & 0xff).max(s & 0xff) } else { s >> 24 };
+            if a == 0 {
+                continue;
+            }
+            let d = &mut dst[(ty * dw + tx) as usize];
+            if a == 255 {
+                *d = s | 0xff00_0000;
+                continue;
+            }
+            let inv = 255 - a;
+            let ch = |shift: u32| (((s >> shift) & 0xff) + (((*d >> shift) & 0xff) * inv + 127) / 255).min(255);
+            *d = 0xff00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0);
+        }
+    }
+    true
+}
+
 /// A blurred, shrunk snapshot of the desktop window, taken on a thread of its own since
 /// PrintWindow waits on explorer
 struct BlurSnapshot {
@@ -2011,9 +2090,13 @@ impl BlurSnapshot {
         // Aether: the wallpaper really on screen per monitor - Aether's own wallpaper window when it draws one,
         // Explorer's desktop otherwise. Only Explorer's desktop was used, so under Aether's wallpaper the backdrop
         // was turned off and glass windows (alacritty's blur) went see-through while moving (2026-11-29).
-        let layers = wallpaper_layers();
-        let aether_wall = layers.iter().any(|(hwnd, _)| !explorer_wallpaper_shown(Some(*hwnd)));
+        let walls = wallpaper_layers();
+        let aether_wall = walls.iter().any(|(hwnd, _)| !explorer_wallpaper_shown(Some(*hwnd)));
         AETHER_WALL_BLUR.store(aether_wall, Ordering::SeqCst);
+        // Aether: the shell's widget and dock layers over the wallpaper too, as see-through windows show them once
+        // live - a backdrop of the bare wallpaper made the dock and clock blink out behind glass windows for every
+        // window animation (SekaiPop, 2026-12-07)
+        let layers = with_shell_layers(&walls);
         let desktop = if layers.is_empty() {
             raw_window_rect(desktop_window()?)?
         } else {
@@ -2070,7 +2153,14 @@ impl BlurSnapshot {
                     if let Ok(bitmap) = CreateDIBSection(Some(layer_dc), &bitmap_info(w, h), DIB_RGB_COLORS, &mut layer_bits, None, 0) {
                         let previous = SelectObject(layer_dc, bitmap.into());
                         if PrintWindow(HWND(*hwnd as _), layer_dc, PW_RENDERFULLCONTENT).as_bool() {
-                            let _ = BitBlt(full_dc, rect.left - desktop.left, rect.top - desktop.top, w, h, Some(layer_dc), 0, 0, SRCCOPY);
+                            if walls.iter().any(|(h, _)| h == hwnd) {
+                                let _ = BitBlt(full_dc, rect.left - desktop.left, rect.top - desktop.top, w, h, Some(layer_dc), 0, 0, SRCCOPY);
+                            } else {
+                                let _ = GdiFlush();
+                                let src = std::slice::from_raw_parts(layer_bits.cast::<u32>(), (w * h) as usize);
+                                let dst = std::slice::from_raw_parts_mut(full_bits.cast::<u32>(), (width * height) as usize);
+                                blend_layer(dst, width, height, src, w, h, rect.left - desktop.left, rect.top - desktop.top);
+                            }
                         }
                         SelectObject(layer_dc, previous);
                         let _ = DeleteObject(bitmap.into());
@@ -3137,6 +3227,52 @@ impl Animation {
             })
     }
 
+    /// Aether burst: a command for exactly the windows already on this animation (the focus event that follows a
+    /// window opening, a quick second relayout) heads them to their new places from where they are drawn, instead
+    /// of tearing the overlay down and registering everything again (60 - 150 ms a time, per opened terminal twice).
+    /// False when something new has to be set up: a window that came or went, a resize needing a fresh picture, a
+    /// focus border not on the overlay yet.
+    fn retarget(&mut self, command: &WindowsCommand) -> bool {
+        if !self.windows || self.placed.is_some() {
+            return false;
+        }
+        let hwnds: Vec<isize> = command.windows.iter().map(|w| w.hwnd).filter(|h| !is_closing(*h)).collect();
+        if hwnds.len() != self.thumbnails.len() || !self.thumbnails.iter().all(|t| hwnds.contains(&t.hwnd)) {
+            return false;
+        }
+        if command.focused != self.focused[1] && command.focused.is_some() && self.borders.is_empty() {
+            return false;
+        }
+        for t in &self.thumbnails {
+            let Some(window) = command.windows.iter().find(|w| w.hwnd == t.hwnd) else {
+                return false;
+            };
+            let needs_picture = FREEZE_RESIZE.load(Ordering::Relaxed)
+                && t.frozen.is_none()
+                && t.open.is_none()
+                && window.managed
+                && window.layout.is_some_and(|(layout, _)| {
+                    WindowsApi::window_rect(t.hwnd).is_ok_and(|r| r.right != layout.right || r.bottom != layout.bottom)
+                })
+                && !crate::hypr::rules::animation_rule(t.hwnd).nosnapshot;
+            if needs_picture {
+                return false;
+            }
+        }
+        for t in &mut self.thumbnails {
+            let Some(window) = command.windows.iter().find(|w| w.hwnd == t.hwnd) else {
+                continue;
+            };
+            t.start_rect = t.current;
+            t.placed_from = window.frame;
+            t.layout = window.layout;
+            t.target = window.layout.map(|(l, _)| RECT { left: l.left, top: l.top, right: l.left + l.right, bottom: l.top + l.bottom });
+        }
+        self.focused[1] = command.focused;
+        self.started = Instant::now();
+        true
+    }
+
     fn progress(&self) -> f64 {
         (self.started.elapsed().as_secs_f64() / self.duration.as_secs_f64()).min(1.0)
     }
@@ -3801,6 +3937,19 @@ fn run(receiver: Receiver<Job>) {
             if let (Job::Windows(command), Some(running)) = (&job, &previous)
                 && running.has_same_targets(command)
             {
+                if let Some(running) = previous.take() {
+                    animations.insert(hmonitor, running);
+                }
+                let _ = command.ack.send(());
+                pump_messages();
+                continue;
+            }
+
+            // Aether burst: the same windows heading somewhere else are retargeted where they are drawn, no new setup
+            if let (Job::Windows(command), Some(running)) = (&job, previous.as_mut())
+                && running.retarget(command)
+            {
+                tracing::info!("anim stats: windows retargeted in place, {} ms", t_job.elapsed().as_millis());
                 if let Some(running) = previous.take() {
                     animations.insert(hmonitor, running);
                 }
