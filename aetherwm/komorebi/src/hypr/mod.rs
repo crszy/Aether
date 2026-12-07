@@ -13,6 +13,7 @@ pub mod looks;
 pub mod extra;
 pub mod actions;
 pub mod requests;
+pub mod monitors;
 
 use std::path::PathBuf;
 
@@ -197,6 +198,7 @@ fn load(wm: &Arc<Mutex<WindowManager>>, conf: &conf::HyprConf) {
         let _ = crate::process_command::run_command(wm, message);
     }
     looks::apply(wm, conf);
+    monitors::apply(conf);
 }
 
 /// `komorebi --hyprland`: reads hyprland.conf, applies it, starts the keybinds, runs `exec-once`.

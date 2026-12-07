@@ -103,6 +103,13 @@ pub fn suppress_movement_animations_after_workspace_switch() {
     );
 }
 
+/// Aether: the user asked for a layout change (float / unfloat, move, resize...): that move is not a
+/// correction from restoring a workspace, so it animates even right after a switch (it used to snap: Discord
+/// un-float). If the workspace slide is still running, the move waits for it (see windows_moving_inner).
+pub fn end_movement_suppression() {
+    ANIMATION_SUPPRESSED_UNTIL_MS.store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
 pub fn movement_animations_suppressed() -> bool {
     now_ms() < ANIMATION_SUPPRESSED_UNTIL_MS.load(std::sync::atomic::Ordering::SeqCst)
 }

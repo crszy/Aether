@@ -376,7 +376,7 @@ impl Model {
                         "height": mon.height,
                         "physicalWidth": 0,
                         "physicalHeight": 0,
-                        "refreshRate": 60.0,
+                        "refreshRate": super::monitors::refresh_rate(&mon.name) as f64,
                         "x": mon.x,
                         "y": mon.y,
                         "activeWorkspace": self.ws_ref(m, mon.focused_workspace),
@@ -396,7 +396,7 @@ impl Model {
                         "disabled": false,
                         "currentFormat": "XRGB8888",
                         "mirrorOf": "none",
-                        "availableModes": [format!("{}x{}@60.00Hz", mon.width, mon.height)]
+                        "availableModes": super::monitors::mode_strings(&mon.name)
                     })
                 })
                 .collect(),

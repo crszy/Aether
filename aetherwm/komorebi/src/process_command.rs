@@ -212,6 +212,29 @@ impl WindowManager {
         // We don't have From implemented for &mut WindowManager
         let initial_state = State::from(self.as_ref());
 
+        // Aether: a layout change the user asked for animates even inside the 400 ms after a workspace switch
+        if matches!(
+            message,
+            SocketMessage::ToggleFloat
+                | SocketMessage::ToggleFloatOverride
+                | SocketMessage::ToggleMonocle
+                | SocketMessage::ToggleMaximize
+                | SocketMessage::ToggleTiling
+                | SocketMessage::MoveWindow(_)
+                | SocketMessage::CycleMoveWindow(_)
+                | SocketMessage::Promote
+                | SocketMessage::PromoteSwap
+                | SocketMessage::ResizeWindowEdge(..)
+                | SocketMessage::ResizeWindowAxis(..)
+                | SocketMessage::FlipLayout(_)
+                | SocketMessage::ChangeLayout(_)
+                | SocketMessage::CycleLayout(_)
+                | SocketMessage::StackWindow(_)
+                | SocketMessage::UnstackWindow
+        ) {
+            crate::animation::end_movement_suppression();
+        }
+
         let mut force_update_borders = false;
         match message {
             SocketMessage::Promote => self.promote_container_to_front()?,

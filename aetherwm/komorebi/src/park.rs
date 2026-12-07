@@ -62,8 +62,12 @@ pub fn is_parked(hwnd: isize) -> bool {
     PARKED.lock().contains_key(&hwnd)
 }
 
+// Aether choppy-spam fix: the lock is never held while a window is moved or the file written. Moving another app's
+// window waits for that app (hundreds of ms for a busy browser), and the animator asks `original` while it builds a
+// slide: it stalled 500-900 ms behind the lock while switching workspaces fast (2026-12-06).
 pub fn park(hwnd: isize) {
     let mut parked = PARKED.lock();
+    let mut snapshot = None;
     if !parked.contains_key(&hwnd) {
         let mut rect = RECT::default();
         if unsafe { GetWindowRect(HWND(hwnd as _), &mut rect) }.is_err() {
@@ -74,17 +78,22 @@ pub fn park(hwnd: isize) {
             return;
         }
         parked.insert(hwnd, (rect.left, rect.top));
-        save(&parked);
+        snapshot = Some(parked.clone());
     }
+    drop(parked);
     move_to(hwnd, PARK_X, PARK_Y);
+    if let Some(snapshot) = snapshot {
+        save(&snapshot);
+    }
 }
 
 pub fn unpark(hwnd: isize) {
     let mut parked = PARKED.lock();
     if let Some((x, y)) = parked.remove(&hwnd) {
-        save(&parked);
+        let snapshot = parked.clone();
         drop(parked);
         move_to(hwnd, x, y);
+        save(&snapshot);
     }
 }
 

@@ -157,6 +157,9 @@ pub fn apply(wm: &Arc<Mutex<WindowManager>>, conf: &HyprConf) {
     if spin.0 > 0 {
         crate::border_manager::border::ensure_spin_ticker();
     }
+    // a resized window animates as a frozen picture of itself, so it never shows black / gray before it redraws
+    crate::animation::workspace::FREEZE_RESIZE
+        .store(conf.get_bool("aether:resize_snapshot").unwrap_or(true), Ordering::Relaxed);
 
     // ---- rounding: Windows 11 corners (0 square, 1-6 small round, more = round) ----
     if let Some(rounding) = conf.get_i64("decoration:rounding") {
