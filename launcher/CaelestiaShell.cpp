@@ -614,33 +614,64 @@ static bool switchConfig(const std::wstring& name) {
     return ok;
 }
 
+// The way out when Settings can't open (another shell without it, or a hung shell): a small menu at the pointer,
+// in front of everything. It used to be a plain MessageBox that opened BEHIND the windows with no focus, so
+// Super+Ctrl+Escape under SekaiPop looked like it did nothing (2026-12-07).
+enum RescueChoice { RescueNone = 0, RescueRestart = 1, RescueAether = 2 };
+static RescueChoice rescueMenu(const std::wstring& name, bool own) {
+    HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"STATIC", L"Aether", WS_POPUP, 0, 0, 0, 0,
+                                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!owner) return RescueNone;
+    HMENU menu = CreatePopupMenu();
+    const std::wstring title = own ? L"Aether is not answering" : L"\"" + name + L"\" has no Aether Settings";
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, title.c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, RescueRestart, own ? L"Restart Aether and open Settings" : (L"Restart " + name).c_str());
+    if (!own) AppendMenuW(menu, MF_STRING, RescueAether, L"Switch to Aether and open Settings");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, RescueNone, L"Cancel");
+    SetMenuDefaultItem(menu, RescueRestart, FALSE);
+    POINT pt{}; GetCursorPos(&pt);
+    SetForegroundWindow(owner);   // a popup menu only closes on an outside click when its owner is in front
+    const int pick = (int)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, owner, nullptr);
+    PostMessageW(owner, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    DestroyWindow(owner);
+    return (RescueChoice)pick;
+}
+
+// a fresh shell: give it the time it needs to load, then open Settings
+static void settingsAfterStart(const std::wstring& call) {
+    for (int i = 0; i < 100; i++) {
+        if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
+        Sleep(200);
+    }
+}
+
 static void openSettings(const std::wstring& page = L"") {
     AllowSetForegroundWindow(ASFW_ANY);   // you just ran us, so the window the shell opens may come to the front
     const std::wstring call = page.empty() ? L"call nexus open" : L"call nexus openPage \"" + page + L"\"";
-    // another Quickshell config may not have Aether's Settings: one try, then offer the way back to Aether
+    // another Quickshell config may not have Aether's Settings: one try, then the way back to Aether
     const std::wstring name = aeConfigName();
     const bool own = name == L"aether" || !aeExists(aeUserConfigDir(name) + L"\\shell.qml");
-    // the shell may still be loading: up to 30 s, then a hung shell (the reason for the Super+Ctrl+Escape key) is
-    // offered a restart instead of the old 100 tries x 3 s wait
-    const ULONGLONG until = GetTickCount64() + (own ? 30000 : 0);
+    // Aether's own shell gets a few tries (it may still be loading); a hung one is offered a restart after ~6 s,
+    // not 30 - Super+Ctrl+Escape is the key for being stuck
+    const ULONGLONG until = GetTickCount64() + (own ? 6000 : 0);
     do {
         if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
         Sleep(200);
     } while (GetTickCount64() < until);
-    if (own) {
-        if (MessageBoxW(nullptr, L"Aether's shell is not answering.\n\nRestart it and open Settings?", L"Aether",
-                        MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) != IDYES) return;
+    switch (rescueMenu(name, own)) {
+    case RescueRestart:
         stop();
-        if (!start()) return;
-        for (int i = 0; i < 100; i++) {   // a fresh shell: give it the time it needs to load
-            if (runQsIpc(L"-p \"" + cfgPath() + L"\" " + call, 3000) == 0) return;
-            Sleep(200);
-        }
+        if (start() && own) settingsAfterStart(call);
+        return;
+    case RescueAether:
+        if (switchConfig(L"aether")) settingsAfterStart(call);
+        return;
+    case RescueNone:
         return;
     }
-    if (!own && MessageBoxW(nullptr, (L"The Quickshell config \"" + name + L"\" is running, and it has no Aether Settings.\n\n"
-                                      L"Switch back to Aether?").c_str(), L"Aether", MB_YESNO | MB_ICONQUESTION) == IDYES)
-        switchConfig(L"aether");
 }
 
 // Aether as the sign-in shell (Winlogon Shell = "Caelestia.exe --session"): Explorer is the one that starts the apps in
