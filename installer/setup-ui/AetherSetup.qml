@@ -92,6 +92,8 @@ ShellRoot {
         property bool desktopLink: false
         property bool autostart: true
         property bool batterySaver: true
+        property bool fullDesktop: false
+        property bool signInLock: true
         property bool tilingAgreed: false
         property bool bigPreview: false
 
@@ -183,6 +185,8 @@ ShellRoot {
                 startMenu: startMenu,
                 desktop: desktopLink,
                 autostart: autostart,
+                fullDesktop: fullDesktop,
+                signInLock: fullDesktop && signInLock,
                 tiling: tilingAgreed
             }, null, 2));
             quitTimer.start();
@@ -685,6 +689,26 @@ ShellRoot {
                                 subtext: "Off = start fresh with what you picked here"
                                 checked: win.keepSettings
                                 onToggled: win.keepSettings = checked
+                            }
+
+                            SectionHeader {
+                                text: "Your whole desktop"
+                            }
+                            ToggleRow {
+                                first: true
+                                last: !win.fullDesktop
+                                text: "Use Aether as my whole desktop"
+                                subtext: "Like Hyprland on Linux: no Explorer from your next sign-in - Aether starts your startup apps, and Explorer comes back by itself if Aether ever fails to start. Removing Aether puts Explorer back"
+                                checked: win.fullDesktop
+                                onToggled: win.fullDesktop = checked
+                            }
+                            ToggleRow {
+                                visible: win.fullDesktop
+                                last: true
+                                text: "Sign in on Aether's lock screen"
+                                subtext: "No Windows sign-in page: Windows signs you in by itself and Aether's lock screen comes up a moment later. Needs administrator once: your Windows password is checked by Windows and kept as Windows' own protected secret (not in a file)"
+                                checked: win.signInLock
+                                onToggled: win.signInLock = checked
                             }
 
                             SectionHeader {

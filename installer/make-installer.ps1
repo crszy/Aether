@@ -21,6 +21,11 @@ if ($LASTEXITCODE) { throw 'uninstaller build failed' }
 & $csc /nologo /target:winexe /optimize+ /define:UPDATER "/win32icon:$ico" @refs $mark "/out:$dist\Aether\AetherUpdate.exe" "$here\AetherSetup.cs"
 if ($LASTEXITCODE) { throw 'updater build failed' }
 
+# sign-in helper (no payload): Aether signs you in by itself and locks at sign-in; runs elevated, keeps the password
+# as Windows' own LSA secret (never in a file or the registry in plain text)
+& $csc /nologo /target:winexe /optimize+ /define:SIGNIN "/win32icon:$ico" @refs $mark "/out:$dist\Aether\AetherSignIn.exe" "$here\AetherSetup.cs"
+if ($LASTEXITCODE) { throw 'sign-in helper build failed' }
+
 # payload
 $zip = "$dist\payload.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }

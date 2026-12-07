@@ -68,9 +68,14 @@ Scope {
 		root._doneMark = `${temp}/qs-lock-done-${Quickshell.processId}-${root._serial}`;
 		Win.FsUtils.removeFile(root._doneMark);
 		const done = quote(root._doneMark);
+		// also: Ctrl+Alt+Del -> Task Manager is drawn by Windows over this lock (it would reach the desktop, which
+		// matters when Aether signs you in by itself): a Task Manager opened while locked locks Windows too
 		const script = `$p = Get-Process -Id ${Quickshell.processId} -ErrorAction SilentlyContinue; if (-not $p) { exit }; `
+			+ `$seen = @(Get-Process Taskmgr -ErrorAction SilentlyContinue | ForEach-Object Id); `
 			+ `while ($true) { if (Test-Path -LiteralPath ${done}) { Remove-Item -LiteralPath ${done} -Recurse -Force; break }; `
-			+ `if ($p.HasExited) { rundll32.exe user32.dll,LockWorkStation; break }; Start-Sleep -Milliseconds 400 }`;
+			+ `if ($p.HasExited) { rundll32.exe user32.dll,LockWorkStation; break }; `
+			+ `$tm = @(Get-Process Taskmgr -ErrorAction SilentlyContinue | ForEach-Object Id | Where-Object { $seen -notcontains $_ }); `
+			+ `if ($tm.Count) { $seen += $tm; rundll32.exe user32.dll,LockWorkStation }; Start-Sleep -Milliseconds 400 }`;
 		Quickshell.execDetached(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
 			"-ExecutionPolicy", "Bypass", "-Command", script]);
 	}

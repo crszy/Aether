@@ -3,6 +3,8 @@
 //   Caelestia.exe --settings [page]   open Settings, optionally on a page ("windows", "all settings", "panels"...)
 //   Caelestia.exe --stop       stop the shell (its bars give the screen space back)
 //   Caelestia.exe --restart    stop, then start
+//   Caelestia.exe --update     look for a newer Aether on GitHub now (installed copies: runs AetherUpdate.exe --now)
+//   Caelestia.exe --transparency   tell DWM again that transparency is allowed (only without Explorer; see below)
 //   Caelestia.exe --sync-config    merge the package's config into ~/.config/quickshell/aether (your edits kept)
 //   Caelestia.exe --reset-config [aether|ryoku]   move your copy aside and start from a fresh one
 //   Caelestia.exe --config <name>  run another Quickshell config, ~/.config/quickshell/<name>/shell.qml (like qs -c);
@@ -294,9 +296,19 @@ static bool running() {
 }
 
 // run qs.exe <args> hidden and wait (ipc / kill)
+// %LOCALAPPDATA% from Windows itself: a process started through WMI (start-aether.ps1, so it outlives a tool's job)
+// gets no LOCALAPPDATA variable, and the log / stop mark went nowhere
+static std::wstring aeLocalAppData() {
+    PWSTR p = nullptr;
+    std::wstring r;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && p) r = p;
+    if (p) CoTaskMemFree(p);
+    if (r.empty()) r = aeEnv(L"USERPROFILE") + L"\\AppData\\Local";
+    return r;
+}
 // a line in %LOCALAPPDATA%\AetherShell\launcher.log (switching configs runs with no window to show errors in)
 static void aeLog(const std::wstring& m) {
-    const std::wstring dir = aeEnv(L"LOCALAPPDATA") + L"\\AetherShell";
+    const std::wstring dir = aeLocalAppData() + L"\\AetherShell";
     CreateDirectoryW(dir.c_str(), nullptr);
     HANDLE f = CreateFileW((dir + L"\\launcher.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
@@ -379,13 +391,53 @@ static bool startUnelevated(const std::wstring& cmdIn) {
     return ok;
 }
 
+// ---- transparency without Explorer --------------------------------------------------------------------------------
+// DWM draws acrylic, blur-behind and host-backdrop windows only when the session's WNF state
+// WNF_IMSN_TRANSPARENCYPOLICY (0x0F950324A3BC4035, one DWORD, 1 = allowed) says so. Explorer publishes it at sign-in
+// and when the Personalization "Transparency effects" switch changes; with Aether as the sign-in shell nobody did, so
+// every acrylic window (Terminal, Alacritty, Aether's own) was drawn flat gray (found 2026-11-22). Aether publishes it
+// instead - only when Explorer's shell (Progman) is not there, from HKCU ...\Themes\Personalize EnableTransparency.
+// The state's security descriptor lets the interactive user write it; no privilege, no injection.
+// (Mica/tabbed also need the blurred wallpaper surface Explorer hands to DWM - not done here, they stay flat.)
+static const wchar_t* kPersonalizeKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+static DWORD transparencySetting() {
+    DWORD v = 0, size = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, kPersonalizeKey, L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &v, &size) != ERROR_SUCCESS) return 1;
+    return v ? 1 : 0;
+}
+static void publishTransparency(const wchar_t* why) {
+    if (FindWindowW(L"Progman", nullptr) != nullptr) return;   // Explorer's shell runs: it publishes it itself
+    typedef LONG (NTAPI *UpdateWnf)(const ULONGLONG*, const void*, ULONG, const void*, const void*, ULONG, ULONG);
+    UpdateWnf update = reinterpret_cast<UpdateWnf>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtUpdateWnfStateData"));
+    if (!update) return;
+    static const ULONGLONG kTransparencyPolicy = 0x0F950324A3BC4035ULL;
+    const DWORD on = transparencySetting();
+    const LONG st = update(&kTransparencyPolicy, &on, sizeof on, nullptr, nullptr, 0, 0);
+    wchar_t hex[16]; swprintf(hex, 16, L"0x%08X", static_cast<unsigned>(st));
+    aeLog(std::wstring(L"transparency policy = ") + (on ? L"1" : L"0") + L" (" + why + L"), status " + hex);
+}
+static DWORD WINAPI followTransparency(LPVOID) {   // in the watcher: the Settings switch takes effect without Explorer
+    HKEY key; if (RegOpenKeyExW(HKEY_CURRENT_USER, kPersonalizeKey, 0, KEY_NOTIFY | KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
+    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    DWORD last = transparencySetting();
+    while (ev && RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, ev, TRUE) == ERROR_SUCCESS
+           && WaitForSingleObject(ev, INFINITE) == WAIT_OBJECT_0) {
+        const DWORD now = transparencySetting();
+        if (now != last) publishTransparency(L"setting changed");
+        last = now;
+    }
+    if (ev) CloseHandle(ev);
+    RegCloseKey(key);
+    return 0;
+}
+
 // ---- the watcher: Caelestia.exe --watch stays with the running shell. Windows Error Reporting is off on this PC, so a
 // shell that dies hard (heap corruption, fail-fast) left no trace and the desktop just went empty (2026-11-21). The
 // watcher writes how it ended to launcher.log and starts it again - unless Aether stopped it on purpose (stop() leaves
 // a "stopping" mark), or it keeps dying (3 restarts in 10 minutes, then it gives up and says so).
-static std::wstring stoppingMark() { return aeEnv(L"LOCALAPPDATA") + L"\\AetherShell\\stopping"; }
+static std::wstring stoppingMark() { return aeLocalAppData() + L"\\AetherShell\\stopping"; }
 static void markStopping() {
-    CreateDirectoryW((aeEnv(L"LOCALAPPDATA") + L"\\AetherShell").c_str(), nullptr);
+    CreateDirectoryW((aeLocalAppData() + L"\\AetherShell").c_str(), nullptr);
     HANDLE f = CreateFileW(stoppingMark().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
 }
@@ -423,11 +475,27 @@ static void spawnWatcher() {
         && !CreateProcessW(self, cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, g_pkg.c_str(), &si, &pi)) return;
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
 }
+// AetherUpdate.exe (installed copies only; built by the installer's make-installer.ps1) checks GitHub for a newer
+// release. "--check" is the quiet kind: at most once a day, a minute after start, a window only when there is one.
+// Out of the shell's job like the watcher, so stopping the shell for the update does not take the updater with it.
+static void runUpdater(const wchar_t* arg) {
+    const std::wstring exe = g_pkg + L"\\AetherUpdate.exe";
+    if (!aeExists(exe)) return;
+    std::wstring cmd = L"\"" + exe + L"\" " + arg;
+    STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB, nullptr, g_pkg.c_str(), &si, &pi)
+        && !CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, g_pkg.c_str(), &si, &pi)) return;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+}
+
 static bool start();
 static int watchShell() {
     // one watcher: a newer one (after a switch) waits for the old one, which leaves when its shell is gone
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\AetherShellWatch");
     if (!mutex || WaitForSingleObject(mutex, 20000) == WAIT_TIMEOUT) return 0;
+    runUpdater(L"--check");   // once per watcher, i.e. once per Aether start (the updater itself keeps it to once a day)
+    publishTransparency(L"watcher start");
+    if (HANDLE t = CreateThread(nullptr, 0, followTransparency, nullptr, 0, nullptr)) CloseHandle(t);
     ULONGLONG restarts[3] = {0, 0, 0}; int next = 0;
     for (;;) {
         DWORD pid = 0; HANDLE h = nullptr;
@@ -531,6 +599,127 @@ static void openSettings(const std::wstring& page = L"") {
         switchConfig(L"aether");
 }
 
+// Aether as the sign-in shell (Winlogon Shell = "Caelestia.exe --session"): Explorer is the one that starts the apps in
+// the Run keys and Startup folders, so without it Aether does that itself - the same lists Task Manager's Startup
+// tab shows, minus the ones switched off there (StartupApproved) and minus Aether's own entries.
+static bool startupApproved(HKEY root, const wchar_t* list, const std::wstring& name) {
+    HKEY key; std::wstring path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\";
+    path += list;
+    if (RegOpenKeyExW(root, path.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) return true;
+    BYTE data[16]{}; DWORD size = sizeof data, type = 0;
+    bool on = true;
+    if (RegQueryValueExW(key, name.c_str(), nullptr, &type, data, &size) == ERROR_SUCCESS && size > 0) on = (data[0] & 1) == 0;   // 02/06 on, 03/07 off
+    RegCloseKey(key);
+    return on;
+}
+
+static bool isAetherEntry(const std::wstring& command) {
+    std::wstring lower = command; for (auto& ch: lower) ch = towlower(ch);
+    std::wstring pkg = g_pkg; for (auto& ch: pkg) ch = towlower(ch);
+    return lower.find(L"caelestia.exe") != std::wstring::npos || lower.find(pkg) != std::wstring::npos;
+}
+
+static bool g_sessionDry = false;   // --session-dry: only log what --session would start
+
+static void runCommandLine(const std::wstring& raw) {
+    if (g_sessionDry) { aeLog(L"  session (dry): would start " + raw); return; }
+    wchar_t expanded[4096]; if (!ExpandEnvironmentStringsW(raw.c_str(), expanded, 4096)) return;
+    std::wstring cmd = expanded;
+    STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        aeLog(L"  session: started " + raw);
+    } else {
+        aeLog(L"  session: could not start " + raw);
+    }
+}
+
+static void runRunKey(HKEY root, const wchar_t* path, REGSAM view, const wchar_t* approvedList) {
+    HKEY key; if (RegOpenKeyExW(root, path, 0, KEY_READ | view, &key) != ERROR_SUCCESS) return;
+    for (DWORD i = 0;; i++) {
+        wchar_t name[512]; DWORD nameLen = 512; BYTE data[8192]; DWORD dataLen = sizeof data - 2, type = 0;
+        auto r = RegEnumValueW(key, i, name, &nameLen, nullptr, &type, data, &dataLen);
+        if (r == ERROR_NO_MORE_ITEMS) break;
+        if (r != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) continue;
+        data[dataLen] = 0; data[dataLen + 1] = 0;
+        std::wstring command = reinterpret_cast<wchar_t*>(data);
+        if (command.empty() || isAetherEntry(command) || !startupApproved(root, approvedList, name)) continue;
+        runCommandLine(command);
+    }
+    RegCloseKey(key);
+}
+
+static void runStartupFolder(const KNOWNFOLDERID& folder, HKEY approvedRoot) {
+    PWSTR dir = nullptr; if (FAILED(SHGetKnownFolderPath(folder, 0, nullptr, &dir))) return;
+    std::wstring base = dir; CoTaskMemFree(dir);
+    WIN32_FIND_DATAW fd; HANDLE find = FindFirstFileW((base + L"\\*").c_str(), &fd);
+    if (find == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN)) continue;
+        std::wstring name = fd.cFileName;
+        if (_wcsicmp(name.c_str(), L"desktop.ini") == 0 || !startupApproved(approvedRoot, L"StartupFolder", name)) continue;
+        std::wstring full = base + L"\\" + name;
+        if (isAetherEntry(full)) continue;
+        if (g_sessionDry) { aeLog(L"  session (dry): would open " + full); continue; }
+        ShellExecuteW(nullptr, nullptr, full.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        aeLog(L"  session: opened " + full);
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+}
+
+static void runStartupItems() {
+    if (!g_sessionDry && FindWindowW(L"Progman", nullptr) != nullptr) return;   // Explorer runs: it starts them itself
+    aeLog(L"session: starting the startup apps (no Explorer)");
+    runRunKey(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, L"Run");
+    runRunKey(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_WOW64_64KEY, L"Run");
+    runRunKey(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_WOW64_32KEY, L"Run32");
+    runStartupFolder(FOLDERID_Startup, HKEY_CURRENT_USER);
+    runStartupFolder(FOLDERID_CommonStartup, HKEY_LOCAL_MACHINE);
+}
+
+// Aether as the whole desktop: Windows signs you in by itself (the installer's autologon, a choice you made there),
+// and Aether's own lock screen is the sign-in page - like a Linux login going straight into Hyprland's lock. Only
+// when both are on: the installer's mark, and Windows' AutoAdminLogon. The shells name their lock differently; the
+// first that answers locks. When none does, Windows' own lock screen comes up, so the desktop is never left open.
+static std::wstring signInLockMark() { return aeLocalAppData() + L"\\AetherShell\\lock-at-signin"; }
+static bool autoLogonOn() {
+    wchar_t v[8]{}; DWORD size = sizeof v;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", L"AutoAdminLogon",
+                     RRF_RT_REG_SZ, nullptr, v, &size) != ERROR_SUCCESS) return false;
+    return wcscmp(v, L"1") == 0;
+}
+static void lockAtSignIn() {
+    const wchar_t* calls[] = { L"call lock lock", L"call lockscreen lock", L"call dms:lock lock", L"call end4:lock activate" };
+    for (int i = 0; i < 60; i++) {   // the shell loads its config first: up to ~30 s
+        if (running())
+            for (auto* call: calls)
+                if (runQs(L"ipc -p \"" + cfgPath() + L"\" " + call, 3000) == 0) { aeLog(std::wstring(L"session: locked (") + call + L")"); return; }
+        Sleep(500);
+    }
+    aeLog(L"session: no shell lock answered - Windows' lock screen instead");
+    LockWorkStation();
+}
+// no Explorer behind Aether: if Aether does not come up, Explorer does, so a broken shell never leaves a black screen
+static void explorerIfNoShell() {
+    for (int i = 0; i < 40 && !running(); i++) Sleep(500);   // 20 s
+    if (running() || FindWindowW(L"Progman", nullptr)) return;
+    aeLog(L"session: Aether did not start in 20 s - starting Explorer so you are not left with a black screen");
+    wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
+    std::wstring exe = std::wstring(win) + L"\\explorer.exe";
+    STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+}
+static int session() {
+    publishTransparency(L"sign-in");
+    const bool lock = aeExists(signInLockMark()) && autoLogonOn();
+    runStartupItems();
+    const bool ok = running() || start();
+    if (!ok) aeLog(L"session: the shell did not start");
+    if (lock) lockAtSignIn();
+    explorerIfNoShell();
+    return ok ? 0 : 1;
+}
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     wchar_t self[MAX_PATH]; GetModuleFileNameW(nullptr, self, MAX_PATH);
     g_pkg = self; g_pkg = g_pkg.substr(0, g_pkg.find_last_of(L'\\'));
@@ -575,6 +764,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return ok ? 0 : 1;
     }
     if (a == L"--restart") { stop(); return start() ? 0 : 1; }
+    // the sign-in shell (Winlogon Shell): startup apps first (Explorer is not there to), then Aether
+    if (a == L"--session-dry") { g_sessionDry = true; runStartupItems(); return 0; }
+    if (a == L"--transparency") { publishTransparency(L"--transparency"); return 0; }   // publish it again by hand
+    if (a == L"--update") { runUpdater(L"--now"); return 0; }   // look for a new Aether now (installed copies)
+    if (a == L"--session") return session();
     if (a == L"--settings") { if (!running() && !start()) return 1; openSettings(b); return 0; }   // optional page name
     // plain run: start, or bring up Settings when it is already running
     if (running()) { openSettings(); return 0; }

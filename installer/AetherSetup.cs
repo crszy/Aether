@@ -1,5 +1,5 @@
 // Aether's installer (AetherSetup.exe), uninstaller (built with /define:UNINSTALL as AetherUninstall.exe) and updater
-// (built with /define:UPDATER as AetherUpdate.exe).
+// (built with /define:UPDATER as AetherUpdate.exe) and sign-in helper (/define:SIGNIN as AetherSignIn.exe).
 // C# 5 / .NET Framework 4.x, built with the csc.exe that ships with Windows (make-installer.ps1).
 // The version is Paths.Version below - bump it (and the GitHub release tag, vX.Y.Z) for every release.
 // Installs for the current user only (no administrator): %LOCALAPPDATA%\Programs\Aether by default.
@@ -34,6 +34,8 @@ namespace AetherSetup
             Application.SetCompatibleTextRenderingDefault(false);
 #if UNINSTALL
             Application.Run(new UninstallForm());
+#elif SIGNIN
+            SignIn.Run(args);
 #elif UPDATER
             Updater.Run(args);
 #else
@@ -1007,6 +1009,19 @@ namespace AetherSetup
             Process fin = Process.Start(new ProcessStartInfo("powershell.exe", args) { CreateNoWindow = true, UseShellExecute = false });
             fin.WaitForExit();
 
+            // Aether as the whole desktop: no Explorer from the next sign-in; and, if asked, no Windows sign-in page
+            // (one UAC prompt and the password, in AetherSignIn.exe)
+            if (plan.ContainsKey("fullDesktop") && (bool)plan["fullDesktop"])
+            {
+                Say("Making Aether your desktop");
+                FullDesktop.Shell(target, true);
+                if (plan.ContainsKey("signInLock") && (bool)plan["signInLock"])
+                {
+                    Say("Sign-in: waiting for your password");
+                    FullDesktop.AutoLogon(target, true);
+                }
+            }
+
             if ((bool)plan["tiling"])
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c start \"AetherWM\" powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" +
                     Path.Combine(target, "extras", "aether-tiling", "build-aether-tiling.ps1") + "\" -Yes") { UseShellExecute = false });
@@ -1159,7 +1174,7 @@ namespace AetherSetup
         public const string AppName = "Aether Shell"; // not "Aether": another program uses that name
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell"; // not "Aether": another program uses it
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public const string Version = "2.4.5";        // this build; releases are tagged v<Version> on GitHub
+        public const string Version = "2.4.6";        // this build; releases are tagged v<Version> on GitHub
         public const string Repo = "crszy/Aether";    // where AetherUpdate.exe looks for new releases
 
         // a folder that really is an Aether install (the only kind setup replaces or uninstall removes)
@@ -1279,7 +1294,8 @@ namespace AetherSetup
             Text = title;
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
+            // a dialog frame: tiling window managers (AetherWM, komorebi) float it instead of tiling it full width
+            FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -1296,7 +1312,8 @@ namespace AetherSetup
             Controls.Add(sub);
 
             Body = new Panel();
-            Body.Location = new Point(32, 116);
+            // below the subtitle however many lines it wraps to
+            Body.Location = new Point(32, Math.Max(116, 72 + sub.GetPreferredSize(new Size(570, 0)).Height + 16));
             Body.Size = new Size(576, 320);
             Body.BackColor = Theme.Back;
             Controls.Add(Body);
@@ -1537,9 +1554,11 @@ namespace AetherSetup
             string dir = Path.GetDirectoryName(Application.ExecutablePath);
             status.Text = "Closing Aether…";
             Refresh();
+            // Aether as the whole desktop: Explorer back, and Windows' own sign-in (before the files go)
+            FullDesktop.Undo(dir);
             Paths.StopRunning(dir);
             Paths.Terminal(dir, true);
-            try { if (Directory.Exists(Paths.StartMenuDir())) Directory.Delete(Paths.StartMenuDir(), true); } catch (Exception) { }
+            try { if (Directory.Exists(Paths.StartMenuDir()))Directory.Delete(Paths.StartMenuDir(), true); } catch (Exception) { }
             try { if (File.Exists(Paths.DesktopLink())) File.Delete(Paths.DesktopLink()); } catch (Exception) { }
             try
             {
@@ -1564,6 +1583,325 @@ namespace AetherSetup
             }
             status.Text = "Aether is removed.";
             remove.Visible = false;
+        }
+    }
+#endif
+
+#if !UPDATER
+    // Aether as the whole desktop, like Hyprland on Linux: no Explorer (Winlogon Shell = "Caelestia.exe --session",
+    // config\assets\aether-session.ps1), and - when you also want it - no Windows sign-in page: Windows signs you in by
+    // itself (autologon) and Aether's own lock screen comes up at once, checking your Windows password.
+    // Autologon is machine-wide and needs administrator, so only AetherSignIn.exe asks for it; the password you type
+    // there is checked with Windows and kept as Windows keeps it for autologon (an LSA secret, as Sysinternals
+    // Autologon does), never in a file or the registry. The mark that the launcher locks at sign-in is per user:
+    // %LOCALAPPDATA%\AetherShell\lock-at-signin.
+    static class FullDesktop
+    {
+        public static string LockMark()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AetherShell", "lock-at-signin");
+        }
+
+        // config\assets\aether-session.ps1 -Enable / -Disable (Winlogon Shell, this user only)
+        public static void Shell(string dir, bool on)
+        {
+            string script = Path.Combine(dir, "config", "assets", "aether-session.ps1");
+            if (!File.Exists(script)) return;
+            try
+            {
+                Process p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" " + (on ? "-Enable" : "-Disable"))
+                    { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+                p.WaitForExit(30000);
+            }
+            catch (Exception) { }
+        }
+
+        // AetherSignIn.exe as administrator (one UAC prompt): "--on DOMAIN\user" asks for the password, "--off" undoes
+        // it. true = it was done (false: UAC or the password box was cancelled)
+        public static bool AutoLogon(string dir, bool on)
+        {
+            string exe = Path.Combine(dir, "AetherSignIn.exe");
+            if (!File.Exists(exe)) return false;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(exe, on ? "--on \"" + Environment.UserDomainName + "\\" + Environment.UserName + "\"" : "--off");
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                Process p = Process.Start(psi);
+                p.WaitForExit();
+                if (p.ExitCode != 0) return false;
+            }
+            catch (Exception) { return false; } // UAC declined
+            try
+            {
+                if (on) { Directory.CreateDirectory(Path.GetDirectoryName(LockMark())); File.WriteAllText(LockMark(), ""); }
+                else if (File.Exists(LockMark())) File.Delete(LockMark());
+            }
+            catch (Exception) { }
+            return true;
+        }
+
+        public static bool LockAtSignIn() { return File.Exists(LockMark()); }
+
+        // uninstall / back to Explorer: everything the full desktop changed goes back
+        public static void Undo(string dir)
+        {
+            if (LockAtSignIn() && !AutoLogon(dir, false))
+                MessageBox.Show("Windows still signs you in by itself (autologon), and Aether is no longer there to lock the screen.\n\n" +
+                    "Turn it off: run netplwiz and tick \"Users must enter a user name and password\", or run AetherSignIn.exe --off as administrator before removing Aether.",
+                    "Aether", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Shell(dir, false);
+        }
+    }
+#endif
+
+#if SIGNIN
+    // AetherSignIn.exe
+    //   (no argument)          shows whether Windows signs you in to Aether by itself, with a button to turn it on/off
+    //   --on DOMAIN\user       (as administrator) asks for that user's password, checks it, turns autologon on
+    //   --off                  (as administrator) turns autologon off and forgets the password
+    static class SignIn
+    {
+        const string Winlogon = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool LogonUserW(string user, string domain, IntPtr password, int type, int provider, out IntPtr token);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LsaString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LsaObjectAttributes { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+        [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref LsaObjectAttributes attributes, uint access, out IntPtr policy);
+        [DllImport("advapi32.dll")] static extern uint LsaStorePrivateData(IntPtr policy, ref LsaString key, ref LsaString data);
+        [DllImport("advapi32.dll", EntryPoint = "LsaStorePrivateData")] static extern uint LsaClearPrivateData(IntPtr policy, ref LsaString key, IntPtr data);
+        [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr policy);
+        [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+
+        public static void Run(string[] args)
+        {
+            if (args.Length >= 1 && args[0] == "--off")
+            {
+                Environment.ExitCode = Off() ? 0 : 1;
+                return;
+            }
+            if (args.Length >= 1 && args[0] == "--on")
+            {
+                string who = args.Length >= 2 ? args[1] : Environment.UserDomainName + "\\" + Environment.UserName;
+                PasswordForm f = new PasswordForm(who);
+                Application.Run(f);
+                Environment.ExitCode = f.Done ? 0 : 1;
+                return;
+            }
+            Application.Run(new StatusForm());
+        }
+
+        public static bool IsOn()
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Winlogon))
+                return k != null && (k.GetValue("AutoAdminLogon") as string) == "1";
+        }
+
+        static void Split(string who, out string domain, out string user)
+        {
+            int i = who.IndexOf('\\');
+            domain = i < 0 ? Environment.MachineName : who.Substring(0, i);
+            user = i < 0 ? who : who.Substring(i + 1);
+        }
+
+        // null = right password; else what is wrong
+        public static string Check(string who, string password)
+        {
+            string domain, user;
+            Split(who, out domain, out user);
+            IntPtr pw = Marshal.StringToHGlobalUni(password);
+            try
+            {
+                IntPtr token;
+                if (LogonUserW(user, domain, pw, 2 /* interactive */, 0, out token)) { CloseHandle(token); return null; }
+                int err = Marshal.GetLastWin32Error();
+                if (err == 1327 && password.Length == 0) return null;   // an account with no password: Windows signs in to it anyway
+                if (err == 1385) return null;                           // right password, interactive sign-in not granted here
+                if (err == 1326) return "That is not the password for " + who + ".";
+                return "Windows did not accept it (" + new Win32Exception(err).Message + ").";
+            }
+            finally
+            {
+                // wipe the copy we made
+                byte[] zero = new byte[(password.Length + 1) * 2];
+                Marshal.Copy(zero, 0, pw, zero.Length);
+                Marshal.FreeHGlobal(pw);
+            }
+        }
+
+        static uint StoreSecret(string value)
+        {
+            LsaObjectAttributes oa = new LsaObjectAttributes();
+            oa.Length = Marshal.SizeOf(typeof(LsaObjectAttributes));
+            IntPtr policy;
+            uint st = LsaOpenPolicy(IntPtr.Zero, ref oa, 0x20 /* POLICY_CREATE_SECRET */, out policy);
+            if (st != 0) return st;
+            LsaString key = new LsaString();
+            key.Buffer = Marshal.StringToHGlobalUni("DefaultPassword");
+            key.Length = (ushort)("DefaultPassword".Length * 2);
+            key.MaximumLength = (ushort)(key.Length + 2);
+            try
+            {
+                if (value == null)
+                    return LsaClearPrivateData(policy, ref key, IntPtr.Zero);
+                LsaString data = new LsaString();
+                data.Buffer = Marshal.StringToHGlobalUni(value);
+                data.Length = (ushort)(value.Length * 2);
+                data.MaximumLength = (ushort)(data.Length + 2);
+                try { return LsaStorePrivateData(policy, ref key, ref data); }
+                finally
+                {
+                    Marshal.Copy(new byte[data.MaximumLength], 0, data.Buffer, data.MaximumLength);
+                    Marshal.FreeHGlobal(data.Buffer);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(key.Buffer);
+                LsaClose(policy);
+            }
+        }
+
+        // null = done
+        public static string On(string who, string password)
+        {
+            string domain, user;
+            Split(who, out domain, out user);
+            uint st = StoreSecret(password);
+            if (st != 0) return "Windows would not keep the password (" + new Win32Exception(LsaNtStatusToWinError(st)).Message + ").";
+            using (RegistryKey k = Registry.LocalMachine.CreateSubKey(Winlogon))
+            {
+                k.SetValue("DefaultUserName", user);
+                k.SetValue("DefaultDomainName", domain);
+                if (k.GetValue("DefaultPassword") != null) k.DeleteValue("DefaultPassword");   // never in plain text
+                if (k.GetValue("AutoLogonCount") != null) k.DeleteValue("AutoLogonCount");     // not just a few times
+                k.SetValue("AutoAdminLogon", "1");
+            }
+            return null;
+        }
+
+        public static bool Off()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.CreateSubKey(Winlogon))
+                {
+                    k.SetValue("AutoAdminLogon", "0");
+                    if (k.GetValue("DefaultPassword") != null) k.DeleteValue("DefaultPassword");
+                }
+                uint st = StoreSecret(null);
+                return st == 0 || LsaNtStatusToWinError(st) == 2;   // 2: there was none
+            }
+            catch (Exception) { return false; }
+        }
+
+        class PasswordForm : AetherForm
+        {
+            public bool Done;
+            readonly string who;
+            TextBox box;
+            Label status;
+            Button ok;
+
+            public PasswordForm(string who) : base("Sign in to Aether",
+                "Windows will sign " + who + " in by itself when the PC starts, and Aether's lock screen comes up a moment later. " +
+                "Type your Windows password once here: Windows checks it and keeps it the way it keeps every automatic sign-in " +
+                "(an LSA secret). Aether never writes it to a file or sends it anywhere.")
+            {
+                this.who = who;
+                ClientSize = new Size(640, Body.Top + 196);
+                Label l = Theme.MakeLabel("Windows password for " + who, 10f, Theme.Sub, false);
+                l.Location = new Point(0, 8);
+                Body.Controls.Add(l);
+                box = new TextBox();
+                box.UseSystemPasswordChar = true;
+                box.Location = new Point(0, 34);
+                box.Width = 576;
+                box.BackColor = Theme.Card;
+                box.ForeColor = Theme.Text;
+                box.BorderStyle = BorderStyle.FixedSingle;
+                box.Font = new Font("Segoe UI", 11f);
+                Body.Controls.Add(box);
+                status = Theme.MakeLabel("A PIN or a face/fingerprint is not enough here: it has to be the password.", 9.5f, Theme.Sub, false);
+                status.Location = new Point(0, 74);
+                status.MaximumSize = new Size(570, 0);
+                Body.Controls.Add(status);
+                ok = Theme.MakeButton("Turn it on", true);
+                ok.Location = new Point(426, 140);
+                ok.Click += delegate { Apply(); };
+                Body.Controls.Add(ok);
+                Button cancel = Theme.MakeButton("Not now", false);
+                cancel.Location = new Point(266, 140);
+                cancel.Click += delegate { Close(); };
+                Body.Controls.Add(cancel);
+                AcceptButton = ok;
+                Shown += delegate { Activate(); box.Focus(); };
+            }
+
+            void Apply()
+            {
+                ok.Enabled = false;
+                string pw = box.Text;
+                string err = Check(who, pw);
+                if (err == null) err = On(who, pw);
+                pw = null;
+                if (err == null)
+                {
+                    box.Text = "";
+                    Done = true;
+                    Close();
+                    return;
+                }
+                status.Text = err;
+                status.ForeColor = Color.FromArgb(255, 180, 171);
+                box.SelectAll();
+                box.Focus();
+                ok.Enabled = true;
+            }
+        }
+
+        class StatusForm : AetherForm
+        {
+            Label state;
+            Button toggle;
+
+            public StatusForm() : base("Sign in to Aether", "With Aether as your whole desktop, Windows can sign you in by itself and Aether's lock screen is the first thing you see. This needs administrator once.")
+            {
+                ClientSize = new Size(640, Body.Top + 196);
+                state = Theme.MakeLabel("", 11f, Theme.Text, false);
+                state.Location = new Point(0, 10);
+                state.MaximumSize = new Size(570, 0);
+                Body.Controls.Add(state);
+                toggle = Theme.MakeButton("", true);
+                toggle.Location = new Point(426, 140);
+                toggle.Click += delegate
+                {
+                    string dir = Path.GetDirectoryName(Application.ExecutablePath);
+                    bool on = !(IsOn() && FullDesktop.LockAtSignIn());
+                    if (FullDesktop.AutoLogon(dir, on) && on) FullDesktop.Shell(dir, true);
+                    Show_();
+                };
+                Body.Controls.Add(toggle);
+                Button close = Theme.MakeButton("Close", false);
+                close.Location = new Point(266, 140);
+                close.Click += delegate { Close(); };
+                Body.Controls.Add(close);
+                Show_();
+            }
+
+            void Show_()
+            {
+                bool on = IsOn() && FullDesktop.LockAtSignIn();
+                state.Text = on ? "On: Windows signs you in by itself and Aether's lock screen comes up right after."
+                    : IsOn() ? "Windows signs in by itself, but Aether does not lock at sign-in (set up outside Aether)."
+                    : "Off: you sign in on Windows' own sign-in page.";
+                toggle.Text = on ? "Turn it off" : "Turn it on";
+            }
         }
     }
 #endif

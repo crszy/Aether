@@ -13,8 +13,10 @@ $ErrorActionPreference = 'Stop'
 $key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $backup = Join-Path $env:LOCALAPPDATA 'AetherShell\shell-backup.json'
 $pkg = Split-Path (Split-Path $PSScriptRoot)   # ...\CaelestiaShell\config\assets -> ...\CaelestiaShell
-if (-not (Test-Path "$pkg\Caelestia.exe")) { $pkg = 'C:\Users\Administrator\Desktop\CaelestiaWin\CaelestiaShell' }
-$launcher = Join-Path $pkg 'Caelestia.exe'
+if (-not (Test-Path "$pkg\Caelestia.exe")) {   # run from elsewhere: the installed copy (Settings > Apps entry)
+    $pkg = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell' -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
+}
+$launcher = if ($pkg) { Join-Path $pkg 'Caelestia.exe' } else { 'Caelestia.exe' }
 $aether = "`"$launcher`" --session"
 
 function Get-Shell { (Get-ItemProperty $key -Name Shell -ErrorAction SilentlyContinue).Shell }
@@ -39,6 +41,18 @@ if ($Disable) {
         Remove-Item $backup
     } elseif ((Get-Shell) -eq $aether) {
         Remove-ItemProperty $key -Name Shell -ErrorAction SilentlyContinue
+    }
+    # Windows signing you in by itself (Aether's autologon) goes too: without Aether's lock screen at sign-in it would
+    # open the desktop to anyone. AetherSignIn.exe --off asks for administrator once.
+    $mark = Join-Path $env:LOCALAPPDATA 'AetherShell\lock-at-signin'
+    if (Test-Path $mark) {
+        $signin = if ($pkg) { Join-Path $pkg 'AetherSignIn.exe' } else { '' }
+        $off = $false
+        if ($signin -and (Test-Path $signin)) {
+            try { $off = (Start-Process $signin -ArgumentList '--off' -Verb RunAs -Wait -PassThru).ExitCode -eq 0 } catch { }
+        }
+        if ($off) { Remove-Item $mark -ErrorAction SilentlyContinue }
+        else { Write-Host 'Windows still signs you in by itself: turn it off with netplwiz ("Users must enter a user name and password").' -ForegroundColor Yellow }
     }
     Write-Host 'Done: you sign in to Explorer again from the next sign-in.' -ForegroundColor Green
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
