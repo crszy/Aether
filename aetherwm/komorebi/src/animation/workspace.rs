@@ -2080,6 +2080,10 @@ fn blend_layer(dst: &mut [u32], dw: i32, dh: i32, src: &[u32], sw: i32, sh: i32,
 /// PrintWindow waits on explorer
 struct BlurSnapshot {
     desktop: RECT,
+    /// Aether: the wallpaper windows it was taken from, and its mean brightness - a snapshot taken while a rice
+    /// was switching (old wallpaper gone, new one not drawn yet) came out black and stayed for a minute (2026-12-07)
+    walls: Vec<isize>,
+    mean: u64,
     width: i32,
     height: i32,
     pixels: Vec<u32>,
@@ -2204,6 +2208,14 @@ impl BlurSnapshot {
             ReleaseDC(None, screen);
         }
 
+        let snapshot_mean = {
+            let n = pixels.len().max(1) as u64;
+            let mean: u64 = pixels.iter().map(|p| u64::from(((p >> 16) & 0xff) + ((p >> 8) & 0xff) + (p & 0xff)) / 3).sum::<u64>() / n;
+            let ids: Vec<String> = layers.iter().map(|(h, r)| format!("{h:X}@{},{},{},{}", r.left, r.top, r.right, r.bottom)).collect();
+            tracing::debug!("aether blur snapshot: layers {ids:?}, desktop {},{},{},{}, mean {mean}", desktop.left, desktop.top, desktop.right, desktop.bottom);
+            mean
+        };
+
         // three box blur passes of radius r make a gaussian with sigma^2 = ((2r+1)^2 - 1) / 4
         let sigma = f64::from(radius) / f64::from(BLUR_DOWNSCALE);
         let box_radius = (((4.0 * sigma * sigma + 1.0).sqrt() - 1.0) / 2.0).round().max(1.0);
@@ -2216,6 +2228,8 @@ impl BlurSnapshot {
 
         Some(Self {
             desktop,
+            walls: walls.iter().map(|(h, _)| *h).collect(),
+            mean: snapshot_mean,
             width: small_w,
             height: small_h,
             pixels,
@@ -3848,7 +3862,12 @@ fn run(receiver: Receiver<Job>) {
                 old.destroy();
             }
 
-            let blur_due = backdrops
+            // Aether: retaken at once when its wallpaper window is gone (a rice switch) and soon when it came out black
+            let stale = snapshot.as_ref().is_some_and(|s| {
+                s.walls.iter().any(|h| !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(*h as _))) }.as_bool())
+                    || (s.mean < 4 && backdrops.ready().is_none_or(|b| b.taken.elapsed() > Duration::from_secs(3)))
+            });
+            let blur_due = stale || backdrops
                 .ready()
                 .is_none_or(|blur| {
                     let max_age = if AETHER_WALL_BLUR.load(Ordering::SeqCst) { BLUR_MAX_AGE_AETHER } else { BLUR_MAX_AGE };
