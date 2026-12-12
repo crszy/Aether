@@ -121,7 +121,7 @@ static void syncOne(const std::wstring& src, const std::wstring& name, bool forc
     const std::wstring dst = aeUserConfigDir(name), meta = dst + L"\\.aether";
     if (!aeExists(src + L"\\shell.qml")) return;
     if (aeExists(dst) && !aeExists(meta)) return;    // a folder you made yourself: not ours to change
-    SHCreateDirectoryExW(nullptr, meta.c_str(), nullptr);
+    aeMkdirs(meta);   // not SHCreateDirectoryExW: that fails past 260 characters, and the merge then never happens
 
     std::vector<std::wstring> files; unsigned long long stamp = 1469598103934665603ULL;
     aeWalk(src, L"", files, stamp);
@@ -229,7 +229,7 @@ static bool setConfigName(const std::wstring& name) {
             s.insert(b + 1, "\n    \"shellConfig\": " + v + (nx != std::string::npos && s[nx] == '}' ? "" : ","));
         }
     }
-    SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+    aeMkdirs(dir);
     return aeWriteAll(file, s);
 }
 
@@ -247,8 +247,16 @@ static bool resetConfig(const std::wstring& name) {
 
 static void setupEnv() {
     const std::wstring q = qsDir();
-    wchar_t old[32767]; DWORD n = GetEnvironmentVariableW(L"PATH", old, 32767);
-    std::wstring path = q + L";" + g_pkg + L"\\caelestia\\lib;" + (n ? std::wstring(old, n) : L"");
+    // ask for the size first: over 32k the one-shot call leaves the buffer untouched and returns the needed size, so
+    // the old code built PATH out of uninitialised stack
+    std::wstring old;
+    DWORD need = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+    if (need > 0) {
+        old.resize(need);
+        DWORD n = GetEnvironmentVariableW(L"PATH", old.data(), need);
+        old.resize(n);
+    }
+    std::wstring path = q + L";" + g_pkg + L"\\caelestia\\lib;" + old;
     SetEnvironmentVariableW(L"PATH", path.c_str());
     SetEnvironmentVariableW(L"QML_IMPORT_PATH", (q + L"\\qml_modules;" + q + L"\\shims;" + g_pkg + L"\\caelestia\\qml;" + q + L"\\qml").c_str());
     SetEnvironmentVariableW(L"QT_PLUGIN_PATH", (q + L"\\plugins").c_str());
@@ -578,7 +586,9 @@ static bool start() {
 static void stop() {
     markStopping();   // the watcher leaves it stopped
     runQs(L"kill -p \"" + cfgPath() + L"\"", 5000);
-    for (int i = 0; i < 30 && running(); i++) Sleep(100);
+    // A shell teardown takes ~4s here (it was 3s before, so every restart force-killed the shell
+    // and could cut a windows.json write short). 12s is only ever paid when it really is slow.
+    for (int i = 0; i < 120 && running(); i++) Sleep(100);
     if (!running()) return;
     aeLog(L"stop: the shell did not quit when asked (qs kill) - ending it");
     // last resort: end this package's qs processes only

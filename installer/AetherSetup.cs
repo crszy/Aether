@@ -1077,9 +1077,15 @@ namespace AetherSetup
                 rc.WaitForExit();
                 if (rc.ExitCode >= 8)
                 {
-                    // put the old install back so Aether still works
+                    // put the old install back so Aether still works: two try blocks, because a locked file left in
+                    // the partial copy must not stop the move back
                     if (old != null)
-                        try { if (Directory.Exists(target)) Directory.Delete(target, true); Directory.Move(old, target); } catch (Exception) { }
+                    {
+                        try { if (Directory.Exists(target)) Directory.Delete(target, true); } catch (Exception) { }
+                        try { if (Directory.Exists(old)) Directory.Move(old, target); } catch (Exception) { }
+                    }
+                    if (old != null && Directory.Exists(old))
+                        throw new Exception("copy failed - your previous install is still in " + old);
                     throw new Exception("copy failed");
                 }
             }
@@ -1721,7 +1727,9 @@ namespace AetherSetup
                 if (LogonUserW(user, domain, pw, 2 /* interactive */, 0, out token)) { CloseHandle(token); return null; }
                 int err = Marshal.GetLastWin32Error();
                 if (err == 1327 && password.Length == 0) return null;   // an account with no password: Windows signs in to it anyway
-                if (err == 1385) return null;                           // right password, interactive sign-in not granted here
+                // 1385 (ERROR_LOGON_TYPE_NOT_GRANTED): the password may be right, but Windows would refuse the
+                // automatic sign-in, so do not pretend it was accepted
+                if (err == 1385) return "Windows will not let " + who + " sign in automatically (interactive sign-in is not granted to it). Pick another account.";
                 if (err == 1326) return "That is not the password for " + who + ".";
                 return "Windows did not accept it (" + new Win32Exception(err).Message + ").";
             }

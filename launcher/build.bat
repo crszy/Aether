@@ -13,7 +13,7 @@ cl /nologo /O2 /EHsc /std:c++17 /Zc:__cplusplus /permissive- /MD /I"%QT%\include
 set PATH=%QT%\bin;%PATH%
 set QT_PLUGIN_PATH=%QT%\plugins
 set QT_QPA_PLATFORM=offscreen
-out\mkicon.exe "%~dp0..\caelestia-shell\assets\logo.svg" out\caelestia.ico "#1e1e2e" || exit /b 1
+out\mkicon.exe "%~dp0..\shell\assets\logo.svg" out\caelestia.ico "#1e1e2e" || exit /b 1
 
 rem 2. Caelestia.exe (launcher) with the icon
 > out\launcher.rc echo 1 ICON "caelestia.ico"
