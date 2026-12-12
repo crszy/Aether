@@ -49,6 +49,41 @@ Q_ENUM_NS(Enum);
 
 class SystemTrayItem;
 
+// One row of the menu every tray icon gets (Windows apps build their own menu only when clicked, so it can't be
+// read ahead of time; this menu offers what the shell can do itself, plus a row that opens the app's own menu).
+class TrayMenuEntry: public qs::menu::QsMenuEntry {
+	Q_OBJECT;
+
+public:
+	TrayMenuEntry(QObject* parent, QString text, std::function<bool()> enabled = nullptr)
+	    : QsMenuEntry(parent)
+	    , mText(std::move(text))
+	    , mEnabled(std::move(enabled)) {}
+
+	[[nodiscard]] bool isSeparator() const override { return this->mText.isEmpty(); }
+	[[nodiscard]] bool enabled() const override { return !this->mEnabled || this->mEnabled(); }
+	[[nodiscard]] QString text() const override { return this->mText; }
+
+private:
+	QString mText;
+	std::function<bool()> mEnabled;
+};
+
+class TrayMenu: public qs::menu::QsMenuEntry {
+	Q_OBJECT;
+
+public:
+	explicit TrayMenu(SystemTrayItem* item);
+
+	[[nodiscard]] bool hasChildren() const override { return true; }
+	[[nodiscard]] ObjectModel<qs::menu::QsMenuEntry>* children() override { return &this->model; }
+
+private:
+	void add(const QString& text, std::function<void()> run, std::function<bool()> enabled = nullptr);
+
+	ObjectModel<qs::menu::QsMenuEntry> model {this};
+};
+
 class TrayIconImage: public QsIndexedImageHandle {
 public:
 	explicit TrayIconImage(): QsIndexedImageHandle(QQuickImageProvider::Pixmap) {}
@@ -82,6 +117,12 @@ public:
 	Q_INVOKABLE void secondaryActivate();
 	Q_INVOKABLE void scroll(qint32 delta, bool horizontal) const;
 	Q_INVOKABLE void display(QObject* parentWindow, qint32 relativeX, qint32 relativeY);
+	/// Windows only: closes the app that owns the icon (asks for administrator rights if the app runs as admin).
+	/// Refused for Explorer and for this shell.
+	Q_INVOKABLE void endTask();
+	/// Windows only: opens the folder of the app that owns the icon with its exe selected.
+	Q_INVOKABLE void openFileLocation() const;
+	[[nodiscard]] Q_INVOKABLE bool canEndTask() const;
 
 	[[nodiscard]] bool matches(HWND hwnd, UINT uid, const QUuid& guid) const;
 	[[nodiscard]] HWND ownerWindow() const { return this->hwnd; }
@@ -100,7 +141,7 @@ public:
 
 	// NOLINTBEGIN(readability-convert-member-functions-to-static)
 	[[nodiscard]] bool hasMenu() const { return true; }
-	[[nodiscard]] qs::menu::QsMenuHandle* menu() const { return nullptr; }
+	[[nodiscard]] qs::menu::QsMenuHandle* menu() const { return this->trayMenu; }
 	[[nodiscard]] bool onlyMenu() const { return false; }
 	// NOLINTEND(readability-convert-member-functions-to-static)
 
@@ -167,6 +208,9 @@ private:
 	ULONGLONG lastActivate = 0;
 	Pending pending = Pending::None;
 	ULONGLONG pendingAt = 0;
+	TrayMenu* trayMenu = nullptr;
+
+	friend class TrayMenu;
 
 	// clang-format off
 	Q_OBJECT_BINDABLE_PROPERTY(SystemTrayItem, QString, bId, &SystemTrayItem::idChanged);

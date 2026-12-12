@@ -646,7 +646,14 @@ qsizetype VirtualDesktops::windowDesktopIndex(HWND hwnd) const {
 }
 
 bool VirtualDesktops::isWindowOnCurrent(HWND hwnd) const {
-	if (this->ext) return this->extOf.value(hwnd, this->mCurrent) == this->mCurrent;
+	if (this->ext) {
+		auto index = this->extOf.value(hwnd, -1);
+		if (index < 0) return true; // not in komorebi's model (a panel, a dialog): never hide it for this
+		auto monitor = this->extMonitorOf.value(hwnd, -1);
+		if (monitor < 0) return index == this->mCurrent;
+		// show it when the monitor it lives on shows it, not when the focused monitor sits on the same number
+		return index == this->extFocusedOf.value(monitor, int(this->mCurrent));
+	}
 	if (this->own) {
 		auto index = this->windowDesktopIndex(hwnd);
 		if (index <= -2) return !this->mShownSpecial.isEmpty() && this->specialName(index) == this->mShownSpecial;
@@ -702,7 +709,11 @@ bool VirtualDesktops::switchTo(qsizetype index) {
 		}
 
 		auto* last = this->ownLastFocus.value(index, nullptr);
-		if (last != nullptr && IsWindow(last) && this->ownOf.value(last, -2) == index) SetForegroundWindow(last);
+		// a bare SetForegroundWindow is refused while another app owns the input focus, which left the
+		// restored workspace's window behind the one that had it (a fullscreen game) until Task Manager
+		if (last != nullptr && IsWindow(last) && this->ownOf.value(last, -2) == index) {
+			forceForegroundWindow(last);
+		}
 
 		qCDebug(logDesktops) << "Workspace" << index + 1;
 		emit this->currentChanged();
@@ -822,9 +833,11 @@ bool VirtualDesktops::removeDesktop(qsizetype index, qsizetype fallback) {
 
 bool VirtualDesktops::moveWindow(HWND hwnd, qsizetype index) {
 	if (this->ext) {
-		// komorebic moves the focused window
-		if (hwnd != GetForegroundWindow() || index < 0) return false;
-		this->runKomorebic({"move-to-workspace", QString::number(index)});
+		// `komorebic move-to-workspace` only ever moves the focused window, and a panel is never it, so
+		// the move has to be addressed by handle; komorebi leaves a window it does not manage alone
+		if (hwnd == nullptr || index < 0) return false;
+		this->runKomorebic({"move-window-to-workspace", QString::number(reinterpret_cast<quintptr>(hwnd)),
+		                    QString::number(index)});
 		return true;
 	}
 	if (hwnd == nullptr || index < 0 || index >= this->count()) return false;
@@ -1149,6 +1162,8 @@ void VirtualDesktops::setKomorebi(const QString& dir, const QString& whkd, bool 
 			this->komorebiServer = nullptr;
 		}
 		this->extOf.clear();
+		this->extMonitorOf.clear();
+		this->extFocusedOf.clear();
 		this->refresh(true);
 		return;
 	}
@@ -1250,14 +1265,23 @@ void VirtualDesktops::komorebiState(const QByteArray& json) {
 	if (monitors.isEmpty()) return;
 
 	QHash<HWND, qsizetype> map;
-	for (const auto& monitorValue: monitors) {
-		auto workspaces = elementsOf(monitorValue.toObject().value("workspaces"));
+	// every monitor has its own workspace ring, so an index alone does not say which workspace a window is on: keep
+	// the monitor too (and which workspace each monitor shows), or a window on monitor B's desk 1 counted as desk 1
+	// of the focused monitor
+	QHash<HWND, int> monitorMap;
+	QHash<int, int> focusedOf;
+	for (auto m = 0; m < monitors.size(); m++) {
+		auto monitorValue = monitors.at(m).toObject();
+		auto ring = monitorValue.value("workspaces").toObject();
+		focusedOf.insert(m, ring.value("focused").toInt());
+		auto workspaces = elementsOf(monitorValue.value("workspaces"));
 		for (qsizetype i = 0; i < workspaces.size(); i++) {
 			auto ws = workspaces.at(i).toObject();
-			auto add = [&map, i](const QJsonArray& windows) {
+			auto add = [&map, &monitorMap, i, m](const QJsonArray& windows) {
 				for (const auto& w: windows) {
 					auto hwnd = reinterpret_cast<HWND>(static_cast<quintptr>(w.toObject().value("hwnd").toInteger())); // NOLINT
 					map.insert(hwnd, i);
+					monitorMap.insert(hwnd, m);
 				}
 			};
 			for (const auto& container: elementsOf(ws.value("containers"))) {
@@ -1282,11 +1306,13 @@ void VirtualDesktops::komorebiState(const QByteArray& json) {
 
 	auto listChanged = list.size() != this->mDesktops.size();
 	for (qsizetype i = 0; !listChanged && i < list.size(); i++) listChanged = list[i].name != this->mDesktops[i].name;
-	auto mapChanged = map != this->extOf;
+	auto mapChanged = map != this->extOf || monitorMap != this->extMonitorOf || focusedOf != this->extFocusedOf;
 	auto currentChanged = current != this->mCurrent;
 
 	this->mDesktops = list;
 	this->extOf = map;
+	this->extMonitorOf = monitorMap;
+	this->extFocusedOf = focusedOf;
 	this->mCurrent = current;
 	this->mCurrentId = ownGuid(current);
 
@@ -1334,7 +1360,7 @@ bool VirtualDesktops::toggleSpecial(const QString& name) {
 		if (!this->mShownSpecial.isEmpty()) setShown(this->mShownSpecial, false);
 		this->mShownSpecial = special;
 		if (!this->specials.contains(special)) this->specials.append(special);
-		if (auto* first = setShown(special, true)) SetForegroundWindow(first);
+		if (auto* first = setShown(special, true)) forceForegroundWindow(first);
 	}
 
 	emit this->currentChanged();

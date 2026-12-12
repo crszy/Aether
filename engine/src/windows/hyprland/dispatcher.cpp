@@ -537,6 +537,13 @@ void Dispatcher::dispatchClassic(const QString& name, const QString& args) {
 		this->setSubmap(args);
 	} else if (name == "togglespecialworkspace") {
 		this->toggleSpecial(args);
+	} else if (name == "removeworkspace") {
+		// Windows only: deletes virtual desktop N (1-based); its windows move to the one before it (or after, for 1)
+		auto* desktops = this->ipc->desktops();
+		bool ok = false;
+		auto index = static_cast<qsizetype>(args.trimmed().toLongLong(&ok)) - 1;
+		if (!ok || !desktops->removeDesktop(index, index == 0 ? 1 : index - 1))
+			qCWarning(logDispatch) << "removeworkspace" << args.trimmed() << "failed";
 	} else if (name == "cyclenext") {
 		auto words = args.split(' ', Qt::SkipEmptyParts);
 		this->cycleNext(!words.contains("prev"), words.contains("tiled"), words.contains("floating"));

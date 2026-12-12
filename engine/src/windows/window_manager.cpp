@@ -17,6 +17,7 @@
 #include "window_tracker.hpp"
 
 #include <dwmapi.h>
+#include <tlhelp32.h>
 
 namespace qs::windows {
 
@@ -361,9 +362,43 @@ QList<WindowManager*> gWindowManagers; // NOLINT (the QML singleton; one per eng
 
 bool WindowManager::fullscreenApp() { return gFullscreenApp; }
 
+// Aether game mode: while a game (any fullscreen app) has focus, Aether's own processes - this shell and the
+// window manager - run as EcoQoS: Windows gives them the most efficient clocks and cores and ignores their timer
+// resolution requests, leaving the fast cores to the game. Documented and reversible (SetProcessInformation,
+// ProcessPowerThrottling); set back to normal the moment the fullscreen app is gone. Only Aether's own processes.
+namespace {
+void setEcoQos(HANDLE process, bool eco) {
+	PROCESS_POWER_THROTTLING_STATE state {};
+	state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+	// eco: both mechanisms on; off: control mask cleared, so Windows decides again (its default heuristics)
+	state.StateMask = eco ? state.ControlMask : 0;
+	if (!eco) state.ControlMask = 0;
+	SetProcessInformation(process, ProcessPowerThrottling, &state, sizeof(state));
+}
+
+void setAetherEcoQos(bool eco) {
+	setEcoQos(GetCurrentProcess(), eco);
+	// the window manager (aetherwm.exe; older builds komorebi.exe from the fork)
+	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot == INVALID_HANDLE_VALUE) return;
+	PROCESSENTRY32W entry {};
+	entry.dwSize = sizeof(entry);
+	for (auto ok = Process32FirstW(snapshot, &entry); ok; ok = Process32NextW(snapshot, &entry)) {
+		if (_wcsicmp(entry.szExeFile, L"aetherwm.exe") != 0) continue;
+		if (HANDLE wm = OpenProcess(PROCESS_SET_INFORMATION, FALSE, entry.th32ProcessID)) {
+			setEcoQos(wm, eco);
+			CloseHandle(wm);
+		}
+	}
+	CloseHandle(snapshot);
+}
+} // namespace
+
 void WindowManager::setFullscreenApp(bool active) {
 	if (active == gFullscreenApp) return;
 	gFullscreenApp = active;
+	setAetherEcoQos(active);
 	for (auto* manager: gWindowManagers) emit manager->fullscreenAppChanged();
 }
 

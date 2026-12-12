@@ -188,6 +188,9 @@ private:
 		bool animating = false;   // sliding to `target` (see animate()); the verify loop leaves it alone meanwhile
 		qint32 growTries = 0;     // times its tile was grown to the app's minimum size (see giveUp())
 		bool syncTried = false;   // a sent (not posted) placement was tried once (see onDeadline())
+		qint64 born = 0;          // opened while the tiler ran (not found at start): first tile goes where the mouse is
+		bool spawn = false;       // its first placement pops out of `spawnAt` (Hyprland "popin")
+		QPoint spawnAt;
 	};
 
 	bool start();
@@ -288,7 +291,9 @@ private:
 		QRect to;
 		qint64 start = 0;
 	};
-	bool animate(Managed& m, const QRect& from);
+	bool animate(Managed& m, const QRect& from, bool spawn = false);
+	[[nodiscard]] TrackedWindow* tiledUnder(Layout* layout, const QPoint& point, TrackedWindow* self);
+	bool startingUp = false;
 	void animationTick();
 	void finishSlide(TrackedWindow* window);
 	[[nodiscard]] QRect slideFrame(const Slide& s, qint64 now) const;

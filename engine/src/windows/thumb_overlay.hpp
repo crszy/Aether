@@ -28,7 +28,9 @@ public:
 	// A window will glide from `from` to `to` (frame rectangles, physical pixels). Call before the real window is
 	// moved: the first call of an animation snapshots the whole desktop. Returns false if the overlay can't be used
 	// (the caller then just places the window).
-	bool add(HWND hwnd, const QRect& from, const QRect& to);
+	// fadeIn: a window that just opened - it also fades in (the launch "pop"). A window that was not on screen when
+	// the overlay came up (spamming a launch key) gets its thumbnail added on top.
+	bool add(HWND hwnd, const QRect& from, const QRect& to, bool fadeIn = false);
 
 	// progress 0..1 already eased (it may overshoot past 1 with an overshooting bezier)
 	void tick(double eased);
@@ -45,12 +47,13 @@ private:
 		QRect to;
 		QRect source; // frame inside the window (crops the invisible resize borders)
 		bool moving = false;
+		bool fade = false;
 	};
 
 	bool ensureWindow();
 	void snapshot();
 	bool registerThumb(HWND hwnd, Thumb& thumb);
-	void place(const Thumb& thumb, const QRect& rect) const;
+	void place(const Thumb& thumb, const QRect& rect, BYTE opacity = 255) const;
 
 	HWND overlay = nullptr;
 	QRect desktop;   // virtual screen, physical pixels

@@ -383,6 +383,8 @@ void TilingManager::setDefaultSplitRatio(double ratio) {
 	ratio = qBound(0.1, ratio, 1.9);
 	if (qFuzzyCompare(ratio, this->mDefaultSplitRatio)) return;
 	this->mDefaultSplitRatio = ratio;
+	// a dwindle split whose stored ratio is 0 is laid out from this one, so the windows using it must relayout
+	this->markAll();
 	emit this->defaultSplitRatioChanged();
 }
 
@@ -607,7 +609,9 @@ bool TilingManager::start() {
 
 	this->onScreensChanged();
 
+	this->startingUp = true;
 	for (auto* window: this->tracker->windows()) this->manage(window);
+	this->startingUp = false;
 
 	auto windows = this->tracker->windows();
 	std::stable_sort(windows.begin(), windows.end(), [](TrackedWindow* a, TrackedWindow* b) {
@@ -676,6 +680,7 @@ void TilingManager::manage(TrackedWindow* window) {
 	auto& m = this->managed[window];
 	m.window = window;
 	m.elevated = isMoreElevated(window->hwnd());
+	if (!this->startingUp) m.born = QDateTime::currentMSecsSinceEpoch();
 
 	if (m.elevated) {
 		qCDebug(logTiling) << "Window" << window->addressHex() << window->appId()
@@ -937,11 +942,28 @@ void TilingManager::syncWindow(TrackedWindow* window) {
 		return;
 	}
 
+	// a window that just opened (an app launched from a key, the launcher...) is tiled where the mouse is, like
+	// Hyprland: on the monitor under the cursor, splitting the tiled window under it, and it pops out of the cursor
+	auto firstTile = m.layout == nullptr && state == State::Tiled && m.born != 0
+	              && QDateTime::currentMSecsSinceEpoch() - m.born < 5000;
+	m.born = 0;
+
 	if (m.layout != nullptr) this->takeOut(m);
 
 	if (want != nullptr) {
 		auto cursor = cursorPos();
-		this->insertInto(m, want, nullptr, &cursor);
+		TrackedWindow* under = nullptr;
+		if (firstTile) {
+			auto point = POINT {cursor.x(), cursor.y()};
+			auto* screen = this->tracker->screenFor(MonitorFromPoint(point, MONITOR_DEFAULTTONULL));
+			if (screen != nullptr) {
+				if (auto* there = this->layoutAt(desktop, screen, true)) want = there;
+			}
+			under = this->tiledUnder(want, cursor, window);
+			m.spawn = true;
+			m.spawnAt = cursor;
+		}
+		this->insertInto(m, want, under, &cursor);
 	}
 }
 
@@ -984,6 +1006,16 @@ void TilingManager::insertInto(
 
 	this->markLayout(layout);
 	emit this->windowTilingChanged(window);
+}
+
+TrackedWindow* TilingManager::tiledUnder(Layout* layout, const QPoint& point, TrackedWindow* self) {
+	if (layout == nullptr) return nullptr;
+	for (auto id: layout->tree->ids()) {
+		auto* other = this->windowOf(id);
+		if (other == nullptr || other == self || layout->tree->isHidden(id)) continue;
+		if (layout->tree->box(id).contains(point)) return other;
+	}
+	return nullptr;
 }
 
 void TilingManager::takeOut(Managed& m) {
@@ -1105,7 +1137,10 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 		m.accepted = QRect();
 		m.corrections = 0;
 
-		if (frame == tile) m.verifying = false;
+		if (frame == tile) {
+			m.verifying = false;
+			m.spawn = false;
+		}
 		else this->send(m, frame);
 		return;
 	}
@@ -1133,7 +1168,18 @@ void TilingManager::place(Managed& m, const QRect& tile) {
 
 void TilingManager::send(Managed& m, const QRect& frame) {
 	// the animation runs on thumbnails (thumb_overlay.cpp); the real window is placed right away, once
-	if (m.corrections == 0) this->animate(m, frame);
+	if (m.corrections == 0) {
+		if (m.spawn && !m.target.isNull()) {
+			// launch "pop": grows out of the mouse to its tile while fading in
+			m.spawn = false;
+			auto from = QRect(0, 0, qMax(2, m.target.width() / 5), qMax(2, m.target.height() / 5));
+			from.moveCenter(m.spawnAt);
+			if (!this->animate(m, from, true)) this->animate(m, frame);
+		} else {
+			m.spawn = false;
+			this->animate(m, frame);
+		}
+	}
 	m.before = frame;
 	m.verifying = true;
 	m.wasHung = false;
@@ -2152,10 +2198,10 @@ bool TilingManager::resizeTiled(TrackedWindow* window, qint32 dx, qint32 dy) {
 
 	auto* layout = iter->second.layout;
 	auto dpr = layout->screen->devicePixelRatio();
-	if (layout->tree->resize(idOf(window), toPhysical(dx, dpr), toPhysical(dy, dpr))) {
-		this->markLayout(layout);
-	}
+	// the tree's answer decides whether the tile grew: giveUp() spends one of its two retries on a "true"
+	if (!layout->tree->resize(idOf(window), toPhysical(dx, dpr), toPhysical(dy, dpr))) return false;
 
+	this->markLayout(layout);
 	return true;
 }
 
@@ -2451,10 +2497,14 @@ QRect TilingManager::slideFrame(const Slide& s, qint64 now) const {
 	// changes once, in finishSlide().
 	auto x = lerp(s.from.left(), s.to.left());
 	auto y = lerp(s.from.top(), s.to.top());
+	// Tiling.setAnimation(..., resize = true): the thumbnail stretches with the slide. The default keeps the old size
+	// until finishSlide() so the real window is not resized every frame.
+	if (this->mAnimResize)
+		return QRect(x, y, qMax(1, lerp(s.from.width(), s.to.width())), qMax(1, lerp(s.from.height(), s.to.height())));
 	return QRect(x, y, s.from.width(), s.from.height());
 }
 
-bool TilingManager::animate(Managed& m, const QRect& from) {
+bool TilingManager::animate(Managed& m, const QRect& from, bool spawn) {
 	if (!this->mAnimEnabled || m.window == nullptr || m.window == this->dragging) return false;
 	// only what you can see slides; windows going to or coming from a parked spot just jump
 	if (m.offscreen || !onSomeScreen(from) || !onSomeScreen(m.target) || from == m.target) return false;
@@ -2468,8 +2518,10 @@ bool TilingManager::animate(Managed& m, const QRect& from) {
 	}
 	if (!this->thumbOverlay.active()) this->animStart = now;
 
-	if (!this->thumbOverlay.add(m.window->hwnd(), from, m.target)) return false;
+	if (!this->thumbOverlay.add(m.window->hwnd(), from, m.target, spawn)) return false;
 	this->slides[m.window] = Slide {from, m.target, this->animStart};
+	// so a tile change while the thumbnail is still sliding retargets the slide (place() has that branch)
+	m.animating = true;
 	if (!this->animTimer.isActive()) this->animTimer.start();
 	return true;
 }
@@ -2494,8 +2546,13 @@ void TilingManager::animationTick() {
 	auto p = qBound(0.0, double(now - this->animStart) / double(this->mAnimMs), 1.0);
 	if (p >= 1.0 || !this->thumbOverlay.active()) {
 		this->thumbOverlay.finish();
+		// the slides are over: put each window exactly on its tile and verify it (finishSlide was declared and defined
+		// but never called, so nothing ever cleared `animating` or ran the retarget branch in place())
+		auto sliding = this->slides;
 		this->slides.clear();
 		this->animTimer.stop();
+		for (auto it = sliding.cbegin(); it != sliding.cend(); ++it)
+			this->finishSlide(it->first);
 		return;
 	}
 	this->thumbOverlay.tick(bezierAt(this->mCurve, p));

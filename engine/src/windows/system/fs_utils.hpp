@@ -37,6 +37,24 @@ public:
 
 	Q_INVOKABLE static QString findExecutable(const QString& name);
 
+	/// True when a process with one of these exe names ("wallpaper64.exe", case-insensitive) runs in this session.
+	Q_INVOKABLE static bool processRunning(const QStringList& exeNames);
+
+	/// Every process for a system monitor: {pid, parent, name, threads, memory (private bytes), cpuTime (100 ns
+	/// units, kernel + user; diff two calls for CPU %), path, session}. Processes it may not open have memory 0.
+	Q_INVOKABLE static QVariantList processes();
+	/// {idle, kernel, user} system times in 100 ns units (kernel includes idle), {total, available} memory in bytes,
+	/// the logical CPU count. The shell's CPU / memory widgets sample this once a second.
+	Q_INVOKABLE static QVariantMap systemStats();
+	/// TerminateProcess; false when not allowed.
+	Q_INVOKABLE static bool endProcess(int pid);
+
+	/// Mouse and keyboard settings for a settings app: {mouseSpeed 1-20, swapButtons, acceleration, wheelLines,
+	/// doubleClickMs, keyDelay 0-3, keySpeed 0-31}
+	Q_INVOKABLE static QVariantMap inputSettings();
+	/// Sets one of those (saved for the user; no broadcast, so a hung app can't stall the caller).
+	Q_INVOKABLE static bool setInputSetting(const QString& name, int value);
+
 	Q_INVOKABLE static bool makePath(const QString& path);
 
 	Q_INVOKABLE static bool removeFile(const QString& path);

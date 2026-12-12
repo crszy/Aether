@@ -3,6 +3,8 @@
 
 #include <qt_windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
+#include <psapi.h>
 
 #include <qcoreapplication.h>
 #include <qdir.h>
@@ -156,6 +158,134 @@ QString FsUtils::findExecutable(const QString& name) {
 	if (local.isFile()) return local.absoluteFilePath();
 
 	return QStandardPaths::findExecutable(name);
+}
+
+bool FsUtils::processRunning(const QStringList& exeNames) {
+	if (exeNames.isEmpty()) return false;
+	auto* snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snap == INVALID_HANDLE_VALUE) return false;
+	DWORD session = 0;
+	ProcessIdToSessionId(GetCurrentProcessId(), &session);
+	PROCESSENTRY32W entry {};
+	entry.dwSize = sizeof(entry);
+	auto found = false;
+	for (auto ok = Process32FirstW(snap, &entry); ok && !found; ok = Process32NextW(snap, &entry)) {
+		auto name = QString::fromWCharArray(entry.szExeFile);
+		if (!exeNames.contains(name, Qt::CaseInsensitive)) continue;
+		DWORD theirs = 0;
+		found = ProcessIdToSessionId(entry.th32ProcessID, &theirs) && theirs == session;
+	}
+	CloseHandle(snap);
+	return found;
+}
+
+namespace {
+qulonglong fileTime(const FILETIME& t) { return (qulonglong(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+} // namespace
+
+QVariantList FsUtils::processes() {
+	QVariantList out;
+	auto* snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snap == INVALID_HANDLE_VALUE) return out;
+	PROCESSENTRY32W entry {};
+	entry.dwSize = sizeof(entry);
+	for (auto ok = Process32FirstW(snap, &entry); ok; ok = Process32NextW(snap, &entry)) {
+		QVariantMap p;
+		p[QStringLiteral("pid")] = int(entry.th32ProcessID);
+		p[QStringLiteral("parent")] = int(entry.th32ParentProcessID);
+		p[QStringLiteral("name")] = QString::fromWCharArray(entry.szExeFile);
+		p[QStringLiteral("threads")] = int(entry.cntThreads);
+		DWORD session = 0;
+		ProcessIdToSessionId(entry.th32ProcessID, &session);
+		p[QStringLiteral("session")] = int(session);
+		qulonglong memory = 0, cpu = 0;
+		QString path;
+		if (auto* h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID)) {
+			PROCESS_MEMORY_COUNTERS_EX pmc {};
+			if (K32GetProcessMemoryInfo(h, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
+				memory = pmc.PrivateUsage;
+			FILETIME created, exited, kernel, user;
+			if (GetProcessTimes(h, &created, &exited, &kernel, &user)) cpu = fileTime(kernel) + fileTime(user);
+			wchar_t buf[MAX_PATH * 2];
+			DWORD len = MAX_PATH * 2;
+			if (QueryFullProcessImageNameW(h, 0, buf, &len)) path = QString::fromWCharArray(buf, int(len)).replace('\\', '/');
+			CloseHandle(h);
+		}
+		p[QStringLiteral("memory")] = memory;
+		p[QStringLiteral("cpuTime")] = cpu;
+		p[QStringLiteral("path")] = path;
+		out << p;
+	}
+	CloseHandle(snap);
+	return out;
+}
+
+QVariantMap FsUtils::systemStats() {
+	QVariantMap out;
+	FILETIME idle, kernel, user;
+	if (GetSystemTimes(&idle, &kernel, &user)) {
+		out[QStringLiteral("idle")] = fileTime(idle);
+		out[QStringLiteral("kernel")] = fileTime(kernel);
+		out[QStringLiteral("user")] = fileTime(user);
+	}
+	MEMORYSTATUSEX mem {};
+	mem.dwLength = sizeof(mem);
+	if (GlobalMemoryStatusEx(&mem)) {
+		out[QStringLiteral("total")] = qulonglong(mem.ullTotalPhys);
+		out[QStringLiteral("available")] = qulonglong(mem.ullAvailPhys);
+		out[QStringLiteral("commitTotal")] = qulonglong(mem.ullTotalPageFile);
+		out[QStringLiteral("commitAvailable")] = qulonglong(mem.ullAvailPageFile);
+	}
+	SYSTEM_INFO info;
+	GetSystemInfo(&info);
+	out[QStringLiteral("cpus")] = int(info.dwNumberOfProcessors);
+	return out;
+}
+
+bool FsUtils::endProcess(int pid) {
+	auto* h = OpenProcess(PROCESS_TERMINATE, FALSE, DWORD(pid));
+	if (!h) return false;
+	auto ok = TerminateProcess(h, 1);
+	CloseHandle(h);
+	return ok;
+}
+
+QVariantMap FsUtils::inputSettings() {
+	QVariantMap out;
+	int speed = 10;
+	SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &speed, 0);
+	out[QStringLiteral("mouseSpeed")] = speed;
+	out[QStringLiteral("swapButtons")] = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+	int accel[3] = {0, 0, 0};
+	SystemParametersInfoW(SPI_GETMOUSE, 0, accel, 0);
+	out[QStringLiteral("acceleration")] = accel[2] != 0;
+	UINT lines = 3;
+	SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+	out[QStringLiteral("wheelLines")] = int(lines);
+	out[QStringLiteral("doubleClickMs")] = int(GetDoubleClickTime());
+	int delay = 1, rate = 31;
+	SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &delay, 0);
+	SystemParametersInfoW(SPI_GETKEYBOARDSPEED, 0, &rate, 0);
+	out[QStringLiteral("keyDelay")] = delay;
+	out[QStringLiteral("keySpeed")] = rate;
+	return out;
+}
+
+bool FsUtils::setInputSetting(const QString& name, int value) {
+	// SPIF_UPDATEINIFILE only: SPIF_SENDCHANGE broadcasts and waits on every top-level window (memory: hang-spi-broadcast)
+	constexpr UINT save = SPIF_UPDATEINIFILE;
+	if (name == QStringLiteral("mouseSpeed"))
+		return SystemParametersInfoW(SPI_SETMOUSESPEED, 0, reinterpret_cast<void*>(intptr_t(qBound(1, value, 20))), save);
+	if (name == QStringLiteral("swapButtons")) return SystemParametersInfoW(SPI_SETMOUSEBUTTONSWAP, value ? 1 : 0, nullptr, save);
+	if (name == QStringLiteral("acceleration")) {
+		int accel[3] = {6, 10, value ? 1 : 0};
+		return SystemParametersInfoW(SPI_SETMOUSE, 0, accel, save);
+	}
+	if (name == QStringLiteral("wheelLines")) return SystemParametersInfoW(SPI_SETWHEELSCROLLLINES, UINT(qBound(1, value, 20)), nullptr, save);
+	if (name == QStringLiteral("doubleClickMs")) return SystemParametersInfoW(SPI_SETDOUBLECLICKTIME, UINT(qBound(200, value, 900)), nullptr, save);
+	if (name == QStringLiteral("keyDelay")) return SystemParametersInfoW(SPI_SETKEYBOARDDELAY, UINT(qBound(0, value, 3)), nullptr, save);
+	if (name == QStringLiteral("keySpeed")) return SystemParametersInfoW(SPI_SETKEYBOARDSPEED, UINT(qBound(0, value, 31)), nullptr, save);
+	return false;
 }
 
 bool FsUtils::makePath(const QString& path) {

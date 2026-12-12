@@ -2362,7 +2362,9 @@ void WinPanelWindow::releaseForegroundForClose() {
 	if (next == nullptr) return;
 
 	qCDebug(logPanel) << "Handing keyboard focus from" << this << "to" << next << "as it closes";
-	SetForegroundWindow(next);
+	// a bare SetForegroundWindow is refused while another app owns the input focus; the app left behind
+	// (a fullscreen game) then only comes back through Task Manager. Same fallback as focus_grab.cpp.
+	if (!forceForegroundWindow(next)) qCDebug(logPanel) << "Could not hand keyboard focus to" << next;
 }
 
 WinPanelInterface::WinPanelInterface(QObject* parent)

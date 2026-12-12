@@ -87,7 +87,7 @@ bool ThumbOverlay::registerThumb(HWND hwnd, Thumb& thumb) {
 	return true;
 }
 
-void ThumbOverlay::place(const Thumb& thumb, const QRect& rect) const {
+void ThumbOverlay::place(const Thumb& thumb, const QRect& rect, BYTE opacity) const {
 	DWM_THUMBNAIL_PROPERTIES props {};
 	props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
 	              | DWM_TNP_SOURCECLIENTAREAONLY;
@@ -104,7 +104,7 @@ void ThumbOverlay::place(const Thumb& thumb, const QRect& rect) const {
 	    thumb.source.top() + thumb.source.height(),
 	};
 	props.fVisible = TRUE;
-	props.opacity = 255;
+	props.opacity = opacity;
 	props.fSourceClientAreaOnly = FALSE;
 	DwmUpdateThumbnailProperties(thumb.handle, &props);
 }
@@ -142,7 +142,7 @@ void ThumbOverlay::snapshot() {
 	}
 }
 
-bool ThumbOverlay::add(HWND hwnd, const QRect& from, const QRect& to) {
+bool ThumbOverlay::add(HWND hwnd, const QRect& from, const QRect& to, bool fadeIn) {
 	if (!this->shown) {
 		if (!this->ensureWindow()) return false;
 
@@ -171,11 +171,23 @@ bool ThumbOverlay::add(HWND hwnd, const QRect& from, const QRect& to) {
 	}
 
 	auto iter = this->thumbs.find(hwnd);
-	if (iter == this->thumbs.end()) return false;   // it was not visible when the animation began
+	if (iter == this->thumbs.end()) {
+		// not on screen when the overlay came up (it just opened): add it on top
+		if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+		QRect raw;
+		auto frame = frameOf(hwnd, raw);
+		if (frame.width() <= 1 || frame.height() <= 1) return false;
+		Thumb thumb;
+		thumb.source = QRect(frame.topLeft() - raw.topLeft(), frame.size());
+		if (!this->registerThumb(hwnd, thumb)) return false;
+		this->order.append(hwnd);
+		iter = this->thumbs.insert(hwnd, thumb);
+	}
 	iter->from = from;
 	iter->to = to;
 	iter->moving = true;
-	this->place(*iter, from);
+	iter->fade = fadeIn;
+	this->place(*iter, from, fadeIn ? 0 : 255);
 	return true;
 }
 
@@ -190,7 +202,8 @@ void ThumbOverlay::tick(double e) {
 		    qMax(1, lerp(thumb.from.width(), thumb.to.width())),
 		    qMax(1, lerp(thumb.from.height(), thumb.to.height()))
 		);
-		this->place(thumb, rect);
+		auto alpha = thumb.fade ? BYTE(std::lround(qBound(0.0, e * 1.8, 1.0) * 255)) : BYTE(255);
+		this->place(thumb, rect, alpha);
 	}
 }
 

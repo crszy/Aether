@@ -44,11 +44,98 @@ QPixmap TrayIconImage::requestPixmap(const QString& /*id*/, QSize* size, const Q
 	return pixmap;
 }
 
+namespace {
+
+DWORD ownerPid(HWND hwnd) {
+	DWORD pid = 0;
+	if (hwnd != nullptr) GetWindowThreadProcessId(hwnd, &pid);
+	return pid;
+}
+
+QString processPath(DWORD pid) {
+	auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (process == nullptr) return QString();
+
+	wchar_t path[MAX_PATH * 2] {};
+	DWORD size = MAX_PATH * 2;
+	auto ok = QueryFullProcessImageNameW(process, 0, path, &size) != 0;
+	CloseHandle(process);
+	return ok ? QString::fromWCharArray(path, static_cast<qsizetype>(size)) : QString();
+}
+
+} // namespace
+
+TrayMenu::TrayMenu(SystemTrayItem* item): QsMenuEntry(item) {
+	this->add(QStringLiteral("Open"), [item]() { item->activate(); });
+	this->add(QStringLiteral("App menu"), [item]() { item->sendDisplay(); }, [item]() {
+		return item->hasCallback();
+	});
+	this->add(QString(), nullptr);
+	this->add(QStringLiteral("Open file location"), [item]() { item->openFileLocation(); }, [item]() {
+		return !item->exePath.isEmpty() || ownerPid(item->hwnd) != 0;
+	});
+	this->add(QStringLiteral("End task"), [item]() { item->endTask(); }, [item]() {
+		return item->canEndTask();
+	});
+}
+
+void TrayMenu::add(const QString& text, std::function<void()> run, std::function<bool()> enabled) {
+	auto* entry = new TrayMenuEntry(this, text, std::move(enabled));
+	if (run) QObject::connect(entry, &qs::menu::QsMenuEntry::triggered, this, std::move(run));
+	this->model.insertObject(entry);
+}
+
 SystemTrayItem::SystemTrayItem(HWND hwnd, UINT uid, const QUuid& guid, QObject* parent)
     : QObject(parent)
     , hwnd(hwnd)
     , uid(uid)
-    , guid(guid) {}
+    , guid(guid) {
+	this->trayMenu = new TrayMenu(this);
+}
+
+bool SystemTrayItem::canEndTask() const {
+	auto pid = ownerPid(this->hwnd);
+	if (pid == 0 || pid == GetCurrentProcessId() || !this->ownerAlive()) return false;
+
+	// Explorer owns the clock, volume, network and battery icons; ending it takes the whole desktop down
+	auto path = processPath(pid);
+	if (path.isEmpty()) path = this->exePath;
+	return !path.endsWith(QStringLiteral("\\explorer.exe"), Qt::CaseInsensitive);
+}
+
+void SystemTrayItem::endTask() {
+	if (!this->canEndTask()) return;
+	auto pid = ownerPid(this->hwnd);
+
+	DWORD error = 0;
+	auto* process = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+	if (process == nullptr) {
+		error = GetLastError();
+	} else {
+		if (TerminateProcess(process, 1) == 0) error = GetLastError();
+		CloseHandle(process);
+	}
+
+	if (error == 0) {
+		qCInfo(logTrayItem) << "Ended" << this->bId.value() << "pid" << pid;
+		return;
+	}
+
+	// the app runs as administrator: let Windows ask before taskkill ends it
+	if (error == ERROR_ACCESS_DENIED) {
+		auto args = QStringLiteral("/PID %1 /F").arg(pid).toStdWString();
+		ShellExecuteW(nullptr, L"runas", L"taskkill.exe", args.c_str(), nullptr, SW_HIDE);
+	}
+}
+
+void SystemTrayItem::openFileLocation() const {
+	auto path = processPath(ownerPid(this->hwnd));
+	if (path.isEmpty()) path = this->exePath;
+	if (path.isEmpty()) return;
+
+	auto args = QStringLiteral("/select,\"%1\"").arg(path).toStdWString();
+	ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+}
 
 bool SystemTrayItem::matches(HWND hwnd, UINT uid, const QUuid& guid) const {
 	if (!guid.isNull() && guid == this->guid) return true;
@@ -216,11 +303,9 @@ void SystemTrayItem::sendActivate(bool doubleClick) {
 	if (this->version >= NOTIFYICON_VERSION) this->send(NIN_SELECT);
 }
 
-void SystemTrayItem::sendSecondaryActivate() {
-	this->allowForeground();
-	this->send(WM_MBUTTONDOWN);
-	this->send(WM_MBUTTONUP);
-}
+// Linux trays call this on middle click, but most shells (Caelestia, Noctalia, zenith...) bind it to right click.
+// Windows apps ignore a middle click on their icon, and right click is where their menu lives, so open that.
+void SystemTrayItem::sendSecondaryActivate() { this->sendDisplay(); }
 
 void SystemTrayItem::sendDisplay() {
 	this->allowForeground();

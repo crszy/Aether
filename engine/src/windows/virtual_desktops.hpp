@@ -165,6 +165,8 @@ private:
 	QTimer komorebiRetry;
 	QByteArray komorebiBuffer;
 	QHash<HWND, qsizetype> extOf;                  // window -> its workspace (on its monitor)
+	QHash<HWND, int> extMonitorOf;                  // window -> that monitor: every monitor has its own ring
+	QHash<int, int> extFocusedOf;                   // monitor -> the workspace it shows
 
 	mutable struct Accessor {
 		HMODULE module = nullptr;

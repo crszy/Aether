@@ -13,6 +13,7 @@
 #include <qregion.h>
 #include <qtimer.h>
 #include <qwindow.h>
+#include <shlobj.h>
 #include <windowsx.h>
 
 #include "desktop_drop.hpp"
@@ -29,6 +30,36 @@ constexpr UINT WM_QS_CURSOR_MOVED = WM_APP + 1;
 constexpr UINT WM_QS_BUTTON_PRESSED = WM_APP + 2;
 constexpr UINT WM_QS_HOOK_FAILED = WM_APP + 3;
 constexpr UINT WM_QS_MONITOR_CHANGED = WM_APP + 4;
+constexpr UINT WM_QS_DRAG_ENDED = WM_APP + 5;
+constexpr UINT_PTR DRAG_IMAGE_TIMER = 0x51D;
+constexpr UINT DRAG_IMAGE_SETTLE_MS = 400;
+
+// A drag that left the button: where it went down, and whether it travelled far enough to be a drag. Read and
+// written only on the hook thread.
+POINT gPressPoint {};
+bool gPressDown = false;
+bool gPressDragged = false;
+
+// Explorer's drag picture is drawn inside the process the cursor is over: Qt's drop targets show it through
+// IDropTargetHelper (one per process, owned by shell32). When a shell window under a drag is hidden or rebuilt
+// mid-drag, OLE revokes its target without a DragLeave, the helper never hears the drag ended, and the picture
+// stays frozen on screen until the shell exits. Once the buttons are up no drag can be running, so telling the
+// helper "the drag left" is always right then; with no picture shown it does nothing.
+void clearStaleDragImage() {
+	if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) return;
+
+	IDropTargetHelper* helper = nullptr;
+	auto hr = CoCreateInstance(
+	    CLSID_DragDropHelper,
+	    nullptr,
+	    CLSCTX_INPROC_SERVER,
+	    IID_IDropTargetHelper,
+	    reinterpret_cast<void**>(&helper) // NOLINT
+	);
+	if (FAILED(hr) || helper == nullptr) return;
+	helper->DragLeave();
+	helper->Release();
+}
 constexpr auto MESSAGE_WINDOW_CLASS = L"QuickshellInputMaskTracker";
 constexpr int CURSOR_INTERVAL_MS = 33;
 
@@ -522,6 +553,21 @@ LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM
 		if (SuperDragManager::onMouseHook(wParam, info)) return 1;
 		DesktopDropManager::onMouseHook(wParam, info);
 
+		if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN) {
+			gPressPoint = info->pt;
+			gPressDown = true;
+			gPressDragged = false;
+		} else if (wParam == WM_MOUSEMOVE && gPressDown && !gPressDragged) {
+			gPressDragged = std::abs(info->pt.x - gPressPoint.x) >= GetSystemMetrics(SM_CXDRAG)
+			             || std::abs(info->pt.y - gPressPoint.y) >= GetSystemMetrics(SM_CYDRAG);
+		} else if (wParam == WM_LBUTTONUP || wParam == WM_RBUTTONUP) {
+			if (gPressDown && gPressDragged) {
+				if (auto* target = hookTarget.load()) PostMessageW(target, WM_QS_DRAG_ENDED, 0, 0);
+			}
+			gPressDown = false;
+			gPressDragged = false;
+		}
+
 		auto button = wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN
 		           || wParam == WM_XBUTTONDOWN;
 
@@ -550,6 +596,18 @@ InputMaskTracker::messageWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 	if (msg == WM_QS_BUTTON_PRESSED) {
 		auto position = QPoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
 		InputMaskTracker::instance()->onButtonPressed(position, static_cast<quint32>(wParam));
+		return 0;
+	}
+
+	if (msg == WM_QS_DRAG_ENDED) {
+		// after OLE has finished delivering the drop (and any target has done its own cleanup)
+		SetTimer(hwnd, DRAG_IMAGE_TIMER, DRAG_IMAGE_SETTLE_MS, nullptr);
+		return 0;
+	}
+
+	if (msg == WM_TIMER && wParam == DRAG_IMAGE_TIMER) {
+		KillTimer(hwnd, DRAG_IMAGE_TIMER);
+		clearStaleDragImage();
 		return 0;
 	}
 

@@ -179,7 +179,12 @@ QStringList WindowsDesktopEntryBackend::shallowWatchPaths() {
 QList<ParsedDesktopEntryData> WindowsDesktopEntryBackend::scan() {
 	auto results = QList<ParsedDesktopEntryData>();
 
-	auto com = ComApartment(COINIT_MULTITHREADED);
+	// STA, not MTA: Qt's Windows file engine resolves every .lnk it stats with a QComHelper, which
+	// initializes COM as an apartment-threaded (OLE) apartment on this thread and warns when that
+	// fails. On an MTA scan thread each of the ~200 Start Menu shortcuts logged "Failed to initialize
+	// COM library" and resolved to nothing, on every rescan (#85). The shell namespace APIs want an
+	// STA anyway, so take the apartment Qt expects on this thread.
+	auto com = ComApartment(COINIT_APARTMENTTHREADED);
 	if (FAILED(com.hr) && com.hr != RPC_E_CHANGED_MODE) {
 		qCWarning(logAppsFolder) << "CoInitializeEx failed:" << Qt::hex << com.hr;
 		return results;

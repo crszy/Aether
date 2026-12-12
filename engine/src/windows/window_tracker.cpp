@@ -431,7 +431,13 @@ void TrackedWindow::fullscreenOn(QScreen* screen) {
 		    SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
 		);
 
+		// a window that was maximized before fullscreen comes back maximized: the style/rect above only
+		// give it the maximized rectangle, and IsZoomed() would report false, so the tiler would treat
+		// it as a normal floating window and the snap state would be lost
+		if (backup.maximized) ShowWindowAsync(this->mHwnd, SW_MAXIMIZE);
+
 		backup.active = false;
+		backup.maximized = false;
 		return;
 	}
 
@@ -441,6 +447,7 @@ void TrackedWindow::fullscreenOn(QScreen* screen) {
 	if (!backup.active) {
 		backup.style = GetWindowLongPtrW(this->mHwnd, GWL_STYLE);
 		GetWindowRect(this->mHwnd, &backup.rect);
+		backup.maximized = IsZoomed(this->mHwnd) != FALSE;
 		backup.active = true;
 	}
 

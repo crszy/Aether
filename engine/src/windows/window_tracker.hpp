@@ -108,6 +108,7 @@ private:
 
 	struct {
 		bool active = false;
+		bool maximized = false;
 		LONG_PTR style = 0;
 		RECT rect {};
 	} fullscreenBackup;
