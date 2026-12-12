@@ -192,5 +192,6 @@ ShellRoot {
     IdleInhibit {}
     NightLight {}    // night light for every look (Aether Settings > Windows settings > Display)
     KeySounds {}     // Ryoku's key sounds for every look (Aether Settings > Windows settings > Mouse & keyboard)
+    RyokuPalette {}  // ~/.cache/ryoku/colors.json from Aether's scheme + the palette bridge (Windows settings > Personalisation)
     // IdleMonitors: not on Windows (no IdleMonitor type; Windows handles idle lock/sleep)
 }

@@ -39,6 +39,9 @@ func watchPalette(path string, reload func() error) error {
 
 func watchPaletteContext(ctx context.Context, path string, reload func() error) error {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
+	if errors.Is(err, unix.ENOSYS) {
+		return aetherPollPalette(ctx, path, reload)
+	}
 	if err != nil {
 		return err
 	}

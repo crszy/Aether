@@ -589,6 +589,30 @@ PageScroll {
         }
     }
 
+    // ================= Palette bridge (Personalisation; daemons/RyokuPalette.qml runs it) =================
+    Column {
+        id: bridgeCol
+        visible: page.section === "personal"
+        width: parent.width
+        spacing: 8
+
+        readonly property string addons: Cae.WinSettings.packageDir ? Cae.WinSettings.packageDir + "/ryoku/share/palette-bridge" : ""
+
+        SectionTitle { text: "Colours in your apps"; sub: "Ryoku's palette bridge" }
+        ToggleRow {
+            label: "Share the wallpaper colours with apps"
+            desc: "Zen Browser and Spotify (Spicetify) recolour live from http://127.0.0.1:47616 once their add-on is installed"
+            checked: Cae.WinSettings.paletteBridge
+            onToggled: v => Cae.WinSettings.paletteBridge = v
+        }
+        ActionRow {
+            visible: Cae.WinSettings.paletteBridge && bridgeCol.addons !== ""
+            label: "App add-ons"
+            desc: "Zen: open ryoku-zen-palette-1.0.3.xpi from about:addons > Install Add-on From File. Spotify: add ryoku-wallpaper-colors.js as a Spicetify extension"
+            Btn { text: "Open folder"; sym: "folder_open"; variant: "outlined"; onClicked: Qt.openUrlExternally("file:///" + bridgeCol.addons) }
+        }
+    }
+
     // ================= Power =================
     Column {
         visible: page.section === "power"

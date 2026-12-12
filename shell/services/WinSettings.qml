@@ -95,6 +95,7 @@ Singleton {
     property alias keySoundProfile: adapter.keySoundProfile    // a folder under ryoku/share/keysounds or %LOCALAPPDATA%/Aether/ryoku/keysounds
     property alias keySoundVolume: adapter.keySoundVolume      // 0..1
     property alias keySoundRelease: adapter.keySoundRelease    // also a sound when the key comes up
+    property alias paletteBridge: adapter.paletteBridge        // Ryoku palette bridge: Zen, Spotify, Vesktop follow the colours (daemons/RyokuPalette.qml)
     // "off" | "liquid": Apple-style Liquid Glass (lens edges, rim light, light blur) on Aether's own panels,
     // drawn by Aether from the wallpaper behind them (components/LiquidGlass.qml). Other apps can't get it.
     property alias glass: adapter.glass
@@ -742,6 +743,7 @@ Singleton {
             property string keySoundProfile: "cherry-mx-brown"
             property real keySoundVolume: 0.6
             property bool keySoundRelease: true
+            property bool paletteBridge: false
             property string glass: "off"
             property bool radialMenu: false
             property string radialEffect: "shatter"
