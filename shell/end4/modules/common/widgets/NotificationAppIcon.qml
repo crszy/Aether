@@ -54,7 +54,11 @@ MaterialShape { // App icon
             id: appIconImage
             implicitSize: root.appIconSize
             asynchronous: true
-            source: Quickshell.iconPath(root.appIcon, "image-missing")
+            // "image-missing" is a Linux theme name: a Windows notification whose appIcon is not in
+            // the icon theme asked for "?fallback=image-missing" and logged a failed 30 px load every
+            // time. Ask for the icon without a fallback and use the bundled generic glyph instead.
+            source: Quickshell.iconPath(root.appIcon, true) || Quickshell.shellPath("assets/app-generic.svg")
+            onStatusChanged: if (status === Image.Error && source != Quickshell.shellPath("assets/app-generic.svg")) source = Quickshell.shellPath("assets/app-generic.svg")
         }
     }
     Loader {
@@ -91,7 +95,8 @@ MaterialShape { // App icon
                 sourceComponent: IconImage {
                     implicitSize: root.smallAppIconSize
                     asynchronous: true
-                    source: Quickshell.iconPath(root.appIcon, "image-missing")
+                    source: Quickshell.iconPath(root.appIcon, true) || Quickshell.shellPath("assets/app-generic.svg")
+                    onStatusChanged: if (status === Image.Error && source != Quickshell.shellPath("assets/app-generic.svg")) source = Quickshell.shellPath("assets/app-generic.svg")
                 }
             }
         }

@@ -21,7 +21,8 @@ Singleton {
 
     readonly property bool isWindows: Qt.platform.os === "windows"
     // Linux: gpu-screen-recorder through `caelestia record`. Windows (Aether): ffmpeg directly (see below).
-    readonly property bool supported: true
+    // The recording card is only offered when the program is really there: it used to appear and then fail on press.
+    readonly property bool supported: probe.ok
     // ffmpeg cannot pause a recording; the pause button is hidden on Windows
     readonly property bool canPause: !isWindows
 
@@ -61,6 +62,18 @@ Singleton {
         reloadableId: "recorder"
     }
 
+    QtObject {
+        id: probe
+        property bool ok: false
+    }
+    Process {
+        id: probeProc
+
+        command: root.isWindows ? ["where.exe", "ffmpeg"] : ["sh", "-c", "command -v gpu-screen-recorder >/dev/null 2>&1"]
+        Component.onCompleted: running = true
+        onExited: code => probe.ok = code === 0
+    }
+
     // ---- Windows: ffmpeg. Desktop Duplication (ddagrab, 60 fps) when the area is on a monitor of the first GPU,
     // GDI (gdigrab, 30 fps) otherwise; x264 on the CPU (works without a hardware encoder, eg. RX 6400).
     // Flags as Caelestia's: "r" = the focused window instead of the whole monitor, "s" = with the microphone.
@@ -70,6 +83,7 @@ Singleton {
         property var outputs: [] // [{idx, x, y, w, h}] from aether-outputs.ps1
         property string file
         property bool withAudio
+        property bool windowCapture
         property var pending: null // the ffmpeg command waiting for the folder
         property real startedAt: 0
         property bool stopping
@@ -117,8 +131,9 @@ Singleton {
             const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
             file = `${dir}\\recording_${stamp}.mp4`;
             withAudio = flags.includes("s");
+            windowCapture = flags.includes("r");
             const mic = withAudio ? (Audio.source?.description || Audio.source?.name || "") : "";
-            pending = command(area(flags.includes("r")), mic);
+            pending = command(area(windowCapture), mic);
             props.running = true;
             props.paused = false;
             props.elapsed = 0;
@@ -180,7 +195,8 @@ Singleton {
                 // the microphone could not be opened: record without it
                 console.warn("recorder: ffmpeg failed with the microphone, trying without:", ffErr.text);
                 win.withAudio = false;
-                win.launch(win.command(win.area(false), ""));
+                // keep the same capture area: a window capture must not become a whole-screen one on the retry
+                win.launch(win.command(win.area(win.windowCapture), ""));
                 return;
             }
             props.running = false;

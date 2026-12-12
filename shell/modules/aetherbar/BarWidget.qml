@@ -54,6 +54,9 @@ Loader {
         // your own widget: "user:<Name>" = ~/.config/caelestia/user/widgets/<Name>.qml (as in the other bars)
         if (/^user:[A-Za-z0-9][\w-]*$/.test(wid))
             return userC;
+        // an app of your own: "app:<id>" - drag one onto a bar zone in Settings > Rice (or write it in the rice file)
+        if (wid.indexOf("app:") === 0)
+            return appC;
         switch (wid) {
         case "logo": return logoC;
         case "workspaces": return wsC;
@@ -108,6 +111,37 @@ Loader {
             kind: "widgets"
             name: w.wid.slice(5)
             context: ({ vertical: w.vertical, screen: w.screen })
+        }
+    }
+
+    // ---- an app on the bar: "app:<id>" (app ids are the ones the launcher and dock use) ----
+    Component {
+        id: appC
+        Chip {
+            id: ac
+            barH: w.barH
+            vertical: w.vertical
+            pad: 7
+            readonly property string appId: w.wid.slice(4)
+            readonly property var entry: DesktopEntries.heuristicLookup(ac.appId)
+            onClicked: {
+                if (ac.entry)
+                    ac.entry.execute();
+                else
+                    Quickshell.execDetached([ac.appId]);
+            }
+            IconImage {
+                id: acIcon
+                width: Math.max(14, w.barH - 18)
+                height: width
+                visible: acIcon.status === Image.Ready
+                source: Quickshell.iconPath(ac.entry && ac.entry.icon ? ac.entry.icon : ac.appId, "application-x-executable")
+            }
+            // an icon Windows will not give us (some .exe entries have none) still needs a button, not a blank
+            Sym {
+                visible: acIcon.status !== Image.Ready
+                text: "apps"
+            }
         }
     }
 

@@ -45,6 +45,7 @@ ShellRoot {
         GuestHost; // Windows: runs a rice that lends parts (Mix & match "config:<name>") as a hidden second instance
         RyokuHost; // Windows: runs Ryoku (its own Quickshell instance) while Mix & match picks it
         ConfigParts;
+        RiceFile; // one file for the whole look (rice.conf): read + applied here so a rice is on at startup
         UserExt; // your own widgets, panels and launcher commands (~/.config/caelestia/user)
         BarLayout; // the one merged bar layout: loaded here so it is authoritative even if Settings is never opened
         HyprConf;

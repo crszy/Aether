@@ -28,7 +28,12 @@ Variants {
         property real t: openItem !== "" ? 1 : 0
         Behavior on t { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
         property string shownItem: ""
-        onOpenItemChanged: if (openItem !== "") shownItem = openItem
+        onOpenItemChanged: {
+            if (openItem !== "")
+                shownItem = openItem;
+            else
+                hoverArmed = false;   // the next open arms it again on the first hover
+        }
 
         screen: modelData
         visible: t > 0.01
@@ -42,9 +47,12 @@ Variants {
         WlrLayershell.keyboardFocus: openItem === "apps" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: panel }
 
-        // closes when the mouse has left the panel for a moment
+        // closes when the mouse has left the panel for a moment. Armed only once the pointer has been over it:
+        // a panel opened from the rail, a keybind or IPC is not under the pointer yet, so the timer would close
+        // it 1.4 s after it appeared.
+        property bool hoverArmed: false
         Timer {
-            running: win.openItem !== "" && !panelHover.hovered
+            running: win.openItem !== "" && win.hoverArmed && !panelHover.hovered
             interval: 1400
             onTriggered: win.cfg.railPanel = ""
         }
@@ -59,7 +67,10 @@ Variants {
             width: win.panelW
             height: win.panelH
             opacity: win.t
-            HoverHandler { id: panelHover }
+            HoverHandler {
+                id: panelHover
+                onHoveredChanged: if (hovered) win.hoverArmed = true
+            }
 
             Rectangle {
                 id: glass

@@ -27,6 +27,7 @@ Singleton {
     property int threads: 0
 
     property bool gpuChecked: false
+    property string gpuSource: ""   // "nvidia" | "counter" | "none" (declared here: the Timer below reads it)
     property bool hasGpu: false
     property int gpu: -1
     property real gpuMemUsed: 0     // GB
@@ -75,13 +76,14 @@ Singleton {
             } else if (root.gpuSource === "counter" && !winGpu.running) {
                 winGpu.running = true;
             }
-            if (root.cpuName === "" && !cpuProc.running && !root.cpuTried) {
-                root.cpuTried = true;
+            if (root.cpuName === "" && !cpuProc.running && root.cpuTries < 4) {
+                // a failed probe must not block the name for the whole session, but do not respawn PowerShell every tick
+                root.cpuTries++;
                 cpuProc.running = true;
             }
         }
     }
-    property bool cpuTried: false
+    property int cpuTries: 0
 
     Process {
         id: gpuProc
@@ -115,7 +117,6 @@ Singleton {
         }
     }
 
-    property string gpuSource: ""   // "nvidia" | "counter" | "none"
     function useCounters() {
         if (gpuSource === "nvidia" || gpuSource === "counter")
             return;

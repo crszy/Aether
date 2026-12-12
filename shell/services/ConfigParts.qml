@@ -145,6 +145,7 @@ Singleton {
             "Caelestia for Windows - where your config lives",
             "",
             `This folder (${w(root.dir)}):`,
+            "  rice.conf               START HERE: the whole look in one file (bar, dock, shells, colours) - or Settings > Rice",
             ...root.groups.map(g => `  ${g}.json`.padEnd(24) + `every "${g}" option with its current value - edit + save = applied at once`),
             "  windows.json            Windows-only options (taskbar, lock style, PIN, Settings window, notifications)",
             "  taskbar.json            the running-apps list on the bar (icons, badges, grouping, clicks)",

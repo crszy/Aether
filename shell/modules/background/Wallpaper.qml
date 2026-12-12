@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtMultimedia
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
@@ -21,7 +22,38 @@ Item {
     readonly property var mon: shellScreen ? Hypr.monitorFor(shellScreen) : null
     readonly property string own: AB.AetherBarConfig.perScreenWalls && mon ? AB.AetherBarConfig.screenWall(mon.name, mon.activeWorkspace?.id ?? Hypr.activeWsId) : ""
 
+    // A video wallpaper plays here, on the desktop layer, muted and looping. The still below stays for pictures
+    // (and for the moment before the video has its first frame).
+    readonly property string path: root.own !== "" && !Wallpapers.showPreview ? root.own : Wallpapers.current
+    readonly property bool video: /\.(mp4|webm|mkv|mov|avi|m4v|wmv|flv)$/i.test(root.path)
+    readonly property string videoUrl: {
+        const p = String(root.path || "").replace(/\\/g, "/");
+        return p === "" ? "" : "file:///" + p.replace(/^\/+/, "");
+    }
+
     Component.onCompleted: completed = true
+
+    Loader {
+        anchors.fill: parent
+        active: root.completed && root.video
+
+        sourceComponent: Item {
+            VideoOutput {
+                id: videoOut
+                anchors.fill: parent
+                fillMode: VideoOutput.PreserveAspectCrop
+            }
+            MediaPlayer {
+                id: videoPlayer
+                source: root.videoUrl
+                loops: MediaPlayer.Infinite
+                videoOutput: videoOut
+                audioOutput: AudioOutput { muted: true }
+                onSourceChanged: if (root.video) play()
+            }
+            Component.onCompleted: if (root.video) videoPlayer.play()
+        }
+    }
 
     Loader {
         asynchronous: true
@@ -93,6 +125,7 @@ Item {
         id: impl
 
         anchors.fill: parent
-        source: root.own !== "" && !Wallpapers.showPreview ? root.own : Wallpapers.current  // picker previews show everywhere
+        visible: !root.video
+        source: root.path  // picker previews show everywhere
     }
 }

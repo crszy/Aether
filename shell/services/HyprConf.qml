@@ -142,12 +142,26 @@ Singleton {
 
     function stripComment(line: string): string {
         let out = "";
+        let quote = "";
         for (let i = 0; i < line.length; i++) {
-            if (line[i] === "#") {
+            const ch = line[i];
+            // a # inside quotes is part of the value (`exec = echo "#hi"`), not the start of a comment
+            if (quote !== "") {
+                out += ch;
+                if (ch === quote)
+                    quote = "";
+                continue;
+            }
+            if (ch === '"' || ch === "'") {
+                quote = ch;
+                out += ch;
+                continue;
+            }
+            if (ch === "#") {
                 if (line[i + 1] === "#") { out += "#"; i++; continue; }
                 break;
             }
-            out += line[i];
+            out += ch;
         }
         return out;
     }
@@ -175,6 +189,11 @@ Singleton {
             }
             root.apply();
             root.reloaded();
+            // a save that arrived while this run was still going: re-read now that the process is free
+            if (root.luaPending) {
+                root.luaPending = false;
+                root.parse();
+            }
         }
     }
 
@@ -306,9 +325,15 @@ Singleton {
     }
 
     // returns false while hyprland.lua is still being read (apply() then runs when hyprlua.exe is done)
+    // a hyprland.lua re-read is in flight: `running = true` on a busy Process is ignored, so queue it instead
+    property bool luaPending: false
+
     function parse(): bool {
         if (readFile(luaPath) !== null) {
-            luaProc.running = false;
+            if (luaProc.running) {
+                root.luaPending = true;
+                return false;
+            }
             luaProc.command = [hyprluaExe.replace(/\//g, "\\"), luaPath.replace(/\//g, "\\")];
             luaProc.running = true;
             return false;
@@ -843,7 +868,8 @@ Singleton {
             ranOnce = true;
             for (const c of execOnce) run(c);
         }
-        for (const c of execAlways) run(c);
+        // execAlways runs from reload() only: Hyprland re-runs `exec` on a config reload, not when a
+        // keyword changes (every Settings write and `hyprctl keyword` calls apply())
     }
 
     function run(cmd: string): void {
@@ -853,6 +879,7 @@ Singleton {
     function reload(): void {
         if (parse()) {
             apply();
+            for (const c of execAlways) run(c);
             reloaded();
         }
     }
@@ -961,8 +988,18 @@ Singleton {
             done = true;
         }
         if (!done) {
-            if (parts.length) lines.push("", `${parts.join(":")} {`, `    ${leaf} = ${value}`, "}");
-            else lines.push(`${leaf} = ${value}`);
+            // one nested block per segment: "general:col { ... }" is not valid Hyprland syntax (the reload reports
+            // the line as a note and the setting is lost)
+            if (parts.length) {
+                lines.push("");
+                for (let i = 0; i < parts.length; i++)
+                    lines.push(`${"    ".repeat(i)}${parts[i]} {`);
+                lines.push(`${"    ".repeat(parts.length)}${leaf} = ${value}`);
+                for (let i = parts.length - 1; i >= 0; i--)
+                    lines.push(`${"    ".repeat(i)}}`);
+            } else {
+                lines.push(`${leaf} = ${value}`);
+            }
         }
         confFile.setText(lines.join("\n").replace(/\n*$/, "\n"));
     }

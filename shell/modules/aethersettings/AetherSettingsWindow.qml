@@ -19,6 +19,39 @@ FloatingWindow {
     property string startTab: ""
     property bool closing: false
 
+    // ── the full-screen rice studio ──
+    // Walking into the Rice tab grows this window out to the whole screen and hands the page all of the room. Done (or walking out of the tab) folds it back to the exact size and place it had.
+    property bool studio: false
+    property string riceKey: ""          // an option the search sent us to, for the page to reveal
+    readonly property var riceIndex: Cae.RiceFile.searchIndex()   // every option, for the search
+
+    // A FloatingWindow has no x/y of its own (the WM owns where it sits), but it is a real OS window that can go
+    // full screen - so the studio asks for the whole screen and gives it back, and the WM puts it exactly where
+    // it was. The loading pass covers the change, so nothing is ever seen half-grown.
+    function enterStudio(): void {
+        if (win.studio || !win.visible)
+            return;
+        win.studio = true;
+        win.maximized = true;
+        Sfx.play("page-next");
+    }
+    function leaveStudio(): void {
+        if (!win.studio)
+            return;
+        win.studio = false;
+        win.maximized = false;
+        Sfx.play("page-prev");
+    }
+    // the Rice tab is the studio, every other tab is the window
+    function syncStudio(): void {
+        if (win.cur && win.cur.page === "rice") {
+            if (!win.studio)
+                win.enterStudio();
+        } else if (win.studio) {
+            win.leaveStudio();
+        }
+    }
+
     // ── the Atlas opening / closing (atlas.js; the preview on Look > This panel runs the same timeline) ──
     // phase: open (splash card, then the card springs out into the window) | idle | close (fold to a circle)
     property string phase: "idle"
@@ -72,6 +105,7 @@ FloatingWindow {
     }
     property int curIdx: 0
     readonly property var cur: flat[curIdx] || flat[0]
+    onCurIdxChanged: Qt.callLater(win.syncStudio)
     readonly property var curGroup: Cat.groups[cur.groupIdx]
     // PageSlot reads these: which way the pages slide
     property int navX: 0
@@ -80,7 +114,37 @@ FloatingWindow {
     function pageLoaded() {}
 
     property string query: ""
-    readonly property var hits: query.length < 2 ? [] : flat.filter(t => t.words.indexOf(query.toLowerCase()) >= 0).slice(0, 8)
+    // Search finds two things: the page that covers it, and the option itself - every option in every store, by key,
+    // by part or by what it does. Picking an option walks to the Rice tab and scrolls that row into view.
+    readonly property var hits: {
+        const q = String(query).trim().toLowerCase();
+        if (q.length < 2)
+            return [];
+        const toks = q.split(/\s+/).filter(t => t.length > 0);
+        const ok = s => {
+            for (const t of toks)
+                if (s.indexOf(t) < 0)
+                    return false;
+            return true;
+        };
+        const out = [];
+        for (const t of flat) {
+            if (out.length >= 3)
+                break;
+            if (ok(t.words))
+                out.push({ kind: "page", name: t.name, groupName: t.groupName, group: t.group, tab: t.tab });
+        }
+        let n = 0;
+        for (const e of win.riceIndex) {
+            if (n >= 7)
+                break;
+            if (ok((e.k + " " + e.part + " " + e.about).toLowerCase())) {
+                out.push({ kind: "key", name: e.k, groupName: e.part, key: e.k, about: e.about });
+                n++;
+            }
+        }
+        return out;
+    }
 
     function show(i) {
         if (i < 0 || i >= flat.length || i === curIdx)
@@ -101,10 +165,16 @@ FloatingWindow {
     property bool picked: false
     function pick(t) {
         picked = true;
-        // Aether fix (Buffy): match by group+tab id. flat/hits are re-created bindings, so an object
-        // taken from a hit can miss (indexOf -> -1) and clicking the result would do nothing.
+        // match by group+tab id: flat/hits are rebuilt bindings, so comparing the object itself can miss
         if (!t)
             return;
+        if (t.kind === "key") {
+            win.riceKey = t.key;
+            const ri = flat.findIndex(x => x.page === "rice");
+            if (ri >= 0)
+                show(ri);
+            return;
+        }
         const i = flat.findIndex(x => x.group === t.group && x.tab === t.tab);
         if (i >= 0)
             show(i);
@@ -192,6 +262,10 @@ FloatingWindow {
     // Back, one step at a time: put a held bar widget back, then leave the search, then the section's first tab,
     // then home; on home (the main menu) it closes the window.
     function navBack() {
+        if (win.studio) {
+            win.leaveStudio();        // Esc folds the studio back to the window first
+            return;
+        }
         if (Cae.BarLayout.heldId !== "")
             Cae.BarLayout.cancelHeld();
         else if (query !== "" || search.text !== "") {
@@ -228,6 +302,7 @@ FloatingWindow {
         Qt.callLater(applyFrame);
         Qt.callLater(focusSearch);   // the window is created already visible, so onVisibleChanged never fires
         startOpen(false);
+        Qt.callLater(win.syncStudio);
     }
     Component.onDestruction: Prefs.shown = false
     onVisibleChanged: if (visible) {
@@ -282,7 +357,7 @@ FloatingWindow {
         anchors.fill: parent
         radius: Prefs.winRadius
         color: win.phase !== "idle" ? "transparent"
-            : Prefs.vsMenu ? "transparent" : win.bg
+            : frame.vs ? "transparent" : win.bg
         border.width: 1
         border.color: win.phase === "idle" ? (M3.atlas ? M3.edge : M3.alpha(M3.outlineVariant, 0.6)) : "transparent"
         opacity: win.g.bodyOp
@@ -294,7 +369,9 @@ FloatingWindow {
         readonly property int railW: 96
 
         // ── the fighting-game select screen (Prefs.vsMenu): VsBack under the pages, VsFront over them ──
-        readonly property bool vs: Prefs.vsMenu
+        // the select-screen menu is the window's own look; the rice studio takes the whole window, so it is off
+        // there (otherwise the studio would be squeezed into the select screen's right-hand column)
+        readonly property bool vs: Prefs.vsMenu && !win.studio
         readonly property real vsLeftW: Math.round(Math.max(300, width * 0.30))
         readonly property real vsPageX: vsLeftW + 40 + 56
         // depth: where the mouse is, -1..1 on both axes, eased so the layers float after it
@@ -456,7 +533,7 @@ FloatingWindow {
             headerX: frame.railW
             // its own switch, like the splash: Performance mode forces Reduce motion on. The VS menu draws its own
             // layers and only borrows the art index from it.
-            visible: Prefs.menuFx && !frame.vs
+            visible: Prefs.menuFx && !frame.vs && !win.studio   // the studio is its own bench, not the menu's art
             running: visible && win.visible && win.phase === "idle"
             page: win.curIdx
             group: win.cur.groupIdx
@@ -494,7 +571,7 @@ FloatingWindow {
         // rail
         Rectangle {
             id: rail
-            visible: !frame.vs
+            visible: !frame.vs && !win.studio
             width: frame.railW
             height: parent.height
             color: M3.alpha(M3.surfaceLow, 0.72)
@@ -616,7 +693,7 @@ FloatingWindow {
 
         // header
         T {
-            visible: !frame.vs
+            visible: !frame.vs && !win.studio
             x: frame.railW + 28
             y: 20
             transform: Translate { y: win.g.headOff }
@@ -628,7 +705,7 @@ FloatingWindow {
         }
         T {
             kind: "title"
-            visible: !frame.vs
+            visible: !frame.vs && !win.studio
             x: frame.railW + 28
             y: 38
             width: tryVs.x - x - 16
@@ -642,7 +719,7 @@ FloatingWindow {
         // the select screen is opt-in: one click (or F2) to try it
         Btn {
             id: tryVs
-            visible: !frame.vs
+            visible: !frame.vs && !win.studio
             x: search.x - width - 10
             y: 24
             text: "Try the select-screen menu"
@@ -652,12 +729,13 @@ FloatingWindow {
         }
         Field {
             id: search
+            visible: !win.studio
             x: closeBtn.x - width - 12
             y: 22
             width: Math.min(280, Math.max(170, frame.width * 0.27))
             height: 40
             radius: 20
-            placeholder: "Search settings"
+            placeholder: "Search settings and every option"
             transform: Translate { y: win.g.headOff }
             onTextChanged: { win.query = text; win.picked = false; }
             onAccepted: if (win.hits.length) win.pick(win.hits[0])
@@ -665,6 +743,7 @@ FloatingWindow {
 
         Rectangle {
             id: closeBtn
+            visible: !win.studio
             transform: Translate { y: win.g.headOff }
             x: frame.width - width - 18
             y: 22
@@ -695,7 +774,7 @@ FloatingWindow {
             y: 84
             width: frame.width - x - 20
             height: 44
-            visible: win.curGroup.tabs.length > 1 && !frame.vs
+            visible: win.curGroup.tabs.length > 1 && !frame.vs && !win.studio
             transform: Translate { y: win.g.headOff * 1.4 }
 
             // which tab is on: one pill slides under the labels, the underline follows it
@@ -785,13 +864,23 @@ FloatingWindow {
             }
         }
 
+        // the studio bench: one flat surface, so the page reads over any wallpaper
+        Rectangle {
+            visible: win.studio
+            x: 0
+            y: 0
+            width: frame.width
+            height: frame.height
+            color: M3.surface
+        }
+
         // pages
         Item {
             id: pagesHolder
-            x: frame.vs ? frame.vsPageX : frame.railW
-            y: frame.vs ? 190 : tabs.visible ? 136 : 92
-            width: frame.vs ? frame.width - x - 20 : frame.width - frame.railW
-            height: frame.vs ? frame.height - y - 52 : frame.height - y
+            x: frame.vs ? frame.vsPageX : win.studio ? 0 : frame.railW
+            y: frame.vs ? 190 : win.studio ? 0 : tabs.visible ? 136 : 92
+            width: frame.vs ? frame.width - x - 20 : win.studio ? frame.width : frame.width - frame.railW
+            height: frame.vs ? frame.height - y - 52 : win.studio ? frame.height : frame.height - y
             clip: true
             // VS: on a section change the page glides up into place and fades in
             property real slam: 0
@@ -813,10 +902,11 @@ FloatingWindow {
                     idx: index
                     cur: win.curIdx
                     nav: win
-                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "store" ? storeC : modelData.page === "yours" ? yoursC : modelData.page === "configs" ? configsC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : aboutC
+                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "rice" ? riceC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "store" ? storeC : modelData.page === "yours" ? yoursC : modelData.page === "configs" ? configsC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : aboutC
 
                     Component { id: pieceC; PiecePage { win: win; pieceId: slot.modelData.piece; query: slot.on ? win.query : "" } }
                     Component { id: homeC; HomePage { win: win } }
+                    Component { id: riceC; RicePage { win: win } } // Rice: the whole look, as a full-screen studio
                     Component { id: helperC; HelperPage { win: win } } // Helper (>aether <words>)
                     Component { id: looksC; LooksPage {} }
                     Component { id: mixC; MixPage { win: win } }
@@ -857,7 +947,21 @@ FloatingWindow {
         // (no overlay past the window edge any more: the generated shards and blobs it threw read as fake. VsFxOverlay
         // is kept in the folder but not loaded.)
 
-        // search results (pages); the open page also hides options that do not match
+        // the studio's way out: always in reach, whatever the page is scrolled to
+        Btn {
+            visible: win.studio
+            z: 70
+            anchors.right: parent.right
+            anchors.rightMargin: 26
+            anchors.top: parent.top
+            anchors.topMargin: 54
+            text: "Done"
+            sym: "check"
+            primary: true
+            onClicked: win.leaveStudio()
+        }
+
+        // search results (pages and options); the open page also hides options that do not match
         Rectangle {
             visible: win.hits.length > 0 && !win.picked
             x: search.x
@@ -882,17 +986,35 @@ FloatingWindow {
                         height: 44
                         color: hitArea.containsMouse ? M3.alpha(M3.ink, 0.08) : "transparent"
                         Column {
-                            x: 14
+                            x: 30
+                            width: parent.width - 44
                             anchors.verticalCenter: parent.verticalCenter
                             T {
                                 text: hit.modelData.name
                                 font.pixelSize: 13
+                                font.family: hit.modelData.kind === "key" ? "Cascadia Mono" : ""
+                                color: hit.modelData.kind === "key" ? M3.primary : M3.ink
+                                elide: Text.ElideRight
+                                width: parent.width
                             }
                             T {
-                                text: hit.modelData.groupName
+                                width: parent.width
+                                text: hit.modelData.kind === "key" && hit.modelData.about !== "" ? hit.modelData.groupName + " - " + hit.modelData.about : hit.modelData.groupName
                                 font.pixelSize: 11
                                 color: M3.inkDim
+                                elide: Text.ElideRight
                             }
+                        }
+                        // an option, rather than a page: its key in mono, the part it lives in under it
+                        Icon {
+                            visible: hit.modelData.kind === "key"
+                            anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "tune"
+                            glyph: "›"
+                            size: 15
+                            color: M3.primary
                         }
                         MouseArea {
                             id: hitArea

@@ -55,12 +55,14 @@ Variants {
         // sizes of the island for each mode (without the ears)
         readonly property real ear: 12
         readonly property real pillH: slot ? slot.h : Math.max(32, cfg.barHeight)
+        // the pill does not grow on hover: a hovered size that included the grown edge kept the pointer inside, so it
+        // could stay expanded after the pointer left (hover still shows in its colour)
         readonly property real targetW: mode === "open" ? Math.min(800, modelData.width - 60)
             : mode === "banner" ? 460
-            : (playing ? 360 : 170) + (hover.hovered ? 16 : 0)
+            : playing ? 360 : 170
         readonly property real targetH: mode === "open" ? Math.min(460, modelData.height - 80)
             : mode === "banner" ? 86
-            : pillH + (hover.hovered ? 3 : 0)
+            : pillH
         property real bw: targetW
         property real bh: targetH
         Behavior on bw { NumberAnimation { duration: 460; easing.type: Easing.OutBack; easing.overshoot: 0.9 } }
@@ -81,19 +83,18 @@ Variants {
         mask: Region { item: body }
 
         // ---- the banner: the newest notification, for a few seconds ----
-        property int seen: Notifs.list.length
+        // the newest notification is list[0] (Notifs prepends). Track that object, not the count: one closing and one
+        // arriving in the same tick leaves the count unchanged, and [n - 1] is the oldest entry
+        property var seenTop: Notifs.list[0] ?? null
         Connections {
             target: Notifs
             function onListChanged() {
-                const n = Notifs.list.length;
-                if (n > win.seen && win.cfg.notchBanner && !PersistentState.doNotDisturb && !win.open) {
-                    const last = Notifs.list[n - 1];
-                    if (last && !last.closed) {
-                        win.banner = last;
-                        bannerT.restart();
-                    }
+                const top = Notifs.list[0] ?? null;
+                if (top && top !== win.seenTop && !top.closed && win.cfg.notchBanner && !PersistentState.doNotDisturb && !win.open) {
+                    win.banner = top;
+                    bannerT.restart();
                 }
-                win.seen = n;
+                win.seenTop = top;
             }
         }
         Timer {

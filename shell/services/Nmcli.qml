@@ -28,7 +28,6 @@ Singleton {
     readonly property AccessPoint active: networks.find(n => n && n.active) ?? null
     readonly property list<string> savedConnections: savedConnectionSsids
     readonly property list<string> savedConnectionSsids: networks.filter(n => n && n.lastIpcObject && n.lastIpcObject.hasProfile).map(n => n.ssid)
-    property var savedConnectionSecurity: ({})
     property var pendingConnection: null
     property var wirelessDeviceDetails: null
     property var ethernetDeviceDetails: null

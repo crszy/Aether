@@ -69,14 +69,12 @@ Scope {
     property bool visualizerWasOn: false
     readonly property bool stopVisualizer: WinSettings.gameStopVisualizer
     onStopVisualizerChanged: {
-        {
-            if (root.stopVisualizer) {
-                root.visualizerWasOn = Win.AudioVisualizer.running;
-                Win.AudioVisualizer.running = false;
-            } else if (root.visualizerWasOn) {
-                Win.AudioVisualizer.running = true;
-                root.visualizerWasOn = false;
-            }
+        if (root.stopVisualizer) {
+            root.visualizerWasOn = Win.AudioVisualizer.running;
+            Win.AudioVisualizer.running = false;
+        } else if (root.visualizerWasOn) {
+            Win.AudioVisualizer.running = true;
+            root.visualizerWasOn = false;
         }
     }
 
@@ -248,10 +246,32 @@ Scope {
         target: Win.WindowManager
     }
 
+    // the values Game mode overwrote, as they were before it touched them (2026-12-09)
+    property var savedOptions: ({})
+
     function applyGameMode(): void {
         const options = (root.autoOn || WinSettings.gmManualSame) ? root.autoOptions : GlobalConfig.utilities.gameMode.options;
-        if (Object.keys(options).length > 0)
+        if (Object.keys(options).length > 0) {
+            // remember each option once, before the first write, so the way back needs no config reload
+            const saved = root.savedOptions;
+            for (const key in options) {
+                if (!(key in saved) && Hypr.options[key] !== undefined)
+                    saved[key] = Hypr.options[key];
+            }
+            root.savedOptions = saved;
             Hypr.extras.applyOptions(options);
+        }
+    }
+
+    // A config reload used to be the way back, and reloading re-ran every `exec` line and re-applied the rules
+    // to every window on each trip out of a game (alt-tab in and out of Overwatch did it on every switch)
+    function restoreGameModeOptions(): void {
+        const saved = root.savedOptions;
+        root.savedOptions = ({});
+        if (Object.keys(saved).length > 0)
+            Hypr.extras.applyOptions(saved);
+        else
+            Hypr.extras.message("reload"); // nothing remembered: re-read the config, as before
     }
 
     // on/off in quick succession (a fullscreen window flickering, a screenshot overlay) collapses into the last state:
@@ -288,7 +308,7 @@ Scope {
             if (GlobalConfig.utilities.toasts.gameModeChanged && WinSettings.gmToast && enableDisable && !root.autoOn)
                 Toaster.toast(Tr.tr("Game mode on"), root.summary(), "gamepad");
         } else if (enableDisable) {
-            Hypr.extras.message("reload");
+            root.restoreGameModeOptions();
             root.setDnd(false);
             root.restoreShells();
             root.runUserCmd(WinSettings.gmCmdOff);

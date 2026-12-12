@@ -133,6 +133,8 @@ Singleton {
             Quickshell.execDetached(["explorer.exe", "shell:RecycleBinFolder"]);
         else if (/^[a-z][a-z0-9+.-]+:/i.test(what) && !/^[a-z]:[\\/]/i.test(what))
             Qt.openUrlExternally(what);
+        else if (what.startsWith("\\\\"))
+            Qt.openUrlExternally("file://" + what.replace(/\\/g, "/"));   // UNC: keep the host
         else
             Qt.openUrlExternally("file:///" + what.replace(/\\/g, "/").replace(/^\/+/, ""));
         return true;

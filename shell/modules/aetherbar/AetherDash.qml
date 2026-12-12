@@ -1107,7 +1107,6 @@ Scope {
                     Component.onCompleted: inAnim.start()
                     ParallelAnimation {
                         id: inAnim
-                        PauseAnimation { duration: Math.min(wc.index, 16) * 28 }
                         SequentialAnimation {
                             PauseAnimation { duration: Math.min(wc.index, 16) * 28 }
                             ParallelAnimation {

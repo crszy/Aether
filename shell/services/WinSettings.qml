@@ -194,7 +194,9 @@ Singleton {
         weRescan();
     }
     function weCheckPick() {
-        const aw = Win.FsUtils.statPath(Quickshell.env("USERPROFILE") + "/.local/state/caelestia/wallpaper/path.txt");
+        // forward slashes throughout: the env var comes with backslashes on Windows
+        const home = String(Quickshell.env("USERPROFILE") || "").replace(/\\/g, "/");
+        const aw = Win.FsUtils.statPath(home + "/.local/state/caelestia/wallpaper/path.txt");
         weWanted = adapter.weLastPickAt > (aw && aw.mtimeMs ? aw.mtimeMs : 0);
     }
     // Without Explorer, Wallpaper Engine starts but never loads its wallpaper (black desktop): load it for it,
@@ -386,10 +388,12 @@ Singleton {
         || mixWallpaper === "noctalia" || mixDock === "noctalia" || widgetsOn("noctalia") || settingsStyle === "noctalia")
 
     // the other ported shells: loaded only while a part uses them
+    // (the mix fields are comma lists - "noctalia,dms" - so each one is split before the membership test)
     function uses(shell: string): bool {
         if (distroMode)
             return false;
-        return [mixBar, mixNotifs, mixOsd, mixLock, mixWallpaper, mixLauncher, mixDock, mixDesktopWidgets, settingsStyle].includes(shell);
+        return [mixBar, mixNotifs, mixOsd, mixLock, mixWallpaper, mixLauncher, mixDock, mixDesktopWidgets, settingsStyle]
+            .some(v => String(v ?? "").split(",").some(s => s.trim() === shell));
     }
     readonly property bool zenithAny: uses("zenith")
     readonly property bool serpAny: uses("serp")
@@ -671,8 +675,8 @@ Singleton {
             retryLoad.tries = 0;
             if (root.restoreGood()) return;
             if (err === FileViewError.FileNotFound) writeAdapter();   // first run: write the defaults once
+            root.loaded = true;   // loaded first: apply() returns immediately while it is false
             root.apply();
-            root.loaded = true;
         }
         // only save once the real file was read, so the defaults can never overwrite your settings
         onAdapterUpdated: if (root.loaded) writeAdapter()

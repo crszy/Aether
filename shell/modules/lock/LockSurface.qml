@@ -10,6 +10,7 @@ import Caelestia.State
 import qs.components
 import qs.services
 import qs.modules.userpanel
+import qs.modules.aetherbar as AB
 
 WlSessionLockSurface {
     id: root
@@ -226,7 +227,10 @@ WlSessionLockSurface {
         id: wallpaperBackground
 
         Visual {
-            source: Wallpapers.current ? "file:///" + Wallpapers.current.split("\\").join("/") : ""
+            // Aether: the lock screen can have a wallpaper of its own (rice: wall.lock), picture or video
+            readonly property string own: AB.AetherBarConfig.lockWall
+            source: own !== "" ? "file:///" + own.split("\\").join("/")
+                               : (Wallpapers.current ? "file:///" + Wallpapers.current.split("\\").join("/") : "")
             playing: PersistentState.wallpaperPlaying && !WinSettings.saving
         }
     }

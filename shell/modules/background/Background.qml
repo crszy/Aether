@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Caelestia.Config
+import Caelestia.Multimedia
 import qs.components
 import qs.components.containers
 import qs.services
@@ -57,6 +58,28 @@ Variants {
 
                 sourceComponent: Wallpaper {
                     shellScreen: win.modelData
+                }
+            }
+
+            // Aether: the launcher can have a wallpaper of its own (rice: wall.launcher). It fades in behind the
+            // launcher and out again when it closes, so the whole screen changes with the launcher.
+            Loader {
+                id: launcherWall
+
+                anchors.fill: parent
+                active: AB.AetherBarConfig.launcherWall !== ""
+                visible: opacity > 0
+                opacity: (ShellState.forScreen(win.modelData)?.launcher ?? false) ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: 220
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                sourceComponent: Visual {
+                    source: "file:///" + AB.AetherBarConfig.launcherWall.split("\\").join("/")
+                    playing: true
                 }
             }
 

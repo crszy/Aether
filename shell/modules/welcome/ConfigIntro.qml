@@ -91,6 +91,7 @@ LazyLoader {
 
             Repeater {
                 model: [
+                    { icon: "description", name: "Your rice (start here)", detail: "rice.conf - the whole look in one file: bar, dock, which shell draws what, colours. Edit + save = applied at once", path: `${Paths.config}/rice.conf` },
                     { icon: "dashboard_customize", name: "One file per part", detail: "bar.json, lock.json, launcher.json, notifs.json, dashboard.json ... (every option of that part) + README.txt", path: Paths.config, folder: true },
                     { icon: "desktop_windows", name: "Windows options", detail: "windows.json - taskbar, lock, PIN, Settings window, notifications", path: `${Paths.config}/windows.json` },
                     { icon: "view_agenda", name: "Taskbar apps", detail: "taskbar.json - icons, badges, grouping, clicks", path: `${Paths.config}/taskbar.json` },

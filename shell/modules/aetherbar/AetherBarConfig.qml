@@ -193,6 +193,10 @@ Singleton {
         adapter.deskWalls = l;
     }
     property alias baseWall: adapter.sharedWall  // the wallpaper of desktops that have none of their own (kept across restarts)
+    // Aether: a wallpaper of its own for a surface, so the launcher or the lock screen can show something else
+    // (rice: wall.launcher / wall.lock; "" = the desktop's own)
+    property alias launcherWall: adapter.launcherWall
+    property alias lockWall: adapter.lockWall
     function setAllWalls(path) {          // one wallpaper on every desktop of every monitor
         baseWall = String(path || "");
         adapter.deskWalls = [];
@@ -420,11 +424,18 @@ Singleton {
         l[j] = t;
         setZone(zoneName, l);
     }
+    // one key for a pinned app: case and the .desktop suffix do not matter (the dock passes entry.id, the lists in
+    // Settings hold the raw string, so an exact match could add a duplicate instead of unpinning)
+    function pinKey(id) {
+        return String(id ?? "").toLowerCase().replace(/\.desktop$/, "");
+    }
     function isPinned(id) {
-        return dockApps.indexOf(id) >= 0;
+        const k = pinKey(id);
+        return k !== "" && dockApps.some(a => pinKey(a) === k);
     }
     function togglePin(id) {
-        adapter.dockApps = isPinned(id) ? dockApps.filter(a => a !== id) : dockApps.concat([id]);
+        const k = pinKey(id);
+        adapter.dockApps = isPinned(id) ? dockApps.filter(a => pinKey(a) !== k) : dockApps.concat([String(id)]);
     }
     function resetLayout() {
         adapter.start = ["logo", "workspaces", "window"];
@@ -500,6 +511,8 @@ Singleton {
             property list<string> deskWalls: []
             property list<string> monWalls: []
             property string sharedWall: ""
+            property string launcherWall: ""
+            property string lockWall: ""
             property bool deskToast: false
             property bool barMenu: true
             property bool autoHide: false

@@ -38,7 +38,8 @@ Scope {
     }
 
     Component.onCompleted: {
-        if (cfg.deskWall(ws) === "" && cfg.monWall(mon) === "")
+        // actualCurrent is "" until Wallpapers has read its file: assigning then would wipe the shared wallpaper
+        if (cfg.deskWall(ws) === "" && cfg.monWall(mon) === "" && Wallpapers.actualCurrent !== "")
             cfg.baseWall = Wallpapers.actualCurrent;
         apply();
     }
@@ -57,7 +58,13 @@ Scope {
         target: Wallpapers
         function onActualCurrentChanged() {
             const w = Wallpapers.actualCurrent;
-            if (root.applying || root.norm(w) === root.norm(root.lastWant))
+            if (root.applying) {
+                // the wallpaper we asked for has arrived: drop the guard now, not when the 1500 ms fallback fires
+                if (root.norm(w) === root.norm(root.lastWant))
+                    root.applying = false;
+                return;
+            }
+            if (root.norm(w) === root.norm(root.lastWant))
                 return;
             if (root.cfg.deskWall(root.ws) !== "")
                 root.cfg.setDeskWall(root.ws, w);

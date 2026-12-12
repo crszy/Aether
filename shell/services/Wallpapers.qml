@@ -24,6 +24,13 @@ Searcher {
         return dir;
     }
 
+    // A video wallpaper: it has no picture to read colours from, so the colours you have stay as they are and
+    // the file path is written straight into path.txt (the background plays it - modules/background/Wallpaper.qml).
+    readonly property var videoExt: /\.(mp4|webm|mkv|mov|avi|m4v|wmv|flv)$/i
+    function isVideo(p: string): bool {
+        return root.videoExt.test(String(p || ""));
+    }
+
     property bool showPreview: false
     readonly property string current: showPreview ? previewPath : actualCurrent
     property string previewPath
@@ -67,7 +74,18 @@ Searcher {
         if (ahead)
             schemeWriter.setText(ahead);
         actualCurrent = path;
+        if (root.isVideo(path)) {
+            pathWriter.setText(String(path).replace(/\\/g, "/") + "\n");
+            return;   // nothing to sample colours from; the video keeps the scheme that is already on
+        }
         Quickshell.execDetached(["caelestia", "wallpaper", "-f", path, ...smartArg]);
+    }
+
+    FileView {
+        id: pathWriter
+
+        path: root.currentNamePath
+        printErrors: false
     }
 
     // ---------------- Aether: colours worked out ahead (for Alt+W next / Alt+Shift+W random) ----------------
@@ -102,7 +120,8 @@ Searcher {
             return;
         if (!root.nextRandom || root.norm(root.nextRandom) === root.norm(root.actualCurrent))
             root.nextRandom = root.pickRandom();
-        root.warmQueue = [root.nextPath(1), root.nextRandom, root.nextPath(2), root.nextPath(3)].filter((p, i, a) => p && a.indexOf(p) === i && !(root.norm(p) in root.schemeCache));
+        root.warmQueue = [root.nextPath(1), root.nextRandom, root.nextPath(2), root.nextPath(3)]
+            .filter((p, i, a) => p && a.indexOf(p) === i && !root.isVideo(p) && !(root.norm(p) in root.schemeCache));
         root.runWarm();
     }
 
@@ -250,6 +269,12 @@ Searcher {
         onFileChanged: reload()
         onLoaded: {
             let wall = text().trim();
+            // Aether: the saved wallpaper is not on this PC (deleted, moved, or path.txt came from another machine -
+            // common on a fresh install): a black desktop is never what someone means, so show the bundled picture
+            if (wall && typeof Win.FsUtils.statPath === "function" && !Win.FsUtils.statPath(wall)) {
+                wall = root.fallback;
+                Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
+            }
             if (!wall) {
                 wall = root.fallback;
                 Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
@@ -282,7 +307,6 @@ Searcher {
     // Aether: while Wallpaper Engine shows, the colours follow WE's wallpaper (its preview image) when the scheme is
     // "dynamic" - Aether's own wallpaper is hidden, so its colours would not match what is on screen
     function weScheme(): void {
-        console.info("[Wallpapers] WE colours:", WinSettings.weShown, Colours.scheme, WinSettings.wePreview);
         if (!WinSettings.weShown || !WinSettings.wePreview || Colours.scheme !== "dynamic")
             return;
         weSchemeProc.running = false;

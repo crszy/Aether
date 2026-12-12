@@ -577,7 +577,7 @@ FloatingWindow {
                                     onPicked: v => {
                                         const [w, h] = v.split("x").map(Number);
                                         const m = win.disp.modes.find(m => m.width === w && m.height === h);
-                                        const rates = m?.rates ?? [60];
+                                        const rates = m?.rates?.length ? m.rates : [60];
                                         const rate = rates.includes(win.disp.refreshRate) ? win.disp.refreshRate : Math.max(...rates);
                                         Win.Displays.setMode(win.disp.id, w, h, rate);
                                     }

@@ -219,7 +219,7 @@ PageScroll {
                 setCard(c.n, { state: "error", note: "Still reading the last list." });
             else {
                 ipcProc.n = c.n;
-                ipcProc.command = [Cae.WinSettings.packageDir + "/qs/qs.exe", "ipc", "-p", Quickshell.shellPath("shell.qml"), "show"];
+                ipcProc.command = [(Cae.WinSettings.packageDir ? Cae.WinSettings.packageDir + "/qs/qs.exe" : "qs"), "ipc", "-p", Quickshell.shellPath("shell.qml"), "show"];
                 ipcProc.running = true;
             }
         }

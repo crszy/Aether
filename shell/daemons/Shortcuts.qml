@@ -84,6 +84,12 @@ Scope {
         onPressed: {
             if (root.hasFullscreen)
                 return;
+            // Aether's own bar has its own dashboard (home / media / lyrics / walls / system); with it on screen
+            // Super+A opens that one instead of Caelestia's, which is not drawn while another bar is in use
+            if (!WinSettings.distroMode && WinSettings.mixBar === "aether") {
+                AB.AetherBarConfig.toggleDash("home");
+                return;
+            }
             const screenState = ShellState.forActive();
             screenState.dashboard = !screenState.dashboard;
         }

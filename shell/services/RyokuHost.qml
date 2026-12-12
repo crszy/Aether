@@ -35,6 +35,8 @@ Singleton {
         }
     }
     property bool pidsReady: false
+    // the retry timer re-arms the wallpaper socket by flipping this (assigning `connected` broke its binding)
+    property bool wantSocket: true
 
     function rememberPid(p: var): void {
         const id = Number(p && p.running ? p.processId : 0);
@@ -330,7 +332,9 @@ Singleton {
         id: wallTopic
 
         path: `${root.runDir}/ryogami.sock`
-        connected: ryogami.running
+        // keep this declarative: assigning `connected` from the retry timer broke the binding, so a stopped Ryogami
+        // was still believed connected and the next start never reconnected cleanly (wantSocket forces the retry)
+        connected: ryogami.running && root.wantSocket
         onConnectedChanged: if (connected) write("subscribe wallpaper\n")
         parser: SplitParser {
             onRead: line => {
@@ -351,6 +355,10 @@ Singleton {
         running: ryogami.running && !wallTopic.connected
         interval: 2000
         repeat: true
-        onTriggered: wallTopic.connected = true
+        onTriggered: {
+            // re-arm the binding for one event-loop turn instead of assigning connected (which would break it)
+            root.wantSocket = false;
+            Qt.callLater(() => root.wantSocket = true);
+        }
     }
 }

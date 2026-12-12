@@ -230,13 +230,27 @@ Singleton {
             return;
         const iface = active.interface;
         if (iface.length > 0) {
-            statsProc.command = ["sh", "-c", `cat /sys/class/net/${iface}/statistics/rx_bytes /sys/class/net/${iface}/statistics/tx_bytes 2>/dev/null`];
-            statsProc.running = true;
-            // Measure latency over the tunnel by binding the ping to the VPN
-            // interface (-I), so the result reflects the VPN path, not the LAN.
-            if (!pingProc.running) {
-                pingProc.command = ["sh", "-c", `ping -c1 -W2 -I ${iface} 1.1.1.1 2>/dev/null || ping -c1 -W2 1.1.1.1 2>/dev/null`];
-                pingProc.running = true;
+            if (Qt.platform.os === "windows") {
+                // Windows has no sysfs: the adapter whose name is the tunnel's own counters
+                const name = String(iface).replace(/'/g, "");
+                statsProc.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    `$n = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq '${name}' -or $_.InterfaceDescription -like '*${name}*' } | Select-Object -First 1;` +
+                    "if ($n) { $s = $n | Get-NetAdapterStatistics; $s.ReceivedBytes; $s.SentBytes }"];
+                statsProc.running = true;
+                if (!pingProc.running) {
+                    pingProc.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                        "(Test-Connection -ComputerName 1.1.1.1 -Count 1 -ErrorAction SilentlyContinue | Select-Object -First 1).ResponseTime"];
+                    pingProc.running = true;
+                }
+            } else {
+                statsProc.command = ["sh", "-c", `cat /sys/class/net/${iface}/statistics/rx_bytes /sys/class/net/${iface}/statistics/tx_bytes 2>/dev/null`];
+                statsProc.running = true;
+                // Measure latency over the tunnel by binding the ping to the VPN
+                // interface (-I), so the result reflects the VPN path, not the LAN.
+                if (!pingProc.running) {
+                    pingProc.command = ["sh", "-c", `ping -c1 -W2 -I ${iface} 1.1.1.1 2>/dev/null || ping -c1 -W2 1.1.1.1 2>/dev/null`];
+                    pingProc.running = true;
+                }
             }
         }
         if (active.serverCmd && serverLocation.length === 0)
@@ -785,7 +799,8 @@ Singleton {
 
         stdout: StdioCollector {
             onStreamFinished: {
-                const m = text.match(/time[=<]\s*([\d.]+)\s*ms/i);
+                // Windows' Test-Connection answers with the bare round-trip time
+                const m = text.match(/time[=<]\s*([\d.]+)\s*ms/i) ?? text.trim().match(/^(\d+)$/m);
                 if (m) {
                     root.pingMs = Math.round(parseFloat(m[1]));
                 } else if (root.connected) {

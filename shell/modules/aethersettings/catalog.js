@@ -64,6 +64,8 @@ var pieces = {
 // every tab carries a Material Symbols icon; the window draws it before the label when Prefs.tabIcons is on
 var groups = [
     { id: "home", name: "Home", icon: "home", tabs: [{ id: "home", name: "Home", icon: "home", page: "home" }] },
+    // one plain-text file for the whole look, the way a Hyprland conf or a YASB config works: edit, save, live
+    { id: "rice", name: "Rice", icon: "palette", tabs: [{ id: "rice", name: "Rice file", icon: "description", page: "rice" }] },
     // type what you want (or >aether <words> in a launcher): live preview, undo, export for an AI, import packs
     { id: "helper", name: "Helper", icon: "support_agent", tabs: [{ id: "helper", name: "Helper", icon: "support_agent", page: "helper" }] },
     { id: "shells", name: "Shells", icon: "auto_awesome", tabs: [{ id: "looks", name: "Looks", icon: "palette", page: "looks" }, { id: "mix", name: "Mix & match", icon: "join_inner", page: "mix" }] },

@@ -73,7 +73,8 @@ Singleton {
         // a launcher opened then would never be seen again. Run the call once the settle time is over.
         const wait = (root.readyAt[name] ?? 0) - Date.now();
         if (wait > 0) {
-            root.pending = root.pending.filter(p => p.name !== name || p.cmd[6] !== c[0]).concat([{ name, at: Date.now() + wait, cmd }]);
+            // cmd is [qs, ipc, -p, shell, call, target, function, ...]: dedupe on the target and function
+            root.pending = root.pending.filter(p => p.name !== name || p.cmd[5] !== c[0] || p.cmd[6] !== c[1]).concat([{ name, at: Date.now() + wait, cmd }]);
             pendingTimer.restart();
             return true;
         }

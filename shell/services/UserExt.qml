@@ -136,7 +136,7 @@ Singleton {
         if (c.set && typeof c.set === "object")
             for (const k of Object.keys(c.set))
                 if (k in WinSettings)
-                    WinSettings[k] = c.set[k];
+                    WinSettings.setKey(k, c.set[k]);   // setKey coerces a JSON value to the setting's real type
         if (Array.isArray(c.ipc) && c.ipc.length >= 2)
             WinSettings.ipc(String(c.ipc[0]), String(c.ipc[1]), c.ipc.slice(2).map(String));
         if (c.url)

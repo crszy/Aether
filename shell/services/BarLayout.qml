@@ -322,9 +322,7 @@ Singleton {
                 root.seed();
             }
         }
-        onLoadFailed: err => {
-            if (err === FileViewError.FileNotFound)
-                root.seed();
-        }
+        // seed on every read failure, not just a missing file: layout null leaves zoneItems() empty and every bar blank
+        onLoadFailed: root.seed()
     }
 }

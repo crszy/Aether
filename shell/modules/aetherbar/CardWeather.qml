@@ -114,7 +114,7 @@ Item {
                     id: hc
                     required property var modelData
                     required property int index
-                    width: (parent.width - 6 * (card.hours.length - 1)) / card.hours.length
+                    width: card.hours.length > 0 ? (parent.width - 6 * (card.hours.length - 1)) / card.hours.length : 0
                     height: 92
                     radius: 14
                     color: index === 0 ? Qt.alpha(AetherStyle.primary, 0.22) : card.tile

@@ -73,8 +73,9 @@ Singleton {
                     expireTimeout: n.expireTimeout,
                     urgency: n.urgency,
                     resident: n.resident,
-                    hasActionIcons: n.hasActionIcons,
-                    actions: n.actions
+                    hasActionIcons: n.hasActionIcons
+                    // actions are left out on purpose: their entries carry an `invoke` function, which JSON drops, so a
+                    // restored notification would render buttons that do nothing
                 }))))
     }
 
@@ -113,7 +114,17 @@ Singleton {
         printErrors: false
         path: `${Paths.state}/notifs.json`
         onLoaded: {
-            const data = JSON.parse(text());
+            // a truncated or hand-edited notifs.json must not throw here: loaded would stay false, the list would stay
+            // empty, and the save timer would then overwrite the file with that empty list
+            let data = null;
+            try { data = JSON.parse(text()); } catch (e) { data = null; }
+            if (!Array.isArray(data)) {
+                console.warn("notifs.json was corrupt, starting empty");
+                root.list = [];
+                root.loaded = true;
+                Qt.callLater(() => setText("[]"));
+                return;
+            }
             for (const notif of data) {
                 const properties = Object.assign({}, notif);
 
