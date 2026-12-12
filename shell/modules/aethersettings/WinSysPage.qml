@@ -46,8 +46,10 @@ PageScroll {
         page.sys = s;   // shows at once; the helper's answer confirms it
         run(["-Action", "set", "-Key", key, "-Value", String(value)]);
     }
+    // Settings app page, or its classic panel where the Settings app can't start (winsys.ps1 "open")
     function openWin(uri) {
-        Quickshell.execDetached(["explorer.exe", uri]);
+        page.sysError = "";
+        run(["-Action", "open", "-Key", uri]);
     }
 
     Process {
@@ -57,7 +59,9 @@ PageScroll {
                 const line = String(this.text || "").trim().split(/\r?\n/).pop();
                 try {
                     const j = JSON.parse(line);
-                    if (j.ok) {
+                    if (j.ok && j.opened !== undefined) {
+                        page.sysError = "";
+                    } else if (j.ok) {
                         if (!page.queue.length)
                             page.sys = j;   // a newer change is still queued: keep showing it
                         page.loadedSys = true;
@@ -78,7 +82,7 @@ PageScroll {
     readonly property var timeouts: [{ value: "1", label: "1 min" }, { value: "5", label: "5 min" }, { value: "10", label: "10 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" }, { value: "60", label: "1 h" }, { value: "0", label: "Never" }]
 
     T {
-        visible: page.usesHelper && page.sysError.length > 0
+        visible: page.sysError.length > 0
         width: parent.width
         text: page.sysError
         color: M3.error
@@ -159,9 +163,8 @@ PageScroll {
         SectionTitle { text: "More sound settings" }
         ActionRow {
             label: "Sound devices, formats, enhancements"
-            desc: "Windows' Sound control panel and Settings > Sound"
-            Btn { text: "Control panel"; sym: "open_in_new"; variant: "outlined"; onClicked: Quickshell.execDetached(["control.exe", "mmsys.cpl"]) }
-            Btn { text: "Settings"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:sound") }
+            desc: "Windows' Settings > Sound (or its Sound control panel)"
+            Btn { text: "Open"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:sound") }
         }
     }
 
@@ -455,9 +458,8 @@ PageScroll {
         SectionTitle { text: "More power settings" }
         ActionRow {
             label: "Power buttons, lid, battery saver"
-            desc: "Windows' Power Options and Settings > Power"
-            Btn { text: "Power Options"; sym: "open_in_new"; variant: "outlined"; onClicked: Quickshell.execDetached(["control.exe", "powercfg.cpl"]) }
-            Btn { text: "Settings"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:powersleep") }
+            desc: "Windows' Settings > Power (or Power Options)"
+            Btn { text: "Open"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:powersleep") }
         }
     }
 
@@ -522,7 +524,7 @@ PageScroll {
         width: parent.width
         spacing: 8
 
-        SectionTitle { text: "Everything else in Windows Settings"; sub: "These open the page in Windows' own Settings app" }
+        SectionTitle { text: "Everything else in Windows Settings"; sub: "Opens Windows' own page when Explorer is running; with Aether as your shell, use the tabs here" }
         Repeater {
             model: [
                 { label: "Bluetooth & devices", desc: "Pair headphones, controllers, printers", uri: "ms-settings:bluetooth" },

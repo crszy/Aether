@@ -96,6 +96,48 @@ function Get-All {
     }
 }
 
+# "open": a page of Windows' Settings app; when that app can't start (debloated Windows, the built-in
+# Administrator: 0x80040900), the classic panel that does the same job. Only pages from this list.
+$classic = @{
+    "ms-settings:sound" = @("rundll32.exe", "shell32.dll,Control_RunDLL mmsys.cpl"); "ms-settings:display" = @("rundll32.exe", "shell32.dll,Control_RunDLL desk.cpl")
+    "ms-settings:powersleep" = @("rundll32.exe", "shell32.dll,Control_RunDLL powercfg.cpl"); "ms-settings:devices-touchpad" = @("rundll32.exe", "shell32.dll,Control_RunDLL main.cpl")
+    "ms-settings:typing" = @("rundll32.exe", "shell32.dll,Control_RunDLL main.cpl,@1"); "ms-settings:network" = @("rundll32.exe", "shell32.dll,Control_RunDLL ncpa.cpl")
+    "ms-settings:appsfeatures" = @("rundll32.exe", "shell32.dll,Control_RunDLL appwiz.cpl"); "ms-settings:dateandtime" = @("rundll32.exe", "shell32.dll,Control_RunDLL timedate.cpl")
+    "ms-settings:easeofaccess" = @("rundll32.exe", "shell32.dll,Control_RunDLL access.cpl"); "ms-settings:signinoptions" = @("netplwiz.exe", "")
+    "ms-settings:startupapps" = @("taskmgr.exe", "/0 /startup"); "ms-settings:storagesense" = @("cleanmgr.exe", "")
+    "ms-settings:about" = @("msinfo32.exe", "")
+    "ms-settings:personalization" = $null; "ms-settings:defaultapps" = $null; "ms-settings:bluetooth" = $null
+    "ms-settings:notifications" = $null; "ms-settings:gaming-gamemode" = $null; "ms-settings:privacy" = $null; "ms-settings:windowsupdate" = $null
+}
+if ($Action -eq "open") {
+    if (-not $classic.ContainsKey($Key)) { [ordered]@{ ok = $false; error = "not a page Aether opens: $Key" } | ConvertTo-Json -Compress; exit }
+    # the Settings app needs a desktop shell (Explorer); with none registered its start fails only after ~60 s
+    Add-Type -Name Shell -Namespace AetherWin -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow();'
+    if ([AetherWin.Shell]::GetShellWindow() -ne [IntPtr]::Zero) {
+        try { Start-Process $Key -ErrorAction Stop; [ordered]@{ ok = $true; opened = $Key } | ConvertTo-Json -Compress; exit } catch { }
+    }
+    $c = $classic[$Key]
+    $noShell = "Windows' Settings app and its classic panels can't open while Aether is your desktop shell (they need Explorer). Use the tabs here."
+    if (-not $c) { [ordered]@{ ok = $false; error = $noShell } | ConvertTo-Json -Compress; exit }
+    try {
+        $p = if ($c[1]) { Start-Process $c[0] -ArgumentList $c[1] -PassThru -ErrorAction Stop } else { Start-Process $c[0] -PassThru -ErrorAction Stop }
+        $shown = $false
+        for ($i = 0; $i -lt 25 -and -not $shown -and -not $p.HasExited; $i++) {
+            Start-Sleep -Milliseconds 200
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne 0) { $shown = $true }
+        }
+        if ($shown) {
+            [ordered]@{ ok = $true; opened = "$($c[0]) $($c[1])".Trim() } | ConvertTo-Json -Compress
+        } else {
+            # no window after 5 s: the panel is stuck waiting for Explorer. Don't leave it behind.
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            [ordered]@{ ok = $false; error = $noShell } | ConvertTo-Json -Compress
+        }
+    } catch { [ordered]@{ ok = $false; error = "$($_.Exception.Message)" } | ConvertTo-Json -Compress }
+    exit
+}
+
 try {
     if ($Action -eq "set") {
         $b = On $Value
