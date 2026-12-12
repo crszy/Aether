@@ -100,7 +100,7 @@ FloatingWindow {
     // every tab of every group, in rail order; a PageSlot each
     readonly property var flat: {
         const out = [];
-        Cat.groups.forEach((g, gi) => g.tabs.forEach((t, ti) => out.push({ group: g.id, groupIdx: gi, groupName: g.name, tab: t.id, tabIdx: ti, name: t.name, page: t.page || "", piece: t.piece || "", words: (g.name + " " + t.name + " " + (t.piece && Cat.pieces[t.piece] ? Cat.pieces[t.piece].desc : "")).toLowerCase() })));
+        Cat.groups.forEach((g, gi) => g.tabs.forEach((t, ti) => out.push({ group: g.id, groupIdx: gi, groupName: g.name, tab: t.id, tabIdx: ti, name: t.name, page: t.page || "", piece: t.piece || "", section: t.section || "", words: (g.name + " " + t.name + " " + (t.words || "") + " " + (t.piece && Cat.pieces[t.piece] ? Cat.pieces[t.piece].desc : "")).toLowerCase() })));
         return out;
     }
     property int curIdx: 0
@@ -902,10 +902,11 @@ FloatingWindow {
                     idx: index
                     cur: win.curIdx
                     nav: win
-                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "rice" ? riceC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "store" ? storeC : modelData.page === "yours" ? yoursC : modelData.page === "configs" ? configsC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : aboutC
+                    page: modelData.piece ? pieceC : modelData.page === "home" ? homeC : modelData.page === "rice" ? riceC : modelData.page === "helper" ? helperC : modelData.page === "looks" ? looksC : modelData.page === "mix" ? mixC : modelData.page === "panel" ? panelC : modelData.page === "more" ? moreC : modelData.page === "store" ? storeC : modelData.page === "yours" ? yoursC : modelData.page === "configs" ? configsC : modelData.page === "serp" ? serpC : modelData.page === "aetherbar" ? aBarC : modelData.page === "aetherdock" ? aDockC : modelData.page === "aetherdash" ? aDashC : modelData.page === "dss" ? dssBarC : modelData.page === "dsswidgets" ? dssWidgetsC : modelData.page === "dssdock" ? dssDockC : modelData.page === "dsswm" ? wmC : modelData.page === "dsskeys" ? keysC : modelData.page === "dssmon" ? monC : modelData.page === "performance" ? perfC : modelData.page === "gamemode" ? gameC : modelData.page === "menu" ? menuC : modelData.page === "winsys" ? winsysC : aboutC
 
                     Component { id: pieceC; PiecePage { win: win; pieceId: slot.modelData.piece; query: slot.on ? win.query : "" } }
                     Component { id: homeC; HomePage { win: win } }
+                    Component { id: winsysC; WinSysPage { win: win; section: slot.modelData.section } } // Windows settings
                     Component { id: riceC; RicePage { win: win } } // Rice: the whole look, as a full-screen studio
                     Component { id: helperC; HelperPage { win: win } } // Helper (>aether <words>)
                     Component { id: looksC; LooksPage {} }

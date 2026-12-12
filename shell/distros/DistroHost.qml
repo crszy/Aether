@@ -22,9 +22,7 @@ Scope {
     property string settings: ""   // "" = closed, else the page to open
     // Digital Wellbeing counts screen time while the whole GNOME desktop is on (referencing it starts it)
     readonly property bool wellbeing: full && gnome && GnomeWellbeing.ready
-    // Night Light (Settings > Displays), only while the GNOME desktop is on; turning it off here hands the screen back
-    readonly property bool nightLight: full && gnome && Cae.WinSettings.loaded && Cae.WinSettings.distroNightLight
-    onNightLightChanged: nightLight ? Win.NightLight.enable(Cae.WinSettings.distroNightTemp) : Win.NightLight.disable()
+    // Night Light (Settings > Displays) is applied by daemons/NightLight.qml, for every look (same keys)
 
     function command(cmd: string): void {
         if (cmd === "overview")
@@ -48,10 +46,6 @@ Scope {
         target: Cae.WinSettings
         function onDistroCommand(cmd: string): void {
             root.command(cmd);
-        }
-        function onDistroNightTempChanged(): void {
-            if (root.nightLight)
-                Win.NightLight.enable(Cae.WinSettings.distroNightTemp);
         }
     }
 

@@ -190,5 +190,6 @@ ShellRoot {
     BatteryMonitor {}
     GameMode {}
     IdleInhibit {}
+    NightLight {}    // night light for every look (Aether Settings > Windows settings > Display)
     // IdleMonitors: not on Windows (no IdleMonitor type; Windows handles idle lock/sleep)
 }
