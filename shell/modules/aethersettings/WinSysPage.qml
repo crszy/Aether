@@ -9,8 +9,10 @@ pragma ComponentBehavior: Bound
 //    apps, which must never block the shell)
 // Everything else opens the matching page of Windows' own Settings app ("More").
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 import Quickshell.Windows as Win
 import Caelestia.Config
@@ -76,10 +78,153 @@ PageScroll {
         }
         onExited: page.next()
     }
-    Component.onCompleted: if (usesHelper) run(["-Action", "get"])
+    Component.onCompleted: {
+        if (usesHelper)
+            run(["-Action", "get"]);
+        picDebounce.start();
+    }
 
     function msLabel(v) { return v === 0 ? "Never" : v < 60 ? v + " min" : (v / 60) + " h"; }
     readonly property var timeouts: [{ value: "1", label: "1 min" }, { value: "5", label: "5 min" }, { value: "10", label: "10 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" }, { value: "60", label: "1 h" }, { value: "0", label: "Never" }]
+
+    // ---------------- device pictures (devpics.ps1, its own process: a download never holds up a setting) ----------------
+    // label -> photo path; a device without one (built-in, virtual, not on Wikimedia Commons) shows its Linux icon
+    property var pics: ({})
+    property var picAsked: ({})
+    property bool picAgain: false
+    function devLabel(n) { return n ? (n.description || n.name || "") : ""; }
+    function devIcon(label, input) {
+        const l = label.toLowerCase();
+        const f = /headset|hands-free/.test(l) ? "audio-headset" : input ? "audio-input-microphone"
+            : /headphone|earphone|earbud|buds|airpods/.test(l) ? "audio-headphones" : "audio-speakers";
+        return Quickshell.shellPath("assets/devices/" + f + "-symbolic.svg");
+    }
+    function utf8b64(s) {
+        return Qt.btoa(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16))));
+    }
+    function askPics() {
+        if (page.section !== "sound" || !Prefs.devicePhotos)
+            return;
+        if (picProc.running) {
+            page.picAgain = true;
+            return;
+        }
+        const want = [];
+        const lists = [Cae.Audio.sinks, Cae.Audio.sources];   // list<PwNode>: walked by index, not Array methods
+        for (let k = 0; k < lists.length; k++) {
+            const ls = lists[k];
+            for (let i = 0; ls && i < ls.length; i++) {
+                const l = devLabel(ls[i]);
+                if (l && !page.picAsked[l] && want.indexOf(l) < 0)
+                    want.push(l);
+            }
+        }
+        if (!want.length)
+            return;
+        const a = Object.assign({}, page.picAsked);
+        for (let i = 0; i < want.length; i++)
+            a[want[i]] = true;
+        page.picAsked = a;
+        picProc.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
+            Quickshell.shellPath("modules/aethersettings/devpics.ps1"), "-Names", utf8b64(JSON.stringify(want))];
+        picProc.running = true;
+    }
+    Timer {
+        id: picDebounce
+        interval: 400
+        onTriggered: page.askPics()
+    }
+    Connections {
+        target: Cae.Audio
+        function onSinksChanged() { picDebounce.restart(); }
+        function onSourcesChanged() { picDebounce.restart(); }
+    }
+    Connections {
+        target: Prefs
+        function onDevicePhotosChanged() { picDebounce.restart(); }
+    }
+    Process {
+        id: picProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const j = JSON.parse(String(this.text || "").trim().split(/\r?\n/).pop());
+                    if (j.ok && j.pics) {
+                        const p = Object.assign({}, page.pics);
+                        for (const k in j.pics)
+                            if (j.pics[k])
+                                p[k] = j.pics[k];
+                        page.pics = p;
+                    }
+                } catch (e) {}
+            }
+        }
+        onExited: if (page.picAgain) {
+            page.picAgain = false;
+            page.askPics();
+        }
+    }
+
+    // A speaker/mic row: its photo (or Linux icon) on the left, the switch on the right
+    component DeviceRow: SettingRow {
+        id: dr
+        property string pic: ""
+        property url icon
+        property bool checked: false
+        signal toggled(bool value)
+        reserved: 96
+        lead: 54
+
+        Rectangle {
+            id: tile
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 46
+            height: 46
+            radius: 12
+            color: photo.status === Image.Ready ? "#ffffff" : M3.secondaryContainer
+            Behavior on color { ColorAnimation { duration: 200 } }
+
+            ClippingRectangle {
+                anchors.fill: parent
+                radius: tile.radius
+                color: "transparent"
+                Image {
+                    id: photo
+                    anchors.fill: parent
+                    source: dr.pic.length && Prefs.devicePhotos ? "file:///" + dr.pic : ""
+                    fillMode: Image.PreserveAspectCrop
+                    sourceSize: Qt.size(128, 128)
+                    asynchronous: true
+                    smooth: true
+                    mipmap: true
+                    opacity: status === Image.Ready ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 260 } }
+                }
+            }
+            Image {
+                anchors.centerIn: parent
+                width: 24
+                height: 24
+                sourceSize: Qt.size(48, 48)
+                source: dr.icon
+                visible: photo.status !== Image.Ready
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    brightness: 1
+                    colorization: 1
+                    colorizationColor: M3.inkSecondaryC
+                }
+            }
+        }
+        Tog {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            checked: dr.checked
+            onToggled: function(v) { dr.toggled(v) }
+        }
+    }
 
     T {
         visible: page.sysError.length > 0
@@ -116,9 +261,11 @@ PageScroll {
         }
         Repeater {
             model: Cae.Audio.sinks
-            ToggleRow {
+            DeviceRow {
                 required property PwNode modelData
-                label: modelData.description || modelData.name
+                label: page.devLabel(modelData)
+                pic: page.pics[label] || ""
+                icon: page.devIcon(label, false)
                 desc: Cae.Audio.sink === modelData ? "Playing here" : "Click to play sound here"
                 checked: Cae.Audio.sink === modelData
                 onToggled: v => { if (v) Cae.Audio.setAudioSink(modelData); }
@@ -139,13 +286,21 @@ PageScroll {
         }
         Repeater {
             model: Cae.Audio.sources
-            ToggleRow {
+            DeviceRow {
                 required property PwNode modelData
-                label: modelData.description || modelData.name
+                label: page.devLabel(modelData)
+                pic: page.pics[label] || ""
+                icon: page.devIcon(label, true)
                 desc: Cae.Audio.source === modelData ? "Listening here" : "Click to use this microphone"
                 checked: Cae.Audio.source === modelData
                 onToggled: v => { if (v) Cae.Audio.setAudioSource(modelData); }
             }
+        }
+        ToggleRow {
+            label: "Device photos"
+            desc: "Looks up a photo of your headset or mic on Wikimedia Commons; off shows icons only"
+            checked: Prefs.devicePhotos
+            onToggled: v => Prefs.setDevicePhotos(v)
         }
 
         SectionTitle { text: "Volume mixer"; sub: Cae.Audio.streams.length ? "Apps playing sound right now" : "No app is playing sound right now" }

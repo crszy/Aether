@@ -30,6 +30,7 @@ Singleton {
     property bool sfx: true
     property bool expert: false   // false: Simple (the in-use shell first, no file paths); true: every option
     property int sfxVolume: 45
+    property bool devicePhotos: true      // Windows > Sound: photos of your headset/mic from Wikimedia Commons (devpics.ps1)
     // panel look: your own video behind the pages and a glass surface over it, icons in the tabs
     property bool glass: false
     property real glassTint: 0.72        // 0.15 = nearly see-through, 0.95 = nearly solid
@@ -101,6 +102,7 @@ Singleton {
     function setExpert(v) { expert = v; save("expert", v) }
     function setSfx(v) { sfx = v; save("sfx", v) }
     function setSfxVolume(v) { sfxVolume = clamp(Math.round(v), 0, 100); save("sfxVolume", sfxVolume) }
+    function setDevicePhotos(v) { devicePhotos = v; save("devicePhotos", v) }
     function setGlass(v) { glass = v; save("glass", v) }
     function setGlassTint(v) { glassTint = clamp(Math.round(v * 20) / 20, 0.15, 0.95); save("glassTint", glassTint) }
     function setBgVideo(v) {
@@ -192,6 +194,7 @@ Singleton {
         sfx = j.sfx !== false;
         expert = j.expert === true;
         sfxVolume = num(j, "sfxVolume", 0, 100, 45);
+        devicePhotos = j.devicePhotos !== false;
         glass = j.glass === true;
         glassTint = num(j, "glassTint", 0.15, 0.95, 0.72);
         bgVideo = typeof j.bgVideo === "string" ? j.bgVideo : "";

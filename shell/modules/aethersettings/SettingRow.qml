@@ -8,7 +8,8 @@ Rectangle {
     property string label: ""
     property string desc: ""
     property real reserved: 0
-    readonly property real textW: Math.max(40, width - 36 - reserved)
+    property real lead: 0          // room on the left for a picture (WinSysPage DeviceRow)
+    readonly property real textW: Math.max(40, width - 36 - reserved - lead)
     width: parent ? parent.width : 400
     height: desc.length > 0 ? 68 : 56
     radius: M3.rM
@@ -18,7 +19,7 @@ Rectangle {
 
     Column {
         anchors.left: parent.left
-        anchors.leftMargin: 18
+        anchors.leftMargin: 18 + row.lead
         anchors.verticalCenter: parent.verticalCenter
         spacing: 3
         T { text: row.label; font.pixelSize: 14; font.weight: Font.Medium; width: Math.min(implicitWidth, row.textW); elide: Text.ElideRight }
