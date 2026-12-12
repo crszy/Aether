@@ -144,9 +144,18 @@ Column {
         }
 
         ToggleRow {
+            label: "Win+L opens this lock"
+            desc: "Windows' own lock screen never shows: Win+L locks with this one. Ctrl+Alt+Del loses its Lock entry while this is on."
+            checked: Cae.WinSettings.lockReplaceWinL === true
+            onToggled: function(v) { Cae.WinSettings.lockReplaceWinL = v }
+        }
+
+        ToggleRow {
             label: "Lock Windows too"
-            desc: "Locking here also locks Windows: you sign in to Windows first, then this lock. Win+L still shows only the Windows one."
-            checked: Cae.WinSettings.lockWindowsToo === true
+            desc: Cae.WinSettings.lockReplaceWinL === true
+                ? "Off while Win+L opens this lock: only this one shows."
+                : "Locking here also locks Windows: you sign in to Windows first, then this lock. Win+L still shows only the Windows one."
+            checked: Cae.WinSettings.lockWindowsToo === true && Cae.WinSettings.lockReplaceWinL !== true
             onToggled: function(v) { Cae.WinSettings.lockWindowsToo = v }
         }
     }

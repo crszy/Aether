@@ -11,6 +11,7 @@
     {"keys": "Super+Shift+W", "action": "global", "name": "caelestia:wallpicker"},
     {"keys": "Super+Escape", "action": "global", "name": "caelestia:session"},
     {"keys": "Super+Shift+L", "action": "global", "name": "caelestia:lock"},
+    {"keys": "Super+L", "action": "global", "name": "caelestia:winl"},
     {"keys": "Alt+Tab", "action": "global", "name": "caelestia:switcher"},
     {"keys": "Alt+Shift+Tab", "action": "global", "name": "caelestia:switcherBack"},
     {"keys": "Super+Tab", "action": "global", "name": "caelestia:taskview"},

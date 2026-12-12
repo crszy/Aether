@@ -526,6 +526,17 @@ static void runUpdater(const wchar_t* arg) {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
 }
 
+// Settings > Lock "Win+L opens this lock" sets Windows' DisableLockWorkstation policy (shell/modules/lock/Lock.qml)
+// and marks it as Aether's. With no shell to answer Win+L it is lifted, so Win+L locks Windows again; a policy the
+// user set (no mark) is left alone. The shell sets it again when it starts.
+static void releaseWinLPolicy() {
+    DWORD v = 0, size = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Aether", L"OwnsLockPolicy", RRF_RT_REG_DWORD, nullptr, &v, &size) != ERROR_SUCCESS) return;
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", L"DisableLockWorkstation");
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Aether", L"OwnsLockPolicy");
+    aeLog(L"Win+L: Windows' lock is back while the shell is not running");
+}
+
 static bool start();
 static int watchShell() {
     // one watcher: a newer one (after a switch) waits for the old one, which leaves when its shell is gone
@@ -555,6 +566,7 @@ static int watchShell() {
         restarts[next] = now; next = (next + 1) % 3;
         if (!start()) break;
     }
+    if (!running()) releaseWinLPolicy();
     ReleaseMutex(mutex); CloseHandle(mutex);
     return 0;
 }
@@ -589,6 +601,7 @@ static void stop() {
     // A shell teardown takes ~4s here (it was 3s before, so every restart force-killed the shell
     // and could cut a windows.json write short). 12s is only ever paid when it really is slow.
     for (int i = 0; i < 120 && running(); i++) Sleep(100);
+    releaseWinLPolicy();
     if (!running()) return;
     aeLog(L"stop: the shell did not quit when asked (qs kill) - ending it");
     // last resort: end this package's qs processes only
@@ -782,6 +795,7 @@ static void lockAtSignIn() {
         Sleep(500);
     }
     aeLog(L"session: no shell lock answered - Windows' lock screen instead");
+    releaseWinLPolicy();   // it would refuse LockWorkStation
     LockWorkStation();
 }
 // no Explorer behind Aether: if Aether does not come up, Explorer does, so a broken shell never leaves a black screen

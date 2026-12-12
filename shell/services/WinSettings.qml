@@ -27,7 +27,8 @@ Singleton {
     property alias taskbarPeek: adapter.taskbarPeek          // with hideTaskbar: false = it never peeks out (Aether replaces it)
     property alias lockStyle: adapter.lockStyle              // "caelestia" (this shell's lock screen) or "windows"
     property alias lockWindowsToo: adapter.lockWindowsToo    // locking also locks Windows (Ctrl+Alt+Del cannot get past)
-    property alias lockOnStart: adapter.lockOnStart          // lock once when the shell starts (modules/lock/Lock.qml)
+    property alias lockReplaceWinL: adapter.lockReplaceWinL  // Win+L opens this lock, Windows' lock never shows (modules/lock/Lock.qml)
+    property alias lockOnStart: adapter.lockOnStart         // lock once when the shell starts (modules/lock/Lock.qml)
     property alias lockBlur: adapter.lockBlur                // 0..1 blur of the desktop/wallpaper behind the lock
     property alias lockLiveOthers: adapter.lockLiveOthers    // lock box on one monitor; the others stay locked but show the live desktop
     property alias lockLiveDim: adapter.lockLiveDim          // 0..1 darkening over those live monitors
@@ -691,6 +692,7 @@ Singleton {
             property string lockStyle: "caelestia"
             property bool lockOnStart: false
             property bool lockWindowsToo: false
+            property bool lockReplaceWinL: false
             property real lockBlur: 0.3
             property bool lockLiveOthers: true
             property real lockLiveDim: 0.2
