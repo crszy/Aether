@@ -174,14 +174,15 @@ PageBase {
             text: Tr.tr("Show your desktop behind the lock")
             subtext: GlobalConfig.lock.useWallpaper
                 ? Tr.tr("Off: your wallpaper is shown behind the lock")
-                : Tr.tr("A blurred picture of the screen as it was when you locked")
+                : Tr.tr("Your live desktop, blurred: what moves behind the lock stays visible")
             checked: !GlobalConfig.lock.useWallpaper
             onToggled: GlobalConfig.lock.useWallpaper = !checked
         }
 
         StepperRow {
             label: Tr.tr("Background blur")
-            subtext: Tr.tr("0 = sharp, 100 = only colours")
+            subtext: GlobalConfig.lock.useWallpaper ? Tr.tr("0 = sharp, 100 = only colours")
+                                                    : Tr.tr("0 = sharp, above 0 = Windows' blur (one strength)")
             value: Math.round(WinSettings.lockBlur * 100)
             from: 0
             to: 100

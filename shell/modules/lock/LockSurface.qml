@@ -19,6 +19,8 @@ WlSessionLockSurface {
     required property Pam pam
 
     readonly property alias unlocking: unlockAnim.running
+    // the lock window shows the live desktop behind this surface (blurred by Windows, or sharp): no snapshot here
+    readonly property bool liveDesktop: lock.liveBackdrop?.(screen) ?? false
     // a monitor that only stays locked while showing the live desktop (WinSettings.lockLiveOthers)
     readonly property bool liveHere: lock.isLive?.(screen) ?? false
     // your own lock screen: windows.json "mixLock": "user:<Name>" = ~/.config/caelestia/user/lock/<Name>.qml
@@ -196,7 +198,7 @@ WlSessionLockSurface {
         opacity: 0
         visible: !root.liveHere
 
-        layer.enabled: true
+        layer.enabled: !root.liveDesktop || Config.lock.useWallpaper
         layer.effect: MultiEffect {
             autoPaddingEnabled: false
             blurEnabled: WinSettings.lockBlur > 0
@@ -216,7 +218,7 @@ WlSessionLockSurface {
 
         // Windows: the lock grabs each screen just before it appears (live capture is refused on some accounts)
         Image {
-            source: root.lock.snapshotFor(root.screen)
+            source: root.liveDesktop ? "" : root.lock.snapshotFor(root.screen)
             fillMode: Image.PreserveAspectCrop
             asynchronous: false
             cache: false

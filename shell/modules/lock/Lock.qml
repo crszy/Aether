@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia.Config
 import qs.components.misc
 import qs.services
 
@@ -125,6 +126,10 @@ Scope {
         // lock box on one monitor (the chosen one, else the focused one); the others show the live desktop
         liveOthers: WinSettings.lockLiveOthers
         mainScreen: WinSettings.lockScreen || (Quickshell.screens.find(s => Hyprland.monitorFor(s) === Hypr.focusedMonitor)?.name ?? "")
+        // "Show your desktop behind the lock": the live desktop (blurred by Windows when the blur is above 0), so
+        // what moves behind the lock stays visible. Set only where the engine has it (an older engine has no backdrop).
+        Component.onCompleted: if (lock.backdrop !== undefined)
+            lock.backdrop = Qt.binding(() => GlobalConfig.lock.useWallpaper ? "" : (WinSettings.lockBlur > 0 ? "blur" : "clear"))
 
         LockSurface {
             lock: lock

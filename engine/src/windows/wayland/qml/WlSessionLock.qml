@@ -13,6 +13,14 @@ import Quickshell.Windows as Win
 //    stops before unlocking (a crash, or ended from Task Manager after Ctrl+Alt+Del), it locks Windows, so the
 //    desktop is never left open.
 //  - alsoLockWindows: locking also locks Windows itself, so getting in takes the Windows sign-in first, then this lock.
+// While locked, keybinds are off (only binds marked "locked": true run) and the Windows key, Alt+Tab, Alt+Esc,
+// Ctrl+Esc and Alt+F4 are swallowed, so nothing opens over the lock or reaches the desktop behind it.
+// The lock windows are see-through (not black), so the surface's fade in and out shows the desktop, never a black
+// frame. backdrop picks what is behind the surface on the screens that show it:
+//  - "" (default): nothing; the surface draws its own background (a wallpaper, or the snapshot below)
+//  - "clear": the live desktop, sharp
+//  - "blur": the live desktop under Windows' own blur (moving windows stay visible, blurred). Where Windows refuses
+//    it, liveBackdrop(screen) is false and the surface should fall back to the snapshot.
 // QS_LOCK_TEST_UNLOCK_MS=<n> (testing only) unlocks by itself after n ms.
 Scope {
 	id: root
@@ -22,6 +30,13 @@ Scope {
 	property bool watchdog: true
 	property bool alsoLockWindows: false
 	default property Component surface: null
+	property string backdrop: ""
+	property var _backdrops: ({})
+
+	// true when the surface on this screen has the live desktop behind it (backdrop "clear", or "blur" applied)
+	function liveBackdrop(screen): bool {
+		return screen ? (root._backdrops[screen.name] ?? false) : false;
+	}
 	readonly property bool secure: locked && !useWindowsLock && surface !== null && root._shown > 0
 
 	// Live mode: only the main screen shows the lock surface. The others stay covered by a lock window that
@@ -93,7 +108,9 @@ Scope {
 
 	onLockedChanged: {
 		if (!locked) {
+			Win.Hotkeys.setSessionLock(root, false);
 			root._stopWatchdog();
+			root._backdrops = {};
 			root._shown = 0;
 			root._ready = false;
 			for (const name in root.snapshots) {
@@ -109,6 +126,7 @@ Scope {
 			return;
 		}
 		root._main = root.mainScreen;
+		Win.Hotkeys.setSessionLock(root, true);
 		const temp = (Quickshell.env("TEMP") || Quickshell.env("TMP") || ".").split(String.fromCharCode(92)).join("/");
 		const shots = {};
 		let i = 0;
@@ -148,9 +166,9 @@ Scope {
 			readonly property bool liveHere: root.live && !root.isMain(modelData)
 
 			screen: modelData
-			// a live monitor keeps a faint tint, so every pixel still belongs to the lock window and clicks never
-			// reach the apps behind it (the surface draws the dimming on top, with a fade)
-			color: liveHere ? Qt.rgba(0, 0, 0, 0.02) : "black"
+			// a faint tint, not black: every pixel still belongs to the lock window, so clicks never reach the apps
+			// behind it, but the surface fading in and out shows the desktop instead of a black frame
+			color: Qt.rgba(0, 0, 0, 0.02)
 			anchors {
 				top: true
 				bottom: true
@@ -169,6 +187,12 @@ Scope {
 			Component.onCompleted: Qt.callLater(() => {
 				if (Quickshell.env("QS_LOCK_ALLOW_CAPTURE") !== "1")   // testing only: lets a screenshot see the lock
 					Win.WindowFrame.excludeFromCapture(loader.Window.window, true);
+				if (!win.liveHere && (root.backdrop === "clear"
+						|| (root.backdrop === "blur" && Win.WindowFrame.setBackdrop(loader.Window.window, "blur", true)))) {
+					const backdrops = Object.assign({}, root._backdrops);
+					backdrops[win.modelData.name] = true;
+					root._backdrops = backdrops;
+				}
 				loader.active = true;
 			})
 
@@ -181,7 +205,7 @@ Scope {
 				sourceComponent: root.surface
 				onLoaded: {
 					item.screen = win.modelData;
-					item.anchors.fill = loader;   // the window stays black behind it, so the desktop never shows through
+					item.anchors.fill = loader;
 					item.forceActiveFocus();
 					root._shown++;
 				}

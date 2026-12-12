@@ -56,6 +56,7 @@ struct Bind {
 	QString description;
 	Mechanism mechanism = Mechanism::None;
 	QString submap;   // Hyprland submap this bind belongs to ("" = the normal binds)
+	bool locked = false; // still works while the lock screen is up (Hyprland's bindl), e.g. media keys
 };
 
 class HotkeyManager: public QObject {
@@ -78,6 +79,11 @@ public:
 	// Hyprland submaps: only the binds of the active submap work ("" = the normal binds)
 	void setSubmap(const QString& name);
 	[[nodiscard]] QString submap() const { return this->mSubmap; }
+
+	// A lock screen is up (any owner still alive saying so): only binds marked "locked" run, and the
+	// keyboard hook keeps Windows' own shortcuts (Start, Win+D, Alt+Tab ...) away from the desktop behind it.
+	void setSessionLock(QObject* owner, bool locked);
+	[[nodiscard]] bool sessionLocked() const { return this->mSessionLocked; }
 
 	[[nodiscard]] QString configPath() const { return this->mConfigPath; }
 	[[nodiscard]] QVariantList bindsInfo() const;
@@ -124,6 +130,7 @@ private:
 	void fireBind(const Bind& bind, Phase phase);
 	void emitGlobal(const QString& appid, const QString& name, bool pressed);
 	void releaseAllGlobals();
+	void updateSessionLock();
 
 	void runDispatch(const Bind& bind);
 	void runExec(const Bind& bind) const;
@@ -157,6 +164,8 @@ private:
 	QTimer releaseTimer;
 	HKL lastLayout = nullptr;
 	QString mSubmap;
+	QList<QPointer<QObject>> lockOwners;
+	bool mSessionLocked = false;
 };
 
 class Hotkeys: public QObject {
@@ -179,6 +188,8 @@ public:
 	Q_INVOKABLE void registerShortcut(QObject* shortcut);
 	Q_INVOKABLE void unregisterShortcut(QObject* shortcut);
 	Q_INVOKABLE void reload();
+	// called by the lock screen (WlSessionLock): owner = the lock, so a lock that goes away unlocks the binds
+	Q_INVOKABLE void setSessionLock(QObject* owner, bool locked);
 
 signals:
 	void bindsChanged();

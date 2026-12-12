@@ -766,6 +766,7 @@ void HotkeyManager::parse(const QByteArray& data, const QString& path) {
 		bind.onRelease = object.value("onRelease").toBool();
 		bind.repeat = object.value("repeat").toBool();
 		bind.submap = object.value("submap").toString();
+		bind.locked = object.value("locked").toBool();
 
 		auto action = object.value("action").toString();
 
@@ -1043,6 +1044,7 @@ QVariantList HotkeyManager::bindsInfo() const {
 		map["description"] = bind.description;
 		map["onRelease"] = bind.onRelease;
 		map["repeat"] = bind.repeat;
+		map["locked"] = bind.locked;
 
 		switch (bind.action) {
 		case Bind::Action::Global: map["name"] = bind.appid + ':' + bind.name; break;
@@ -1174,6 +1176,9 @@ void HotkeyManager::fire(qsizetype trigger, Phase phase) {
 }
 
 void HotkeyManager::fireBind(const Bind& bind, Phase phase) {
+	// lock screen up: the key is still swallowed (it never reaches the desktop behind), it just does nothing
+	if (this->mSessionLocked && !bind.locked) return;
+
 	qCDebug(logHotkeys) << "Bind" << bind.keys << actionName(bind.action) << "phase"
 	                    << static_cast<int>(phase);
 
@@ -1233,6 +1238,33 @@ void HotkeyManager::emitGlobal(const QString& appid, const QString& name, bool p
 	if (!delivered && pressed) {
 		qCInfo(logHotkeys).noquote() << "No GlobalShortcut is listening for" << appid + ':' + name;
 	}
+}
+
+void HotkeyManager::setSessionLock(QObject* owner, bool locked) {
+	if (owner == nullptr) return;
+
+	this->lockOwners.removeIf([owner](const QPointer<QObject>& entry) { return entry.isNull() || entry.data() == owner; });
+
+	if (locked) {
+		this->lockOwners.append(owner);
+		// a lock that is destroyed while locked (a config reload) must not leave the binds off
+		QObject::connect(owner, &QObject::destroyed, this, &HotkeyManager::updateSessionLock, Qt::UniqueConnection);
+	}
+
+	this->updateSessionLock();
+}
+
+void HotkeyManager::updateSessionLock() {
+	this->lockOwners.removeIf([](const QPointer<QObject>& entry) { return entry.isNull(); });
+
+	auto locked = !this->lockOwners.isEmpty();
+	if (locked == this->mSessionLocked) return;
+
+	this->mSessionLocked = locked;
+	KeyboardHook::setSessionLocked(locked);
+	if (locked) this->releaseAllGlobals();
+
+	qCInfo(logHotkeys) << (locked ? "Lock screen up: only binds marked \"locked\" run" : "Lock screen gone: binds are back");
 }
 
 void HotkeyManager::releaseAllGlobals() {
@@ -1388,5 +1420,9 @@ void Hotkeys::unregisterShortcut(QObject* shortcut) {
 }
 
 void Hotkeys::reload() { HotkeyManager::instance()->reload(); }
+
+void Hotkeys::setSessionLock(QObject* owner, bool locked) {
+	HotkeyManager::instance()->setSessionLock(owner, locked);
+}
 
 } // namespace qs::windows::hotkeys

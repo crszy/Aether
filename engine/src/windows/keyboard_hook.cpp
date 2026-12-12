@@ -37,6 +37,8 @@ std::atomic<bool> gForegroundBlocked = false; // NOLINT
 std::atomic<bool> gSuperChord = false;        // NOLINT
 // a game is in front: only chords holding the Windows key are ours, every other key goes to the game
 std::atomic<bool> gGameForeground = false;    // NOLINT
+// the shell lock screen is up (HotkeyManager::setSessionLock)
+std::atomic<bool> gSessionLocked = false;     // NOLINT
 
 std::thread* gThread = nullptr; // NOLINT
 
@@ -419,6 +421,35 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 	return 0;
 }
 
+// Lock screen up: Windows' own shortcuts must not reach the desktop behind it. The Windows key is swallowed whole
+// (Start, Win+D, Win+Tab, Win+R ...), plus Alt+Tab, Alt+Esc, Ctrl+Esc and Alt+F4. Ctrl+Alt+Del cannot be
+// stopped (the lock watchdog covers Task Manager). Each Windows key remembers whether its press was let
+// through: a press that started before the lock keeps its release, so Windows never sees the key stuck down,
+// and a press swallowed while locked keeps its release swallowed after unlocking.
+std::array<uint8_t, 2> gWinState {}; // NOLINT (hook thread only) 0 = up, 1 = press let through, 2 = press swallowed
+
+bool lockSwallow(const KBDLLHOOKSTRUCT* info, bool up) {
+	auto vk = info->vkCode;
+
+	if (vk == VK_LWIN || vk == VK_RWIN) {
+		auto& state = gWinState.at(vk == VK_LWIN ? 0 : 1);
+		if (!up) {
+			if (state == 0) state = gSessionLocked.load() ? 2 : 1;
+			return state == 2;
+		}
+		auto swallowed = state == 2;
+		state = 0;
+		return swallowed;
+	}
+
+	if (up || !gSessionLocked.load()) return false;
+
+	auto alt = isDown(VK_MENU);
+	auto ctrl = isDown(VK_CONTROL);
+	if (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4)) return true;
+	return ctrl && !alt && vk == VK_ESCAPE;
+}
+
 LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 	if (code != HC_ACTION) return CallNextHookEx(nullptr, code, wParam, lParam);
 	gHookCalls.fetch_add(1, std::memory_order_relaxed);
@@ -429,6 +460,8 @@ LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam) {
 	if ((info->flags & LLKHF_INJECTED) != 0 && info->dwExtraInfo == KeyboardHook::INJECTION_MARKER) {
 		return CallNextHookEx(nullptr, code, wParam, lParam);
 	}
+
+	if (lockSwallow(info, (info->flags & LLKHF_UP) != 0)) return 1;
 
 	auto snapshot = gSnapshot.load(std::memory_order_acquire);
 	if (snapshot == nullptr || info->vkCode > 0xFF) {
@@ -617,6 +650,7 @@ void KeyboardHook::stop() {
 bool KeyboardHook::isRunning() { return gThread != nullptr && !gFailed.load(); }
 bool KeyboardHook::foregroundBlocked() { return gForegroundBlocked.load(); }
 bool KeyboardHook::gameActive() { return gGameForeground.load(); }
+void KeyboardHook::setSessionLocked(bool locked) { gSessionLocked.store(locked); }
 
 void KeyboardHook::setSnapshot(std::shared_ptr<const HookSnapshot> snapshot) {
 	gSnapshot.store(std::move(snapshot), std::memory_order_release);

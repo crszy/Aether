@@ -58,6 +58,8 @@ public:
 	[[nodiscard]] static bool gameActive(); // a game is in front: binds without the Windows key step aside
 
 	static void setSnapshot(std::shared_ptr<const HookSnapshot> snapshot);
+	// lock screen up: the Windows key, Alt+Tab, Alt+Esc, Ctrl+Esc and Alt+F4 are swallowed
+	static void setSessionLocked(bool locked);
 
 	// Number of hook events PostMessageW failed to deliver since the last call. Read on the UI thread.
 	[[nodiscard]] static uint32_t takePostFailures();
