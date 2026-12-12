@@ -19,6 +19,42 @@ Scope {
             lock.locked = true;
     }
 
+    // Settings > Lock "Lock when the shell starts": once per shell process (a crash restart counts), not on every
+    // config reload, as soon as windows.json is read. Another shell's lock answers its IPC only once that shell
+    // has loaded, so it gets longer.
+    PersistentProperties {
+        id: startState
+
+        property bool checked: false
+
+        reloadableId: "lockOnStart"
+    }
+
+    Timer {
+        id: startLockTimer
+
+        interval: WinSettings.mixLock === "caelestia" ? 1500 : 8000
+        onTriggered: if (WinSettings.lockOnStart && !lock.locked) root.lockNow()
+    }
+
+    function checkLockOnStart(): void {
+        if (startState.checked || !WinSettings.loaded)
+            return;
+        startState.checked = true;
+        if (WinSettings.lockOnStart)
+            startLockTimer.start();
+    }
+
+    Component.onCompleted: checkLockOnStart()
+
+    Connections {
+        target: WinSettings
+
+        function onLoadedChanged(): void {
+            root.checkLockOnStart();
+        }
+    }
+
     WlSessionLock {
         id: lock
 

@@ -33,7 +33,8 @@ MouseArea {
     Image { // Windows: Mix & match (WinSettings.lockWallpaper)
         anchors.fill: parent
         z: -1
-        visible: Cae.WinSettings.lockWallpaper === "caelestia" && !!Cae.Wallpapers.current
+        // "auto" = Aether's wallpaper unless end-4 draws the wallpaper itself (as DMS/Noctalia); else the lock is black
+        visible: (Cae.WinSettings.lockWallpaper === "caelestia" || (Cae.WinSettings.lockWallpaper === "auto" && Cae.WinSettings.mixWallpaper !== "end4")) && !!Cae.Wallpapers.current
         source: visible ? "file:///" + String(Cae.Wallpapers.current).split("\\").join("/") : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true

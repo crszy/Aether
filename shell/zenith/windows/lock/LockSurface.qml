@@ -75,6 +75,7 @@ WlSessionLockSurface {
         }
 
         ScreencopyView {
+            id: screencopy
             anchors.fill: parent
             captureSource: root.screen
             live: false
@@ -82,7 +83,8 @@ WlSessionLockSurface {
 
         Image { // Windows: Mix & match (WinSettings.lockWallpaper)
             anchors.fill: parent
-            visible: Cae.WinSettings.lockWallpaper === "caelestia" && !!Cae.Wallpapers.current
+            // "auto": the live blurred desktop when capture works (upstream), else Aether's wallpaper, not black
+            visible: (Cae.WinSettings.lockWallpaper === "caelestia" || (Cae.WinSettings.lockWallpaper === "auto" && Cae.WinSettings.mixWallpaper !== "zenith" && !screencopy.hasContent)) && !!Cae.Wallpapers.current
             source: visible ? "file:///" + String(Cae.Wallpapers.current).split("\\").join("/") : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true

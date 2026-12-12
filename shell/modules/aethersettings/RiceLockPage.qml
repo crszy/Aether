@@ -144,8 +144,8 @@ Column {
         }
 
         ToggleRow {
-            label: "Lock when Windows locks"
-            desc: "Win+L brings up this lock screen too, not only the Windows one."
+            label: "Lock Windows too"
+            desc: "Locking here also locks Windows: you sign in to Windows first, then this lock. Win+L still shows only the Windows one."
             checked: Cae.WinSettings.lockWindowsToo === true
             onToggled: function(v) { Cae.WinSettings.lockWindowsToo = v }
         }
