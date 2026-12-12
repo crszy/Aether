@@ -90,6 +90,11 @@ Singleton {
     property alias distroLockNotifs: adapter.distroLockNotifs          // Notifications > Lock Screen Notifications
     property alias distroNightLight: adapter.distroNightLight          // Displays > Night Light
     property alias distroNightTemp: adapter.distroNightTemp            // its colour temperature (K)
+    // Key sounds (Ryoku's, every look): a switch sound on every key press, played by ryoku/bin/ryoku-keysounds.exe
+    property alias keySounds: adapter.keySounds
+    property alias keySoundProfile: adapter.keySoundProfile    // a folder under ryoku/share/keysounds or %LOCALAPPDATA%/Aether/ryoku/keysounds
+    property alias keySoundVolume: adapter.keySoundVolume      // 0..1
+    property alias keySoundRelease: adapter.keySoundRelease    // also a sound when the key comes up
     // "off" | "liquid": Apple-style Liquid Glass (lens edges, rim light, light blur) on Aether's own panels,
     // drawn by Aether from the wallpaper behind them (components/LiquidGlass.qml). Other apps can't get it.
     property alias glass: adapter.glass
@@ -733,6 +738,10 @@ Singleton {
             property bool distroLockNotifs: true
             property bool distroNightLight: false
             property int distroNightTemp: 4000
+            property bool keySounds: false
+            property string keySoundProfile: "cherry-mx-brown"
+            property real keySoundVolume: 0.6
+            property bool keySoundRelease: true
             property string glass: "off"
             property bool radialMenu: false
             property string radialEffect: "shatter"

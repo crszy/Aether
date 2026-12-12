@@ -82,6 +82,8 @@ PageScroll {
         if (usesHelper)
             run(["-Action", "get"]);
         picDebounce.start();
+        if (section === "input")
+            listKeyProfiles();
     }
 
     function msLabel(v) { return v === 0 ? "Never" : v < 60 ? v + " min" : (v / 60) + " h"; }
@@ -93,6 +95,29 @@ PageScroll {
     property var picAsked: ({})
     property bool picAgain: false
     function devLabel(n) { return n ? (n.description || n.name || "") : ""; }
+
+    // Key sounds: the user's profiles first (a same-named one replaces the shipped one), then the shipped eleven
+    readonly property string keyUserDir: (Quickshell.env("LOCALAPPDATA") || "").replace(/\\/g, "/") + "/Aether/ryoku/keysounds"
+    readonly property string keyShipDir: Cae.WinSettings.packageDir ? Cae.WinSettings.packageDir + "/ryoku/share/keysounds" : ""
+    readonly property bool keyEngine: !!Cae.WinSettings.packageDir
+        && Win.FsUtils.classify(Cae.WinSettings.packageDir + "/ryoku/bin/ryoku-keysounds.exe") === "file"
+    property var keyProfiles: []
+    function listKeyProfiles() {
+        const out = [], seen = {};
+        [keyUserDir, keyShipDir].forEach(d => {
+            if (!d)
+                return;
+            (Win.FsUtils.listDetailed(d, false) ?? []).filter(e => e.isDir).forEach(e => {
+                if (seen[e.name])
+                    return;
+                seen[e.name] = true;
+                const name = e.name.split(/[-_ ]+/).map(w => /^(mx|nk)$/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+                out.push({ id: e.name, name: name });
+            });
+        });
+        keyProfiles = out;
+    }
+    onSectionChanged: if (section === "input") listKeyProfiles()
     function devIcon(label, input) {
         const l = label.toLowerCase();
         const f = /headset|hands-free/.test(l) ? "audio-headset" : input ? "audio-input-microphone"
@@ -670,6 +695,64 @@ PageScroll {
             desc: "Windows' Settings"
             Btn { text: "Touchpad"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:devices-touchpad") }
             Btn { text: "Typing"; sym: "open_in_new"; variant: "outlined"; onClicked: page.openWin("ms-settings:typing") }
+        }
+    }
+
+    // ================= Key sounds (Mouse & keyboard; daemons/KeySounds.qml runs the engine) =================
+    Column {
+        visible: page.section === "input"
+        width: parent.width
+        spacing: 8
+
+        SectionTitle { text: "Key sounds"; sub: "Ryoku's switch sounds on every key press, in every app" }
+        ToggleRow {
+            label: "Play a sound on every key press"
+            desc: Cae.WinSettings.keySounds && !page.keyEngine ? "The engine is missing from this install (ryoku/bin/ryoku-keysounds.exe)"
+                : "Real switch recordings (Mechvibes). A change applies within a second"
+            checked: Cae.WinSettings.keySounds
+            onToggled: v => Cae.WinSettings.keySounds = v
+        }
+        Column {
+            visible: Cae.WinSettings.keySounds
+            width: parent.width
+            spacing: 8
+            T { text: "Sound profile"; font.pixelSize: 13; font.weight: Font.Medium; leftPadding: 4 }
+            Flow {
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: page.keyProfiles
+                    Btn {
+                        required property var modelData
+                        readonly property bool on: (Cae.WinSettings.keySoundProfile || "cherry-mx-brown") === modelData.id
+                        variant: on ? "filled" : "outlined"
+                        sym: on ? "check" : "keyboard"
+                        text: modelData.name
+                        onClicked: Cae.WinSettings.keySoundProfile = modelData.id
+                    }
+                }
+            }
+            SliderRow {
+                label: "Volume"
+                from: 0; to: 100; step: 5; unit: "%"
+                value: Math.round((Cae.WinSettings.keySoundVolume ?? 0.6) * 100)
+                onCommitted: v => Cae.WinSettings.keySoundVolume = Math.round(v) / 100
+            }
+            ToggleRow {
+                label: "Key release sound"
+                desc: "A softer sample on the way up as well"
+                checked: Cae.WinSettings.keySoundRelease
+                onToggled: v => Cae.WinSettings.keySoundRelease = v
+            }
+            T {
+                width: parent.width
+                leftPadding: 4
+                wrapMode: Text.Wrap
+                font.pixelSize: 12
+                color: M3.inkDim
+                text: "Your own profile: a folder of WAV files named down-1.wav, up-1.wav, space-1.wav, enter-1.wav, backspace-1.wav... in "
+                    + page.keyUserDir + ". It shows up here the next time this page opens."
+            }
         }
     }
 

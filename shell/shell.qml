@@ -191,5 +191,6 @@ ShellRoot {
     GameMode {}
     IdleInhibit {}
     NightLight {}    // night light for every look (Aether Settings > Windows settings > Display)
+    KeySounds {}     // Ryoku's key sounds for every look (Aether Settings > Windows settings > Mouse & keyboard)
     // IdleMonitors: not on Windows (no IdleMonitor type; Windows handles idle lock/sleep)
 }
