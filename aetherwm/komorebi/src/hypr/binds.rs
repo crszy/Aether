@@ -929,21 +929,35 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 }
             }
             let binds = matching(Trigger::Button(button), mods, false);
-            if let Some(bind) = binds.first() {
+            if !binds.is_empty() {
                 OTHER_KEY.store(true, Ordering::SeqCst);
-                if bind.flags.mouse {
-                    let kind = if bind.dispatcher == "resizewindow" { MouseDrag::Resize } else { MouseDrag::Move };
-                    let hwnd = root_window_at(info.pt);
-                    if !draggable(hwnd) {
-                        // not an app window: let the click through untouched
-                        return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+                // every match runs, like the keyboard path: two binds on the same button used to drop the second
+                let mut dragging = false;
+                let mut applied = 0usize;
+                for bind in &binds {
+                    if bind.flags.mouse {
+                        if dragging {
+                            continue;   // one drag per press
+                        }
+                        let kind = if bind.dispatcher == "resizewindow" { MouseDrag::Resize } else { MouseDrag::Move };
+                        let hwnd = root_window_at(info.pt);
+                        if !draggable(hwnd) {
+                            continue;   // not an app window: this bind does not apply
+                        }
+                        if let Ok(rect) = WindowsApi::window_rect(hwnd) {
+                            let edges = grab_edges(&rect, info.pt);
+                            *DRAG.lock() = Some(Drag { kind, button, hwnd, start: info.pt, rect, edges });
+                            dragging = true;
+                            applied += 1;
+                        }
+                    } else {
+                        queue(bind);
+                        applied += 1;
                     }
-                    if let Ok(rect) = WindowsApi::window_rect(hwnd) {
-                        let edges = grab_edges(&rect, info.pt);
-                        *DRAG.lock() = Some(Drag { kind, button, hwnd, start: info.pt, rect, edges });
-                    }
-                } else {
-                    queue(bind);
+                }
+                if applied == 0 {
+                    // nothing applied to this click (eg. a drag bind over a non-app window): let it through
+                    return unsafe { CallNextHookEx(None, code, wparam, lparam) };
                 }
                 EATEN_BUTTONS.fetch_or(1 << button, Ordering::SeqCst);
                 if mods & (SUPER | ALT) != 0 {

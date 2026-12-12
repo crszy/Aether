@@ -707,7 +707,10 @@ impl WindowsApi {
     }
 
     pub fn foreground_window() -> eyre::Result<isize> {
-        unsafe { GetForegroundWindow() }.process()
+        // GetForegroundWindow answers null when nothing holds the foreground (right after login, a console
+        // session, a test process); that is not a failure, but `process()` reports it as "os error 0" and
+        // callers that only compare window handles got an error where "no window" was the answer.
+        Ok(unsafe { GetForegroundWindow() }.0 as isize)
     }
 
     pub fn raise_and_focus_window(hwnd: isize) -> eyre::Result<()> {
@@ -851,7 +854,9 @@ impl WindowsApi {
     }
 
     pub fn center_cursor_in_rect(rect: &Rect) -> eyre::Result<()> {
-        Self::set_cursor_pos(rect.left + (rect.right / 2), rect.top + (rect.bottom / 2))
+        // left + right/2 is not the middle unless the rect starts at 0: on a second monitor
+        // (left = 1920, right = 3840) it put the pointer on the screen edge at 3840
+        Self::set_cursor_pos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
     }
 
     pub fn window_thread_process_id(hwnd: isize) -> (u32, u32) {

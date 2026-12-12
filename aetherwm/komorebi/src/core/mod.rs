@@ -82,6 +82,9 @@ pub enum SocketMessage {
     MoveContainerToMonitorNumber(usize),
     CycleMoveContainerToMonitor(CycleDirection),
     MoveContainerToWorkspaceNumber(usize),
+    /// Aether: move a window addressed by its handle (a bar or panel, which is never focused) to a
+    /// workspace on its own monitor; a window komorebi does not manage is left alone
+    MoveWindowToWorkspaceNumber(isize, usize),
     MoveContainerToNamedWorkspace(String),
     CycleMoveContainerToWorkspace(CycleDirection),
     SendContainerToMonitorNumber(usize),

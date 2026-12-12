@@ -55,7 +55,7 @@ fn write_running(path: &str) {
 /// `before` is the (monitor, workspace) that was focused before the switch.
 pub fn follow_workspace(wm: &mut crate::window_manager::WindowManager, before: (usize, usize)) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, SetForegroundWindow, ShowWindowAsync, SW_MINIMIZE, SW_RESTORE};
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, ShowWindowAsync, SW_MINIMIZE, SW_RESTORE};
     let hwnds: Vec<isize> = GAMES.lock().keys().copied().collect();
     for hwnd in hwnds {
         let h = HWND(hwnd as _);
@@ -97,7 +97,12 @@ pub fn follow_workspace(wm: &mut crate::window_manager::WindowManager, before: (
             game.minimized_by_us = false;
             unsafe {
                 let _ = ShowWindowAsync(h, SW_RESTORE);
-                let _ = SetForegroundWindow(h);
+            }
+            // a bare SetForegroundWindow from this background thread is refused while the user is
+            // clicking something else, and the restored game then stayed behind every window (only
+            // Task Manager got it back). The WM's own helper passes the foreground lock first.
+            if let Err(error) = crate::windows_api::WindowsApi::raise_and_focus_window(hwnd) {
+                tracing::warn!("hypr: could not bring game {} back to the front: {error}", game.path);
             }
         }
     }

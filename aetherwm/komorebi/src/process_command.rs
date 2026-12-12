@@ -397,10 +397,14 @@ impl WindowManager {
                 self.focus_container_window(idx)?;
             }
             SocketMessage::ForceFocus => {
-                let focused_window = self.focused_window()?;
-                let focused_window_rect = WindowsApi::window_rect(focused_window.hwnd)?;
-                WindowsApi::center_cursor_in_rect(&focused_window_rect)?;
-                WindowsApi::left_click();
+                // Aether: force-focus moves the pointer into the window and clicks there, so under a game
+                // it read as a shot fired at the middle of the screen
+                if crate::window_manager::may_warp_cursor() {
+                    let focused_window = self.focused_window()?;
+                    let focused_window_rect = WindowsApi::window_rect(focused_window.hwnd)?;
+                    WindowsApi::center_cursor_in_rect(&focused_window_rect)?;
+                    WindowsApi::left_click();
+                }
             }
             SocketMessage::Close => {
                 // Aether: like Hyprland's killactive, never the shell's layers - a closed bar does not come back
@@ -797,6 +801,9 @@ impl WindowManager {
             }
             SocketMessage::MoveContainerToWorkspaceNumber(workspace_idx) => {
                 self.move_container_to_workspace(workspace_idx, true, None)?;
+            }
+            SocketMessage::MoveWindowToWorkspaceNumber(hwnd, workspace_idx) => {
+                self.move_window_to_workspace(hwnd, workspace_idx)?;
             }
             SocketMessage::CycleMoveContainerToWorkspace(direction) => {
                 let focused_monitor = self.focused_monitor().ok_or_eyre("there is no monitor")?;

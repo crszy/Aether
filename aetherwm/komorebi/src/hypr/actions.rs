@@ -843,7 +843,11 @@ fn lua_bind(wm: &Arc<Mutex<WindowManager>>, arg: &str) {
     let wm = wm.clone();
     std::thread::spawn(move || {
         let state = ipc::lua_state_json();
-        let state_path = std::env::temp_dir().join(format!("aetherwm-hlstate-{}-{id}.json", std::process::id()));
+        // one file per press: the same bind pressed twice in a row runs two threads, and with a name keyed only by the
+        // bind id one would read the file while the other removes or rewrites it
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let state_path = std::env::temp_dir().join(format!("aetherwm-hlstate-{}-{id}-{seq}.json", std::process::id()));
         let _ = std::fs::write(&state_path, state.to_string());
         let calls = super::lua::run_bind_function(&path, &id, Some(&state_path));
         let _ = std::fs::remove_file(&state_path);

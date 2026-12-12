@@ -88,7 +88,10 @@ pub static WARP_ON_WORKSPACE_CHANGE: std::sync::atomic::AtomicBool = std::sync::
 /// Whether focusing a window may move the pointer to it now
 // shortcut: timed like workspace_focused_recently, so a focus bind within 700 ms of a switch does not warp either
 pub fn may_warp_cursor() -> bool {
-    WARP_ON_WORKSPACE_CHANGE.load(Ordering::SeqCst) || !workspace_focused_recently()
+    // a game in front keeps the pointer: centering it mid-game jumps the aim, and the game reads it
+    // as the mouse being taken away (2026-12-09)
+    !crate::hypr::game_mode::active()
+        && (WARP_ON_WORKSPACE_CHANGE.load(Ordering::SeqCst) || !workspace_focused_recently())
 }
 
 #[derive(Debug)]
@@ -1276,7 +1279,7 @@ impl WindowManager {
                         }
 
                         WindowsApi::position_window(window.hwnd, &rect, false, true)?;
-                        if mouse_follows_focus {
+                        if mouse_follows_focus && may_warp_cursor() {
                             WindowsApi::center_cursor_in_rect(&rect)?;
                         }
 
@@ -1771,6 +1774,121 @@ impl WindowManager {
         monitor.load_focused_workspace(mouse_follows_focus)?;
 
         self.update_focused_workspace(mouse_follows_focus, true)?;
+
+        Ok(())
+    }
+
+    /// Aether: move a window to a workspace by its handle, whether or not it has the focus.
+    /// `komorebic move-to-workspace` acts on the focused window, and a bar or a panel never has the
+    /// focus, so those moves silently did nothing and the panel stayed on the workspace it was made
+    /// on. A window komorebi does not manage is not on any workspace, so a workspace switch never
+    /// hides it and there is nothing to move.
+    #[tracing::instrument(skip(self))]
+    pub fn move_window_to_workspace(
+        &mut self,
+        hwnd: isize,
+        target_workspace_idx: usize,
+    ) -> eyre::Result<()> {
+        if hwnd == 0 {
+            bail!("there is no window");
+        }
+
+        // the focused window takes the ordinary path (which also knows about floating and monocle)
+        if WindowsApi::foreground_window()
+            .ok()
+            .is_some_and(|focused| focused == hwnd)
+        {
+            return self.move_container_to_workspace(target_workspace_idx, false, None);
+        }
+
+        let Some((monitor_idx, source_idx)) = self
+            .monitors()
+            .iter()
+            .enumerate()
+            .find_map(|(monitor_idx, monitor)| {
+                monitor
+                    .workspaces()
+                    .iter()
+                    .position(|workspace| workspace.contains_window(hwnd))
+                    .map(|workspace_idx| (monitor_idx, workspace_idx))
+            })
+        else {
+            tracing::debug!("window {hwnd} is not managed, so no workspace holds it");
+            return Ok(());
+        };
+
+        if source_idx == target_workspace_idx {
+            return Ok(());
+        }
+
+        let mouse_follows_focus = self.mouse_follows_focus;
+        let monitor_is_focused = monitor_idx == self.focused_monitor_idx();
+        let mut retile = false;
+        let follows;
+
+        {
+            let monitor = self
+                .monitors_mut()
+                .get_mut(monitor_idx)
+                .ok_or_eyre("there is no monitor")?;
+            let focused_idx = monitor.focused_workspace_idx();
+            follows = focused_idx == target_workspace_idx;
+
+            let mut carried = None;
+
+            {
+                let source = monitor
+                    .workspaces_mut()
+                    .get_mut(source_idx)
+                    .ok_or_eyre("there is no workspace")?;
+
+                if !source
+                    .floating_windows()
+                    .iter()
+                    .any(|window| window.hwnd == hwnd)
+                {
+                    // a tiled window keeps its column when the column holds this window alone
+                    match source.container_idx_for_window(hwnd) {
+                        Some(idx) if source.containers()[idx].windows().len() == 1 => {
+                            carried = source.remove_container(idx);
+                        }
+                        _ => {
+                            source.remove_window(hwnd)?;
+                            let mut container = Container::default();
+                            container.add_window(Window::from(hwnd));
+                            carried = Some(container);
+                        }
+                    }
+
+                    retile = monitor_is_focused && source_idx == focused_idx;
+                }
+            }
+
+            let workspaces = monitor.workspaces_mut();
+            while workspaces.len() <= target_workspace_idx {
+                workspaces.push_back(Workspace::default());
+            }
+
+            let target = workspaces
+                .get_mut(target_workspace_idx)
+                .ok_or_eyre("there is no workspace")?;
+
+            match carried {
+                Some(container) => target.containers_mut().push_back(container),
+                None => target.floating_windows_mut().push_back(Window::from(hwnd)),
+            }
+        }
+
+        if follows {
+            Window::from(hwnd).restore();
+        } else {
+            Window::from(hwnd).hide();
+        }
+
+        if retile {
+            // the column left the focused workspace: the rest of the layout takes its place
+            self.update_focused_workspace(mouse_follows_focus, false)?;
+        }
 
         Ok(())
     }
@@ -2391,7 +2509,7 @@ impl WindowManager {
                 }
 
                 WindowsApi::position_window(window.hwnd, &rect, false, true)?;
-                if mouse_follows_focus {
+                if mouse_follows_focus && may_warp_cursor() {
                     WindowsApi::center_cursor_in_rect(&rect)?;
                 }
 
@@ -3275,13 +3393,9 @@ impl WindowManager {
         let monitor_count = self.monitors().len();
         let workspace = self.focused_workspace_mut()?;
 
-        // Aether: scrolled-away columns are hidden (workspace.rs), so scrolling works with several monitors too
-        if false && monitor_count > 1 && matches!(layout, DefaultLayout::Scrolling) {
-            tracing::warn!(
-                "scrolling layout is only supported for a single monitor; not changing layout"
-            );
-            return Ok(());
-        }
+        // Aether: scrolled-away columns are hidden (workspace.rs), so scrolling works with several monitors too.
+        // (The upstream single-monitor guard was left as `if false`; it is gone rather than dead.)
+        let _ = monitor_count;
 
         match &workspace.layout {
             Layout::Default(_) => {}

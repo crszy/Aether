@@ -34,12 +34,21 @@ pub fn special_id(name: &str) -> i64 {
     if name == "special" {
         return -99;
     }
+    // an id is only handed out to a name that actually holds a window. Asking after a name that has none (a typo,
+    // or a client probing) used to take the next id for good and shift every real special workspace after it.
+    let has_windows = SPECIALS
+        .lock()
+        .get(name)
+        .is_some_and(|s| s.hwnds.iter().any(|h| WindowsApi::is_window(*h)));
     let mut ids = IDS.lock();
-    let i = ids.iter().position(|n| n == name).unwrap_or_else(|| {
-        ids.push(name.to_string());
-        ids.len() - 1
-    });
-    -98 + i as i64
+    if let Some(i) = ids.iter().position(|n| n == name) {
+        return -98 + i as i64;
+    }
+    if !has_windows {
+        return -98 + ids.len() as i64;
+    }
+    ids.push(name.to_string());
+    -98 + (ids.len() - 1) as i64
 }
 
 /// (id, "special:name", windows, monitor) of the special workspaces that have windows (hyprctl workspaces)
@@ -77,7 +86,11 @@ pub fn is_special(hwnd: isize) -> bool {
 }
 
 fn name_of(name: &str) -> String {
-    let name = name.trim().trim_start_matches("special").trim_start_matches(':');
+    // strip one prefix: "special:magic" -> "magic", bare "special" -> the unnamed scratchpad. `trim_start_matches`
+    // removed it as a *pattern*, so "specialnotes" came out as "notes" (a workspace that never existed)
+    let name = name.trim();
+    let name = name.strip_prefix("special:").unwrap_or(name);
+    let name = if name == "special" { "" } else { name };
     if name.is_empty() { "special".into() } else { name.to_string() }
 }
 
@@ -539,6 +552,8 @@ mod tests {
     fn names() {
         assert_eq!(name_of("magic"), "magic");
         assert_eq!(name_of("special:magic"), "magic");
+        assert_eq!(name_of("specialnotes"), "specialnotes");   // a name that merely starts with "special"
+        assert_eq!(name_of("special"), "special");
         assert_eq!(name_of(""), "special");
         assert_eq!(name_of("special"), "special");
     }

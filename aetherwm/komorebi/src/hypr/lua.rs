@@ -64,6 +64,11 @@ pub fn merge(path: &Path, conf: &mut HyprConf) {
     }
     match serde_json::from_slice::<Value>(&output.stdout) {
         Ok(json) => {
+            // hyprlua reports a failed config in its own output; a zero exit status does not mean the config loaded, and
+            // without this the WM would take an empty config as a valid one
+            if let Some(error) = json.get("error").and_then(Value::as_str).map(str::trim).filter(|e| !e.is_empty()) {
+                conf.errors.push(format!("{}: hyprlua stopped with an error: {error}", path.display()));
+            }
             from_json(&json, conf);
             // binds whose action is a Lua function run it through hyprlua.exe when pressed
             for bind in conf.binds.iter_mut().filter(|b| b.dispatcher == "luabind" && !b.arg.contains('|')) {
@@ -784,7 +789,10 @@ pub fn translate_call(call: &str) -> (String, String) {
         },
         "workspace.show" => pair("workspace", s("workspace").unwrap_or_default()),
         "workspace.swap_monitors" => pair("swapactiveworkspaces", format!("{} {}", s("monitor1").unwrap_or_default(), s("monitor2").unwrap_or_default())),
-        "workspace.toggle_special" | "workspace.special" => pair("togglespecialworkspace", arg_text()),
+        "workspace.toggle_special" | "workspace.special" => {
+            // `toggle_special({ name = "magic" })` has no text form: read the field, and only fall back to the argument
+            pair("togglespecialworkspace", s("name").or_else(|| s("workspace")).unwrap_or_else(|| arg_text()))
+        }
 
         _ => (name.clone(), call[call.find('(').map_or(call.len(), |i| i + 1)..].trim_end_matches(')').trim().to_string()),
     }
@@ -846,6 +854,7 @@ mod tests {
         assert_eq!(tc("hl.dsp.window.move({ out_of_group = true })"), p("moveoutofgroup", ""));
         assert_eq!(tc("hl.dsp.layout(\"togglesplit\")"), p("layoutmsg", "togglesplit"));
         assert_eq!(tc("hl.dsp.workspace.toggle_special(\"magic\")"), p("togglespecialworkspace", "magic"));
+        assert_eq!(tc("hl.dsp.workspace.toggle_special({ name = \"magic\" })"), p("togglespecialworkspace", "magic"));
         assert_eq!(tc("hl.dsp.window.resize({ x = 40, y = 0 })"), p("resizeactive", "exact 40 0"));
         assert_eq!(tc("hl.dsp.window.resize({ x = 40, y = 0, relative = true })"), p("resizeactive", "40 0"));
         assert_eq!(tc("hl.dsp.window.resize()"), p("resizewindow", ""));

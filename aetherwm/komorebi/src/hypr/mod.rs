@@ -29,8 +29,8 @@ pub fn load_config() -> conf::HyprConf {
     if crate::niri::mode() {
         return crate::niri::load_as_hypr();
     }
-    // Hyprland's scrolling layout: a lone column fills the screen (fullscreen_on_one_column, on by default)
-    crate::niri::set_config(crate::niri::NiriConfig::default());
+    // Hyprland's scrolling layout: a lone column fills the screen (fullscreen_on_one_column, on by default). The niri
+    // config already starts at its default (niri::CONFIG); resetting it here made every getter rewrite global state.
     let lua = lua_path();
     let mut conf = if std::env::var_os("HYPRLAND_CONFIG").is_none() && !crate::niri::infinitedesk() && lua.is_file() {
         lua::load(&lua)
@@ -601,12 +601,26 @@ pub fn master_action(wm: &Arc<Mutex<WindowManager>>, arg: &str) -> bool {
 
 // ------------------------------------------------------------------ fullscreen 0: the whole monitor
 
-static FULLSCREEN: std::sync::LazyLock<Mutex<std::collections::HashMap<isize, crate::core::Rect>>> =
+static FULLSCREEN: std::sync::LazyLock<Mutex<std::collections::HashMap<isize, (crate::core::Rect, u32)>>> =
     std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// the entry for a window in true fullscreen, if it is still the same window: a closed window leaves its hwnd behind, and
+/// Windows hands that value to a later window, whose first `fullscreen 0` would then be swallowed as "leaving". Both the
+/// liveness check and the process id are needed: a dead hwnd is dropped, a recycled one belongs to another process.
+fn fullscreen_entry(hwnd: isize) -> Option<(crate::core::Rect, u32)> {
+    let mut entries = FULLSCREEN.lock();
+    let entry = entries.get(&hwnd).copied()?;
+    let alive = crate::windows_api::WindowsApi::is_window(hwnd);
+    if !alive || crate::windows_api::WindowsApi::window_thread_process_id(hwnd).0 != entry.1 {
+        entries.remove(&hwnd);
+        return None;
+    }
+    Some(entry)
+}
 
 /// the rect of a window in true fullscreen (workspace.rs places the monocle window there, not in the work area)
 pub fn fullscreen_rect(hwnd: isize) -> Option<crate::core::Rect> {
-    FULLSCREEN.lock().get(&hwnd).copied()
+    fullscreen_entry(hwnd).map(|(rect, _)| rect)
 }
 
 /// `fullscreen 0`: the focused window covers its whole monitor - Aether hides its bars for an app that covers the
@@ -619,14 +633,16 @@ pub fn toggle_true_fullscreen(wm: &Arc<Mutex<WindowManager>>) {
         let in_monocle = wm.focused_workspace().map(|w| w.monocle_container.is_some()).unwrap_or(false);
         (monitor.size, in_monocle)
     };
-    let leaving = FULLSCREEN.lock().remove(&hwnd).is_some();
+    let leaving = fullscreen_entry(hwnd).is_some();
     if leaving {
+        FULLSCREEN.lock().remove(&hwnd);
         if in_monocle {
             let _ = crate::process_command::run_command(wm, crate::core::SocketMessage::ToggleMonocle);
         }
         return;
     }
-    FULLSCREEN.lock().insert(hwnd, size);
+    let pid = crate::windows_api::WindowsApi::window_thread_process_id(hwnd).0;
+    FULLSCREEN.lock().insert(hwnd, (size, pid));
     let message = if in_monocle { crate::core::SocketMessage::Retile } else { crate::core::SocketMessage::ToggleMonocle };
     let _ = crate::process_command::run_command(wm, message);
 }

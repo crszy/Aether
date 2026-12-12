@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicIsize;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 
 use parking_lot::Mutex;
@@ -37,6 +38,8 @@ use windows::Win32::Graphics::Gdi::SetBkMode;
 use windows::Win32::Graphics::Gdi::SetTextColor;
 use windows::Win32::Graphics::Gdi::TRANSPARENT;
 use windows::Win32::Foundation::COLORREF;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::System::Threading::OpenProcess;
 use windows::Win32::System::Threading::PROCESS_TERMINATE;
 use windows::Win32::System::Threading::TerminateProcess;
@@ -55,6 +58,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
+use windows::core::s;
 use windows::core::w;
 
 fn fg() -> isize {
@@ -253,12 +257,18 @@ pub fn dpms(arg: &str) {
 
 /// `switchxkblayout <device> next|prev|<index>`: the foreground window's input language
 pub fn switch_layout(cmd: &str) -> String {
-    let mut list = vec![HKL::default(); 32];
+    // size the buffer from the actual layout count: a fixed 32 truncated above 32 and `list[next]` panicked
+    let count = unsafe { GetKeyboardLayoutList(None) };
+    if count <= 0 {
+        return "no keyboard layouts".into();
+    }
+    let mut list = vec![HKL::default(); count as usize];
     let n = unsafe { GetKeyboardLayoutList(Some(&mut list)) } as usize;
     if n == 0 {
         return "no keyboard layouts".into();
     }
     list.truncate(n);
+    let n = list.len();
     let target = hwnd(fg());
     let current = unsafe {
         let tid = GetWindowThreadProcessId(target, None);
@@ -355,6 +365,7 @@ pub fn kill_mode() -> String {
     std::thread::spawn(|| {
         unsafe {
             let cross = LoadCursorW(None, IDC_CROSS).ok();
+            let previous = GetCursor();
             // let go of whatever is held now first
             while GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
                 std::thread::sleep(std::time::Duration::from_millis(15));
@@ -379,6 +390,8 @@ pub fn kill_mode() -> String {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(15));
             }
+            // every way out (Esc, the click, the 60 s timeout) puts the old cursor back: it used to stay a crosshair
+            let _ = SetCursor(if previous.0.is_null() { None } else { Some(previous) });
         }
         KILL_MODE.store(false, Ordering::SeqCst);
     });
@@ -391,6 +404,7 @@ struct Note {
     text: Vec<u16>,
     color: u32, // 0xBBGGRR
     error: bool,
+    slot: i32, // stacking place 0..6, -1 for the error bar
 }
 
 static NOTES: LazyLock<Mutex<HashMap<isize, Note>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -453,7 +467,11 @@ unsafe extern "system" fn note_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: L
                 LRESULT(0)
             }
             WM_DESTROY => {
-                NOTES.lock().remove(&(h.0 as isize));
+                if let Some(note) = NOTES.lock().remove(&(h.0 as isize))
+                    && note.slot >= 0
+                {
+                    NOTE_SLOTS.fetch_and(!(1 << note.slot), Ordering::SeqCst);
+                }
                 if ERROR_WINDOW.load(Ordering::SeqCst) == h.0 as isize {
                     ERROR_WINDOW.store(0, Ordering::SeqCst);
                 }
@@ -510,14 +528,18 @@ pub fn watch_urgent() {
             return;
         };
         // without Explorer nobody is the "task manager" window and Windows sends no shell hook messages at all:
-        // take that role only while it is free (Explorer, when it runs, keeps it)
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn GetTaskmanWindow() -> HWND;
-            fn SetTaskmanWindow(h: HWND) -> i32;
-        }
-        if GetTaskmanWindow().0.is_null() {
-            let _ = SetTaskmanWindow(win);
+        // take that role only while it is free (Explorer, when it runs, keeps it). GetTaskmanWindow / SetTaskmanWindow
+        // are undocumented user32 exports that some SDK import libraries do not ship, so resolving them at run time
+        // keeps the link working instead of failing with LNK2019.
+        type TaskmanWindowFn = unsafe extern "system" fn() -> HWND;
+        type SetTaskmanWindowFn = unsafe extern "system" fn(HWND) -> i32;
+        let user32 = GetModuleHandleW(w!("user32.dll")).unwrap_or_default();
+        let taskman = GetProcAddress(user32, s!("GetTaskmanWindow")).map(|f| std::mem::transmute::<_, TaskmanWindowFn>(f));
+        let set_taskman = GetProcAddress(user32, s!("SetTaskmanWindow")).map(|f| std::mem::transmute::<_, SetTaskmanWindowFn>(f));
+        if let (Some(taskman), Some(set_taskman)) = (taskman, set_taskman) {
+            if taskman().0.is_null() {
+                let _ = set_taskman(win);
+            }
         }
         SHELLHOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::SeqCst);
         if !RegisterShellHookWindow(win).as_bool() {
@@ -547,7 +569,19 @@ fn register_class() -> PCWSTR {
     name
 }
 
-static STACK: AtomicIsize = AtomicIsize::new(0);
+/// the six stacking places of the top-right notes, one bit each
+static NOTE_SLOTS: AtomicU32 = AtomicU32::new(0);
+
+/// a free place for a new note (0 when all six are taken), so two open notes never sit on top of each other
+fn take_slot() -> i32 {
+    loop {
+        let used = NOTE_SLOTS.load(Ordering::SeqCst);
+        let free = (0..6).find(|i| used & (1 << i) == 0).unwrap_or(0);
+        if NOTE_SLOTS.compare_exchange(used, used | (1 << free), Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            return free;
+        }
+    }
+}
 
 /// a note in the top-right corner of the monitor under the cursor (time_ms 0 = until clicked / dismissed)
 fn show(text: String, color: u32, time_ms: u32, error: bool) {
@@ -559,7 +593,7 @@ fn show(text: String, color: u32, time_ms: u32, error: bool) {
         let _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut info);
         let wa = info.rcWork;
         let (w, h) = if error { (wa.right - wa.left, 34) } else { ((text.chars().count() as i32 * 8 + 60).clamp(260, 640), 44) };
-        let slot = if error { 0 } else { STACK.fetch_add(1, Ordering::SeqCst) as i32 % 6 };
+        let slot = if error { 0 } else { take_slot() };
         let (x, y) = if error { (wa.left, wa.top) } else { (wa.right - w - 16, wa.top + 16 + slot * (h + 8)) };
         let Ok(win) = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -571,10 +605,8 @@ fn show(text: String, color: u32, time_ms: u32, error: bool) {
         ) else {
             return;
         };
-        let mut wide: Vec<u16> = text.encode_utf16().collect();
-        wide.push(0);
-        wide.pop();
-        NOTES.lock().insert(win.0 as isize, Note { text: wide, color, error });
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        NOTES.lock().insert(win.0 as isize, Note { text: wide, color, error, slot: if error { -1 } else { slot } });
         if error {
             let old = ERROR_WINDOW.swap(win.0 as isize, Ordering::SeqCst);
             if old != 0 {
@@ -589,9 +621,6 @@ fn show(text: String, color: u32, time_ms: u32, error: bool) {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
-        }
-        if !error {
-            STACK.fetch_sub(1, Ordering::SeqCst);
         }
     });
 }

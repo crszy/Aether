@@ -157,10 +157,14 @@ pub fn translate(dispatcher: &str, arg: &str) -> Action {
         "killactive" | "forcekillactive" => wm(SocketMessage::Close),
         "closewindow" | "killwindow" if arg.is_empty() || arg == "activewindow" => wm(SocketMessage::Close),
         "togglefloating" | "setfloating" | "settiled" => wm(SocketMessage::ToggleFloat),
-        // fullscreen 0 = real fullscreen, 1 = maximize (keeps gaps and bars), 2 = fullscreen state only
+        // fullscreen 0 = real fullscreen (binds::run_plain toggles it before this is reached), 1 = maximize (keeps
+        // gaps and bars), 2 = only the fullscreen state, no geometry change. Anything else is not a mode: it used to
+        // fall through to ToggleMaximize, so `fullscreen 2` and a typo both moved the window
         "fullscreen" => match arg {
+            "" | "0" => wm(SocketMessage::ToggleMaximize),
             "1" => wm(SocketMessage::ToggleMonocle),
-            _ => wm(SocketMessage::ToggleMaximize),
+            "2" => Action::Nothing,
+            _ => Action::Unsupported(format!("fullscreen {arg}")),
         },
         "fullscreenstate" => wm(SocketMessage::ToggleMaximize),
         "movefocus" => direction(arg).map_or_else(|| Action::Unsupported(format!("movefocus {arg}")), |d| wm(SocketMessage::FocusWindow(d))),
@@ -179,7 +183,13 @@ pub fn translate(dispatcher: &str, arg: &str) -> Action {
             }
         }
         "resizewindow" if arg.is_empty() => Action::Drag(MouseDrag::Resize),
-        "swapwindow" => direction(arg).map_or_else(|| Action::Unsupported(format!("swapwindow {arg}")), |d| wm(SocketMessage::MoveWindow(d))),
+        // Hyprland's swapwindow exchanges the active window with its neighbour; MoveWindow pushes it there and shifts
+        // the others along (that is what `swapnext` already does through CycleMoveWindow)
+        "swapwindow" => match arg {
+            "l" | "u" => wm(SocketMessage::CycleMoveWindow(CycleDirection::Previous)),
+            "r" | "d" => wm(SocketMessage::CycleMoveWindow(CycleDirection::Next)),
+            _ => Action::Unsupported(format!("swapwindow {arg}")),
+        },
         "resizeactive" => resize(arg).map_or_else(|| Action::Unsupported(format!("resizeactive {arg}")), Action::Wm),
         "cyclenext" => wm(SocketMessage::CycleFocusWindow(if arg.starts_with("prev") { CycleDirection::Previous } else { CycleDirection::Next })),
         "swapnext" => wm(SocketMessage::CycleMoveWindow(if arg.starts_with("prev") { CycleDirection::Previous } else { CycleDirection::Next })),
@@ -258,8 +268,11 @@ mod tests {
         assert_eq!(translate("togglefloating", ""), wm(vec![SocketMessage::ToggleFloat]));
         assert_eq!(translate("fullscreen", "1"), wm(vec![SocketMessage::ToggleMonocle]));
         assert_eq!(translate("fullscreen", "0"), wm(vec![SocketMessage::ToggleMaximize]));
+        assert_eq!(translate("fullscreen", "2"), Action::Nothing);
+        assert!(matches!(translate("fullscreen", "nonsense"), Action::Unsupported(_)));
         assert_eq!(translate("movefocus", "l"), wm(vec![SocketMessage::FocusWindow(OperationDirection::Left)]));
-        assert_eq!(translate("swapwindow", "d"), wm(vec![SocketMessage::MoveWindow(OperationDirection::Down)]));
+        // swapwindow: an exchange with the neighbour, not a push (MoveWindow shifts the others along)
+        assert_eq!(translate("swapwindow", "d"), wm(vec![SocketMessage::CycleMoveWindow(CycleDirection::Next)]));
         assert_eq!(
             translate("resizeactive", "-40 0"),
             wm(vec![SocketMessage::ResizeDelta(40), SocketMessage::ResizeWindowAxis(Axis::Horizontal, Sizing::Decrease)])

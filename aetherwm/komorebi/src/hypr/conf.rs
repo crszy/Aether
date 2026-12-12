@@ -419,6 +419,11 @@ fn parse_bind(key: &str, value: &str, submap: Option<String>) -> Option<Bind> {
     Some(Bind { flags, mods, key, dispatcher, arg, submap, description })
 }
 
+/// the matcher names a v2 `field:regex` may use (rules::compile understands exactly these)
+fn known_matcher(name: &str) -> bool {
+    matches!(name.trim().to_ascii_lowercase().replace('_', "").as_str(), "class" | "title" | "initialclass" | "initialtitle")
+}
+
 /// windowrule = float, ^(kitty)$                         (v1: rule, class regex or `title:regex`)
 /// windowrulev2 = float, class:^(kitty)$, title:^(.*)$   (v2)
 /// windowrule = float, class:^(kitty)$                   (Hyprland 0.48+: v1 keyword, v2 syntax)
@@ -434,7 +439,9 @@ fn parse_window_rule(keyword: &str, value: &str) -> Option<WindowRule> {
             continue;
         }
         match part.split_once(':') {
-            Some((name, regex)) if !name.contains(' ') && !name.is_empty() => {
+            // only a real v2 field is a field: a v1 class regex may contain ':' (`^(amule:.+)$` used to be split into
+            // the unknown field "^(amule" and the rule was dropped without a word)
+            Some((name, regex)) if known_matcher(name) => {
                 matchers.push((name.trim().to_string(), regex.trim().to_string()))
             }
             _ if keyword == "windowrule" => matchers.push(("class".to_string(), part.to_string())),
@@ -495,14 +502,16 @@ mod tests {
     #[test]
     fn window_rules_all_syntaxes() {
         let c = parse(
-            "windowrule = float, ^(pavucontrol)$\nwindowrule = float, title:^(Picture-in-Picture)$\nwindowrulev2 = opacity 0.9 0.8, class:^(kitty)$, title:^(.*)$\nwindowrule = workspace 3 silent, class:^(discord)$\n",
+            "windowrule = float, ^(pavucontrol)$\nwindowrule = float, title:^(Picture-in-Picture)$\nwindowrulev2 = opacity 0.9 0.8, class:^(kitty)$, title:^(.*)$\nwindowrule = workspace 3 silent, class:^(discord)$\nwindowrule = float, ^(amule:.+)$\n",
         );
-        assert_eq!(c.window_rules.len(), 4);
+        assert_eq!(c.window_rules.len(), 5);
         assert_eq!(c.window_rules[0].matchers, vec![("class".into(), "^(pavucontrol)$".into())]);
         assert_eq!(c.window_rules[1].matchers, vec![("title".into(), "^(Picture-in-Picture)$".into())]);
         assert_eq!(c.window_rules[2].rule, "opacity 0.9 0.8");
         assert_eq!(c.window_rules[2].matchers.len(), 2);
         assert_eq!(c.window_rules[3].rule, "workspace 3 silent");
+        // a colon inside a v1 class regex is not a field separator
+        assert_eq!(c.window_rules[4].matchers, vec![("class".into(), "^(amule:.+)$".into())]);
     }
 
     #[test]

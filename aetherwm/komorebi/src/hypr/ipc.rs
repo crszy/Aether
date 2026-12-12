@@ -13,6 +13,7 @@
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use parking_lot::Mutex;
@@ -546,7 +547,9 @@ static MINIMIZED: LazyLock<Mutex<std::collections::HashSet<i64>>> = LazyLock::ne
 static WM: LazyLock<Mutex<Option<Arc<Mutex<WindowManager>>>>> = LazyLock::new(|| Mutex::new(None));
 /// event-socket clients: each has its own writer thread (see on_event_client), so a listener that stops reading
 /// never blocks the WM, which sends events while it holds its own lock
-static LISTENERS: LazyLock<Mutex<Vec<std::sync::mpsc::SyncSender<Arc<String>>>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+type Listener = (usize, std::sync::mpsc::SyncSender<Arc<String>>);
+static LISTENERS: LazyLock<Mutex<Vec<Listener>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static NEXT_LISTENER: AtomicUsize = AtomicUsize::new(1);
 /// options set at runtime by `keyword` / `eval`: getoption reports these over the file until the next reload
 static RUNTIME: LazyLock<Mutex<std::collections::HashMap<String, String>>> = LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 
@@ -670,7 +673,8 @@ fn on_event_client(raw: isize) {
     tracing::info!("hypr ipc: event listener connected");
     // up to 4096 batches waiting: a client further behind than that is dropped (Hyprland drops slow clients too)
     let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<String>>(4096);
-    LISTENERS.lock().push(tx);
+    let id = NEXT_LISTENER.fetch_add(1, Ordering::SeqCst);
+    LISTENERS.lock().push((id, tx));
     std::thread::spawn(move || {
         while let Ok(text) = rx.recv() {
             if !write_all(HANDLE(raw as _), text.as_bytes()) {
@@ -678,6 +682,9 @@ fn on_event_client(raw: isize) {
             }
         }
         close(raw);
+        // forget the client when its writer ends, not at the next broadcast: one that leaves while the desktop is
+        // idle used to keep its sender (and the layer poll waking for it) until some unrelated event arrived
+        LISTENERS.lock().retain(|(i, _)| *i != id);
     });
 }
 
@@ -693,7 +700,7 @@ fn broadcast(lines: &[String]) {
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     let text = Arc::new(text);
     // a full queue or a writer that ended (client gone) drops the client; dropping its sender ends its thread
-    LISTENERS.lock().retain(|tx| tx.try_send(text.clone()).is_ok());
+    LISTENERS.lock().retain(|(_, tx)| tx.try_send(text.clone()).is_ok());
 }
 
 /// a submap change (binds.rs) as Hyprland's `submap>>name`
@@ -703,7 +710,8 @@ pub fn aether_event(message: &str) {
 }
 
 pub fn submap_changed(name: Option<&str>) {
-    broadcast(&[format!("submap>>{}", name.unwrap_or(""))]);
+    // the same spelling `hyprctl submap` answers with, so a shell comparing the query and the event agrees
+    broadcast(&[format!("submap>>{}", name.unwrap_or("default"))]);
 }
 
 /// the live state a Lua bind function reads with hl.get_* (prelude.lua loads it from $AETHER_HL_STATE)
@@ -811,6 +819,7 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
     // layer surfaces (topmost windows nothing tiles) have no komorebi event: look once a second while someone listens
     std::thread::spawn(|| {
         let mut known: Vec<(isize, String)> = Vec::new();
+        let mut first = true;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if LISTENERS.lock().is_empty() {
@@ -829,10 +838,12 @@ pub fn start(wm: Arc<Mutex<WindowManager>>) {
                     events.push(format!("closelayer>>{ns}"));
                 }
             }
-            // the first look only learns what is there already
-            if !known.is_empty() || events.len() < now.len() {
+            // the first look only learns what is there already (a count comparison reported layers that had been
+            // open for a while whenever a new one appeared)
+            if !first {
                 broadcast(&events);
             }
+            first = false;
             known = now;
         }
     });
@@ -1170,7 +1181,7 @@ pub fn extra_handles(dispatcher: &str) -> bool {
             | "centerwindow" | "bringactivetotop" | "alterzorder" | "moveactive" | "movewindowpixel"
             | "resizewindowpixel" | "movecursortocorner" | "movecursor" | "dpms" | "tagwindow" | "sendshortcut"
             | "global" | "event" | "renameworkspace" | "focusworkspaceoncurrentmonitor" | "swapactiveworkspaces"
-            | "moveworkspacetomonitor" | "togglegroup" | "moveintogroup" | "moveoutofgroup" | "movewindoworgroup"
+            | "moveworkspacetomonitor" | "removeworkspace" | "togglegroup" | "moveintogroup" | "moveoutofgroup" | "movewindoworgroup"
             | "changegroupactive" | "movegroupwindow" | "lockgroups" | "lockactivegroup"
     )
 }
@@ -1258,10 +1269,33 @@ pub fn extra_dispatch(wm: &Arc<Mutex<WindowManager>>, dispatcher: &str, arg: &st
                 run(SocketMessage::SwapWorkspacesToMonitorNumber(if focused == a { b } else { a }));
             }
         }
+        "removeworkspace" => {
+            // the desk menu's "delete this desktop". komorebi can close only the focused, empty, unnamed workspace, so
+            // do it when that is the one asked for and no window sits on it - never switch the view, never drop a window.
+            if let Some((m, w)) = arg.parse::<i64>().ok().and_then(workspace_of_focused) {
+                let model = current_model();
+                let focused_empty = model.focused_monitor == m
+                    && model.monitors.get(m).is_some_and(|mon| mon.focused_workspace == w)
+                    && !model.clients.iter().any(|c| c.monitor == m && c.workspace == w);
+                if focused_empty {
+                    // a named desktop is not closeable as-is: reset the name first, then close it
+                    run(SocketMessage::WorkspaceName(m, w, (w + 1).to_string()));
+                    run(SocketMessage::CloseWorkspace);
+                }
+            }
+        }
         "moveworkspacetomonitor" => {
             let (ws, mon) = arg.split_once(' ').map_or((arg, ""), |(w, m)| (w, m.trim()));
             if let Some(n) = monitor_index(mon) {
-                run_dispatch(wm, "workspace", ws);
+                // komorebi moves the *focused* workspace, so a workspace that is not shown has to be focused first -
+                // but when it already is (the usual case) the focus step only caused a spurious switch event
+                let already = ws.parse::<i64>().ok().and_then(workspace_of_focused).is_some_and(|(m, w)| {
+                    let model = current_model();
+                    model.focused_monitor == m && model.monitors.get(m).is_some_and(|mon| mon.focused_workspace == w)
+                });
+                if !already {
+                    run_dispatch(wm, "workspace", ws);
+                }
                 run(SocketMessage::MoveWorkspaceToMonitorNumber(n));
                 // the moved workspace is now the one shown on monitor n
                 let model = current_model();

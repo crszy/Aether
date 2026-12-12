@@ -18,7 +18,6 @@ use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
 use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOPMOST;
 use windows::core::BOOL;
 
@@ -64,8 +63,10 @@ fn layer_windows(model: &Model) -> Vec<Layer> {
     all.into_iter()
         .filter(|&h| unsafe { IsWindowVisible(HWND(h as _)) }.as_bool())
         .filter(|&h| {
+            // always-on-top, as the doc comment says: the old test's tool-window half repeated this same check, so it
+            // never changed the result
             let ex = unsafe { GetWindowLongPtrW(HWND(h as _), GWL_EXSTYLE) } as u32;
-            ex & WS_EX_TOPMOST.0 != 0 || ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_TOPMOST.0 != 0
+            ex & WS_EX_TOPMOST.0 != 0
         })
         .filter(|&h| model.client(h as i64).is_none())
         .filter_map(|h| {
@@ -108,7 +109,8 @@ pub fn layers(model: &Model, json: bool) -> String {
             .collect();
         text.push_str(&format!("Monitor {}:\n", mon.name));
         for l in &mine {
-            text.push_str(&format!("\tLayer {}: xywh: {} {} {} {}, namespace: {}, pid: {}\n", l["address"].as_str().unwrap_or(""), l["x"], l["y"], l["w"], l["h"], l["namespace"].as_str().unwrap_or(""), l["pid"]));
+            // Hyprland prints the level (3, the top one) here, not the surface address; every entry above is filed under 3
+            text.push_str(&format!("\tLayer 3: xywh: {} {} {} {}, namespace: {}, pid: {}\n", l["x"], l["y"], l["w"], l["h"], l["namespace"].as_str().unwrap_or(""), l["pid"]));
         }
         out.insert(mon.name.clone(), json!({ "levels": { "0": [], "1": [], "2": [], "3": mine } }));
     }
