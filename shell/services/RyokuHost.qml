@@ -153,6 +153,9 @@ Singleton {
         "PATH": `${root.ryokuDir}/bin;${root.pkg}/qs;C:\\Program Files\\Git\\usr\\bin;` + (Quickshell.env("PATH") || ""),
         // where Ryoku's apps and Aether's own qs.exe / shell are (AetherCompat.RyokuCompat and the daemon use them)
         "RYOKU_DIR": root.ryokuDir,
+        // Ryoku's translations (35 languages, from ryoku/i18n/catalog; Linux: /usr/share/ryoku/i18n). The language is
+        // the Hub's Global page setting (~/.config/ryoku/shell.json "language"), "auto" follows Windows' locale
+        "RYOKU_I18N_DIR": `${root.ryokuDir}/share/i18n`,
         "RYOKU_SHELL": WinSettings.ryokuShell,   // your editable copy (~/.config/quickshell/ryoku) when it exists
         "AETHER_QS_DIR": `${root.pkg}/qs`,
         "AETHER_SHELL": Quickshell.shellPath("shell.qml"),
