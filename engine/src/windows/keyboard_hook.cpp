@@ -37,6 +37,7 @@ std::atomic<bool> gForegroundBlocked = false; // NOLINT
 std::atomic<bool> gSuperChord = false;        // NOLINT
 // a game is in front: only chords holding the Windows key are ours, every other key goes to the game
 std::atomic<bool> gGameForeground = false;    // NOLINT
+std::atomic<bool> gGameBehind = false; // NOLINT the last window in front that is not Aether's own was a game
 // the shell lock screen is up (HotkeyManager::setSessionLock)
 std::atomic<bool> gSessionLocked = false;     // NOLINT
 
@@ -319,15 +320,60 @@ bool exclusiveFullscreen() {
 	return SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
 }
 
+// A window of Aether itself: this process, or another program in its folder (Ryoku runs in a process of its own).
+bool isOwnWindow(HWND hwnd) {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	if (pid == 0) return false;
+	if (pid == GetCurrentProcessId()) return true;
+
+	static const std::wstring folder = [] {
+		wchar_t buf[MAX_PATH * 2] {};
+		auto size = GetModuleFileNameW(nullptr, buf, MAX_PATH * 2);
+		auto path = lower(std::wstring(buf, size));
+		return path.substr(0, path.find_last_of(L'\\') + 1);
+	}();
+	auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (process == nullptr) return false;
+	wchar_t buf[MAX_PATH * 2] {};
+	DWORD size = MAX_PATH * 2;
+	auto gotPath = QueryFullProcessImageNameW(process, 0, buf, &size);
+	CloseHandle(process);
+	if (!gotPath) return false;
+	auto path = lower(std::wstring(buf, size));
+	return !folder.empty() && path.substr(0, path.find_last_of(L'\\') + 1) == folder;
+}
+
 HWND gLastForeground = nullptr; // NOLINT (foreground thread only)
 bool gLastWasGame = false;      // NOLINT (foreground thread only)
+bool gLastWasOwn = false;       // NOLINT (foreground thread only)
+
+// Windows does not call a process's own low-level keyboard hook while that process is in front AND listens to raw
+// keyboard input, which the hook watchdog does: with our launcher focused the Windows key went unheard and could not
+// close it again. So the hook thread is told when one of our windows is in front, and stops listening meanwhile.
+constexpr UINT WM_OWN_FOREGROUND = WM_APP + 1; // thread message, wParam: one of our windows is in front
+bool gOwnForeground = false;                   // NOLINT (foreground thread only)
+
+void noteOwnForeground(HWND hwnd) {
+	if (hwnd == nullptr) return; // nothing in front for a moment, between two windows
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	auto own = pid == GetCurrentProcessId();
+	if (own == gOwnForeground) return;
+	if (PostThreadMessageW(gThreadId.load(), WM_OWN_FOREGROUND, own ? 1 : 0, 0)) gOwnForeground = own;
+}
 
 void updateGameMode(HWND hwnd, bool reread) {
+	noteOwnForeground(hwnd);
 	if (reread || hwnd != gLastForeground) {
 		gLastForeground = hwnd;
 		gLastWasGame = isGameWindow(hwnd);
+		gLastWasOwn = isOwnWindow(hwnd);
 	}
 	auto game = gLastWasGame || exclusiveFullscreen();
+	// our launcher over the game takes the focus, and no window has it for a moment in between: the game is still behind
+	if (game) gGameBehind.store(true);
+	else if (hwnd != nullptr && !gLastWasOwn) gGameBehind.store(false);
 	if (gGameForeground.exchange(game) != game) {
 		qCInfo(logKeyboardHook) << "Game mode" << (game ? "on: keys without the Windows key go to the game" : "off");
 	}
@@ -357,8 +403,8 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 		if (bit == ModSuper && !isDown(otherSide(info->vkCode))) gSuperChord.store(false);
 
 		// In a game Shift (sprint) or Ctrl (crouch) is often down while the Windows key is tapped: the tap still
-		// counts, or there is no way out of the game
-		auto gameSuper = gGameForeground.load() && (bit == ModSuper || gTapCandidate == ModSuper);
+		// counts, or there is no way out of the game - and again with the launcher open over it, to close it
+		auto gameSuper = (gGameForeground.load() || gGameBehind.load()) && (bit == ModSuper || gTapCandidate == ModSuper);
 
 		if (gTapCandidate != 0) {
 			if (!gameSuper || bit == ModSuper) gTapCandidate = 0;
@@ -407,7 +453,7 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 	}
 
 	// a key that was already down (walking in a game) only repeats here; a fresh press is a shortcut and ends the tap
-	if (!(gGameForeground.load() && isDown(vk))) gTapCandidate = 0;
+	if (!((gGameForeground.load() || gGameBehind.load()) && isDown(vk))) gTapCandidate = 0;
 
 	if (held.active) {
 		if (info->time - held.lastTime <= STALE_REPEAT_MS) {
@@ -522,6 +568,7 @@ void hookThreadMain() {
 		MSG fgMsg {};
 		PeekMessageW(&fgMsg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 		foregroundThreadId.store(GetCurrentThreadId());
+		gOwnForeground = false; // a new hook thread starts out listening
 		auto* foregroundHook = SetWinEventHook(
 		    EVENT_SYSTEM_FOREGROUND,
 		    EVENT_SYSTEM_FOREGROUND,
@@ -552,17 +599,31 @@ void hookThreadMain() {
 	// window, so several key presses in a row with no hookProc call mean the hook is gone: install it again.
 	// Passive only - no key is ever sent for this.
 	HWND sink = CreateWindowExW(0, L"STATIC", L"qs-hook-watch", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-	if (sink != nullptr) {
-		RAWINPUTDEVICE rid {.usUsagePage = 0x01, .usUsage = 0x06, .dwFlags = RIDEV_INPUTSINK, .hwndTarget = sink};
+	auto listen = [sink](bool on) {
+		if (sink == nullptr) return;
+		RAWINPUTDEVICE rid {
+		    .usUsagePage = 0x01,
+		    .usUsage = 0x06,
+		    .dwFlags = static_cast<DWORD>(on ? RIDEV_INPUTSINK : RIDEV_REMOVE),
+		    .hwndTarget = on ? sink : nullptr,
+		};
 		if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
-			qCInfo(logKeyboardHook) << "Hook watchdog unavailable (raw input error" << GetLastError() << ")";
+			qCInfo(logKeyboardHook) << "Hook watchdog:" << (on ? "listening" : "pausing") << "failed (raw input error"
+			                        << GetLastError() << ")";
 		}
-	}
+	};
+	listen(true);
 	uint32_t seenCalls = gHookCalls.load(std::memory_order_relaxed);
 	int missed = 0;
 	ULONGLONG lastReinstall = 0;
 
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+		if (msg.message == WM_OWN_FOREGROUND && msg.hwnd == nullptr) {
+			listen(msg.wParam == 0);
+			seenCalls = gHookCalls.load(std::memory_order_relaxed);
+			missed = 0;
+			continue;
+		}
 		if (msg.message == WM_INPUT && msg.hwnd == sink) {
 			RAWINPUT raw {};
 			UINT size = sizeof(raw);
@@ -601,11 +662,8 @@ void hookThreadMain() {
 		DispatchMessageW(&msg);
 	}
 
-	if (sink != nullptr) {
-		RAWINPUTDEVICE off {.usUsagePage = 0x01, .usUsage = 0x06, .dwFlags = RIDEV_REMOVE, .hwndTarget = nullptr};
-		RegisterRawInputDevices(&off, 1, sizeof(off));
-		DestroyWindow(sink);
-	}
+	listen(false);
+	if (sink != nullptr) DestroyWindow(sink);
 	for (int i = 0; i < 200 && foregroundThreadId.load() == 0; i++) Sleep(5);
 	if (foregroundThreadId.load() != 0) PostThreadMessageW(foregroundThreadId.load(), WM_QUIT, 0, 0);
 	foregroundThread.join();

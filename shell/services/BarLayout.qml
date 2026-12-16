@@ -342,6 +342,8 @@ Singleton {
             const t = text();
             if (t === root.lastText || root.ownTexts.indexOf(t) >= 0)
                 return;
+            if (t === "" && root.layout)
+                return;                 // emptied to be written again: the change that fills it comes next
             const first = root.lastText === "";
             try {
                 const j = JSON.parse(t);

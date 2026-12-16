@@ -585,6 +585,7 @@ Singleton {
     // undo any change made while the write was running.
     property string fileText: ""     // what is in the file, as far as we know: our own write is not an edit by hand
     property bool saving: false
+    property bool forget: false     // true for a moment: `file` drops the text it last read
 
     function settingsText() {
         const o = {};
@@ -627,12 +628,18 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             const t = text();
+            if (t === "")
+                return;         // emptied to be written again: the change that fills it comes next
             if (t === root.fileText || saveT.running || root.saving)
                 return;         // ours, or about to be replaced by ours
             const first = root.fileText === "";
             root.fileText = t;
-            if (!first)
-                file.reload();  // edited outside: take it over
+            if (!first) {
+                // Edited outside: take it over. `file` only passes on text that differs from what it last read, and it
+                // never reads our own writes, so it has to forget first or putting an old file back would do nothing.
+                root.forget = true;
+                root.forget = false;
+            }
         }
         onSaved: root.saving = false
         onSaveFailed: {
@@ -643,7 +650,7 @@ Singleton {
 
     FileView {
         id: file
-        path: root.path
+        path: root.forget ? "" : root.path
         onLoaded: {
             root.migrate();
             root.loaded = true;
