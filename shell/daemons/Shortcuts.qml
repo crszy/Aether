@@ -14,7 +14,8 @@ Scope {
     id: root
 
     property bool launcherInterrupted
-    readonly property bool hasFullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
+    // These keys used to do nothing while a window was fullscreen, so Super could not get you out of a game. What
+    // they open is drawn over the game instead (Hypr.fullscreenUp).
 
     // Super+W / `aether walls`: which picker Settings > Desktop > Wallpaper (or Home > Wallpaper picker) names.
     //   aether     Aether's own grid of thumbnails
@@ -69,8 +70,6 @@ Scope {
         name: "showall"
         description: "Toggle launcher, dashboard and osd"
         onPressed: {
-            if (root.hasFullscreen)
-                return;
             const v = ShellState.forActive();
             v.launcher = v.dashboard = v.osd = v.utilities = !(v.launcher || v.dashboard || v.osd || v.utilities);
         }
@@ -82,8 +81,6 @@ Scope {
         name: "dashboard"
         description: "Toggle dashboard"
         onPressed: {
-            if (root.hasFullscreen)
-                return;
             // Aether's own bar has its own dashboard (home / media / lyrics / walls / system); with it on screen
             // Super+A opens that one instead of Caelestia's, which is not drawn while another bar is in use
             if (!WinSettings.distroMode && WinSettings.mixBar === "aether") {
@@ -101,8 +98,6 @@ Scope {
         name: "session"
         description: "Toggle session menu"
         onPressed: {
-            if (root.hasFullscreen)
-                return;
             if (WinSettings.distroMode) {   // a whole distro: its own power dialog
                 WinSettings.distroCommand("power");
                 return;
@@ -125,7 +120,7 @@ Scope {
         description: "Toggle launcher"
         onPressed: root.launcherInterrupted = false
         onReleased: {
-            if (!root.launcherInterrupted && !root.hasFullscreen) {
+            if (!root.launcherInterrupted) {
                 if (WinSettings.distroMode) {   // a whole distro: its overview (GNOME Activities ...)
                     WinSettings.distroCommand("overview");
                     root.launcherInterrupted = false;
@@ -172,7 +167,7 @@ Scope {
         name: "sidebar"
         description: "Toggle sidebar"
         onPressed: {
-            if (root.hasFullscreen || !Config.sidebar.enabled)
+            if (!Config.sidebar.enabled)
                 return;
             const screenState = ShellState.forActive();
             screenState.sidebar = !screenState.sidebar;
@@ -185,8 +180,6 @@ Scope {
         name: "utilities"
         description: "Toggle utilities"
         onPressed: {
-            if (root.hasFullscreen)
-                return;
             const screenState = ShellState.forActive();
             screenState.utilities = !screenState.utilities;
         }
@@ -199,8 +192,6 @@ Scope {
                 return;
             }
             if (list().split("\n").includes(drawer)) {
-                if (root.hasFullscreen && ["launcher", "session", "dashboard"].includes(drawer))
-                    return;
                 const screenState = drawer === "launcher" ? ShellState.forCursor() : ShellState.forActive();
                 screenState[drawer] = !screenState[drawer];
             } else {
@@ -252,7 +243,9 @@ Scope {
 
         // deep link to one page: `qs ipc call aether settingsPage wallpaper` (a tab id or a group id)
         function settingsPage(page: string): void {
-            if (WinSettings.settingsStyle === "rice")
+            if (page === "saves" || page === "lockpage")   // the saved rices and the lock page live in the new window only
+                AS.AetherSettings.openRice(page);
+            else if (WinSettings.settingsStyle === "rice")
                 RiceFactory.open(page);
             else
                 AS.AetherSettings.open(page);

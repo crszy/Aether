@@ -11,6 +11,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.utils
+import "../modules/aetherbar/AetherWidgets.js" as AW
 
 Singleton {
     id: root
@@ -30,7 +31,7 @@ Singleton {
         { id: "tray", label: "Tray", icon: "expand_more", aether: "tray", dsc: "tray" },
         { id: "volume", label: "Volume", icon: "volume_up", aether: "volume", dsc: "volume" },
         { id: "network", label: "Network", icon: "wifi", aether: "network", dsc: "network" },
-        { id: "bluetooth", label: "Bluetooth", icon: "bluetooth", aether: null, dsc: "bluetooth" },
+        { id: "bluetooth", label: "Bluetooth", icon: "bluetooth", aether: "bluetooth", dsc: "bluetooth" },
         { id: "battery", label: "Battery", icon: "battery_full", aether: "battery", dsc: "battery" },
         { id: "notifs", label: "Notifications", icon: "notifications", aether: "notifs", dsc: "notifications" },
         { id: "power", label: "Power", icon: "power_settings_new", aether: "power", dsc: "power" },
@@ -63,46 +64,59 @@ Singleton {
         // your own widget (~/.config/caelestia/user/widgets/<Name>.qml): only the Aether bar draws those
         if (String(id).indexOf("user:") === 0 && UserExt.validName(String(id).slice(5)))
             return { id: id, label: String(id).slice(5), icon: "widgets", aether: id, dsc: null, user: true };
+        // an app on the bar, and the Aether bar's own widgets the other shells have no word for
+        if (String(id).indexOf("app:") === 0)
+            return { id: id, label: String(id).slice(4), icon: "apps", aether: id, dsc: null, aetherOnly: true };
+        // another shell's own widget ("dms:CpuMonitor"): the Aether bar hosts those
+        if (/^(dms|noctalia|zenith|end4):[A-Z]\w*$/.test(String(id)))
+            return { id: id, label: AW.guest(id).name, icon: "extension", aether: id, dsc: null, aetherOnly: true };
+        for (let i = 0; i < AW.list.length; i++) {
+            if (AW.list[i].id === id)
+                return { id: id, label: AW.list[i].name, icon: AW.list[i].icon, aether: id, dsc: null, aetherOnly: true };
+        }
         return null;
     }
 
-    // user:<Name> widgets put on the Aether bar outside this editor (Helper "bar add user:X", by hand) join the
-    // layout in the same zone, and ones taken off there leave it - so a later edit here never drops or revives them.
-    function adoptUsers(): bool {
+    // the Aether bar's word for a widget -> the plain one used here
+    function fromAether(wid: string): string {
+        for (let i = 0; i < root.catalog.length; i++) {
+            if (root.catalog[i].aether === wid)
+                return root.catalog[i].id;
+        }
+        return wid;
+    }
+
+    // The Aether bar is changed in many places (a look, the rice file, dragging on the Rice page, by hand). This
+    // layout follows it and NEVER writes back from here: doing that put an old list over the bar right after every
+    // change of look. Only an edit of this layout itself (save) is translated into the bars.
+    function adopt(): void {
         const a = BarFiles.aether;
         if (!root.layout || !a)
-            return false;
-        let changed = false;
+            return;
+        const l = { start: [], center: [], end: [] };
+        const seen = [];
         for (let z = 0; z < root.zones.length; z++) {
             const name = root.zones[z];
             const onBar = Array.isArray(a[name]) ? a[name] : [];
             for (let i = 0; i < onBar.length; i++) {
-                const id = String(onBar[i]);
-                if (id.indexOf("user:") === 0 && root.inLayout(id) === "") {
-                    root.layout[name].push(id);
-                    changed = true;
-                }
+                const id = root.fromAether(String(onBar[i]));
+                if (seen.indexOf(id) >= 0 || !root.spec(id))
+                    continue;
+                seen.push(id);
+                l[name].push(id);
             }
         }
-        const all = [].concat(a.start || [], a.center || [], a.end || []);
-        for (let z = 0; z < root.zones.length; z++) {
-            const items = root.layout[root.zones[z]];
-            for (let i = items.length - 1; i >= 0; i--) {
-                if (String(items[i]).indexOf("user:") === 0 && all.indexOf(items[i]) < 0) {
-                    items.splice(i, 1);
-                    changed = true;
-                }
-            }
-        }
-        return changed;
+        if (JSON.stringify(l) === JSON.stringify({ start: root.layout.start, center: root.layout.center, end: root.layout.end }))
+            return;
+        root.layout = l;
+        root.store();
     }
 
     Connections {
         target: BarFiles
 
         function onAetherChanged(): void {
-            if (root.adoptUsers())
-                root.save();
+            root.adopt();
         }
     }
 
@@ -118,6 +132,8 @@ Singleton {
             return "not a known widget";
         if (s.user)
             return "your widget - Aether bar only";
+        if (s.aetherOnly)
+            return "Aether only";
         if (s.aether && s.dsc)
             return "";
         return s.aether ? "Aether only" : "DarkShadowShell only";
@@ -217,10 +233,28 @@ Singleton {
     }
 
     function save(): void {
-        const copy = JSON.parse(JSON.stringify(root.layout));
-        root.layout = copy;
-        file.setText(JSON.stringify(copy, null, 2) + "\n");
+        root.layout = JSON.parse(JSON.stringify(root.layout));
+        root.store();
         root.translate();
+    }
+
+    // what this object wrote lately: reading it back is not an edit by hand
+    property string lastText: ""
+    property var ownTexts: []
+
+    function store(): void {
+        const t = JSON.stringify(root.layout, null, 2) + "\n";
+        root.lastText = t;
+        root.ownTexts = root.ownTexts.concat([t]);
+        ownTimer.restart();
+        file.setText(t);
+    }
+
+    Timer {
+        id: ownTimer
+
+        interval: 3000
+        onTriggered: root.ownTexts = []
     }
 
     // canonical list -> each shell's own ids, same zones, duplicates dropped per shell too
@@ -256,21 +290,21 @@ Singleton {
         }
         // only the ids the shells spell differently need translating back; music/media are separate widgets
         const back = {
-            logo: "launcher", window: "title", notifications: "notifs", island: "clock"
+            notifications: "notifs", island: "clock"
         };
         const l = { start: [], center: [], end: [] };
         const holds = (id) => l.start.indexOf(id) >= 0 || l.center.indexOf(id) >= 0 || l.end.indexOf(id) >= 0;
-        const addTo = (zoneName, ids) => {
+        const addTo = (zoneName, ids, aether) => {
             for (let i = 0; ids && i < ids.length; i++) {
-                const id = back[ids[i]] || ids[i];
+                const id = aether ? root.fromAether(String(ids[i])) : back[ids[i]] || ids[i];
                 if (root.spec(id) && !holds(id))
                     l[zoneName].push(id);
             }
         };
         if (a) {
-            addTo("start", a.start);
-            addTo("center", a.center);
-            addTo("end", a.end);
+            addTo("start", a.start, true);
+            addTo("center", a.center, true);
+            addTo("end", a.end, true);
         }
         if (r && r.layout) {
             addTo("start", r.layout.left);
@@ -305,18 +339,22 @@ Singleton {
         printErrors: false
         onFileChanged: reload()
         onLoaded: {
+            const t = text();
+            if (t === root.lastText || root.ownTexts.indexOf(t) >= 0)
+                return;
+            const first = root.lastText === "";
             try {
-                const j = JSON.parse(text());
+                const j = JSON.parse(t);
                 root.layout = {
                     start: Array.isArray(j.start) ? j.start : [],
                     center: Array.isArray(j.center) ? j.center : [],
                     end: Array.isArray(j.end) ? j.end : []
                 };
-                if (root.adoptUsers()) {   // keep user:<Name> widgets the Aether bar already shows
-                    root.save();
-                    return;
-                }
-                root.translate();   // edited by hand? the bars follow too
+                root.lastText = t;
+                if (first)
+                    root.adopt();       // starting up: the bar may have changed since this was written
+                else
+                    root.translate();   // edited by hand: the bars follow
             } catch (e) {
                 root.layout = null;
                 root.seed();

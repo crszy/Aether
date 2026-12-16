@@ -52,6 +52,55 @@ Singleton {
         }
     }
 
+    // the bar's looks from a command or a key: qs ipc call aetherbar look hypr | notch | rail | aether, aetherbar back,
+    // aetherbar edge top | left | right
+    IpcHandler {
+        target: "aetherbar"
+        function look(name: string): string {
+            if (["hypr", "notch", "rail", "aether"].indexOf(name) < 0)
+                return "unknown look: " + name;
+            root.applyPreset(name);
+            return root.style;
+        }
+        function back(): string {
+            root.restoreLook();
+            return root.style;
+        }
+        function edge(name: string): string {
+            if (["top", "left", "right"].indexOf(name) >= 0)
+                root.position = name;
+            return root.position;
+        }
+        // the bar's slide-out panel, kept open: aetherbar pop audio | network | bluetooth | battery | usage | windows |
+        // power | dash; "" closes it
+        function pop(name: string): string {
+            if (name === "")
+                root.popClose();
+            else
+                root.popToggle(name, Quickshell.screens.find(s => s.x === 0 && s.y === 0) || Quickshell.screens[0]);
+            return root.popPin;
+        }
+    }
+
+    // runtime only: the bar's slide-out panel (BarPopout). Hovering a widget opens it, which each bar tracks by itself;
+    // a click (or the command above) pins it open, on one screen.
+    property string popPin: ""
+    property string popScreen: ""
+    signal popShut()                     // close whatever is open, pinned or not
+    function popClose() {
+        popPin = "";
+        popShut();
+    }
+    function popToggle(id, screen) {
+        const name = screen ? screen.name : "";
+        if (popPin === id && popScreen === name) {
+            popClose();
+            return;
+        }
+        popScreen = name;
+        popPin = id;
+    }
+
     // runtime only: the wallpaper picker (Super+W). Each press of the key moves one wallpaper on, the motion as
     // quick as the presses; holding the key freezes every animation until it is let go.
     property bool pickerOpen: false
@@ -237,8 +286,42 @@ Singleton {
     // ready-made looks; every piece stays separate, so a preset only flips options you can change one by one after
     // the notch and the side rail are parts of Aether's bar (2026-11-30): the notch is a widget ("notch") in any zone,
     // the side rail is a second Aether bar on the left / right edge with its own three zones and look
+    readonly property var lookKeys: ["position", "style", "barHeight", "gap", "radius", "barOpacity", "start", "center", "end", "trayCompact",
+        "frost", "frostBlur", "barGlow", "logoColor", "barMotion",
+        "notchBanner", "deskToast", "barMenu", "dock", "rail", "railStyle", "railStart", "railItems", "railEnd"]
+    readonly property bool hasLastLook: adapter.lastLook !== ""
+    function lookNow() {
+        const o = {};
+        for (const k of lookKeys)
+            o[k] = Array.isArray(adapter[k]) || typeof adapter[k] === "object" ? Array.from(adapter[k]) : adapter[k];
+        return JSON.stringify(o);
+    }
+    // back to the bar from before the last preset (and forth again: the two swap)
+    function restoreLook() {
+        if (!hasLastLook)
+            return;
+        const back = JSON.parse(adapter.lastLook);
+        const now = lookNow();
+        for (const k of lookKeys)
+            if (back[k] !== undefined)
+                adapter[k] = back[k];
+        adapter.lastLook = now;
+    }
     function applyPreset(name) {
-        if (name === "notch") {
+        adapter.lastLook = lookNow();
+        if (name === "hypr") {
+            adapter.position = "top";
+            adapter.style = "hypr";
+            adapter.barHeight = 38;
+            adapter.gap = 20;
+            adapter.radius = 11;
+            adapter.barOpacity = 0.95;
+            adapter.start = ["workspaces", "window"];
+            adapter.center = ["clock"];
+            adapter.end = ["cpu", "volume", "network", "bluetooth", "tray", "layout"];
+            adapter.trayCompact = false;
+            adapter.rail = false;
+        } else if (name === "notch") {
             adapter.position = "top";
             adapter.style = "notch";
             adapter.barHeight = 34;
@@ -296,7 +379,7 @@ Singleton {
     }
 
     // bar
-    property alias style: adapter.style            // "floating" | "full" | "islands" (a pill per zone) | "notch" (black pills, the centre hangs from the edge) | "minimal" (no background)
+    property alias style: adapter.style            // "floating" | "full" | "islands" (a pill per zone) | "notch" (black pills, the centre hangs from the edge) | "minimal" (no background) | "hypr" (a Hyprland Waybar)
     property alias barHeight: adapter.barHeight
     property alias gap: adapter.gap                // space around a floating bar
     property alias radius: adapter.radius
@@ -311,6 +394,31 @@ Singleton {
     property alias reserve: adapter.reserve        // keep windows out from under the bar
     property alias position: adapter.position      // "top" | "left" | "right"
     readonly property bool vertical: position === "left" || position === "right"
+    // the edge the bar is on right now. A new `position` first takes the bar out of sight, then puts it on the new
+    // edge, then lets it slide in from there; at start (the file not read yet) it goes there at once.
+    property string edgeNow: "top"
+    property bool moving: false
+    onPositionChanged: {
+        if (!loaded) {
+            edgeNow = position;
+            return;
+        }
+        moving = true;
+        moveT.restart();
+    }
+    Timer {
+        id: moveT
+        interval: 150
+        onTriggered: {
+            root.edgeNow = root.position;
+            landT.restart();
+        }
+    }
+    Timer {    // the window takes its new place before the bar slides into it
+        id: landT
+        interval: 120
+        onTriggered: root.moving = moveT.running
+    }
     // dock
     property alias dock: adapter.dock
     property alias dockApps: adapter.dockApps
@@ -360,6 +468,35 @@ Singleton {
     // tray
     property alias trayHidden: adapter.trayHidden    // tray icons tucked into the overflow (right-click one to toggle)
     property alias trayCompact: adapter.trayCompact  // show only an arrow; the icons open in a small panel
+    // frosted bar: the wallpaper blurred through it, at `barOpacity`; and a soft glow in the accent round its outline
+    property alias frost: adapter.frost
+    property alias frostBlur: adapter.frostBlur
+    property alias barGlow: adapter.barGlow
+    // livelier motion: a pill that follows the pointer along the bar, panels that spring out, dashboard parts
+    // that come in one after another and rings that sweep up
+    property alias barMotion: adapter.barMotion
+    property alias logoColor: adapter.logoColor      // the logo widget in its own colours (else in the wallpaper's)
+    // hovering a widget slides its panel out of the bar (sound, network, Bluetooth, power mode, windows, power, usage)
+    property alias barPopouts: adapter.barPopouts
+    // hovering the middle of the bar slides out a dashboard, made of these parts
+    property alias barDash: adapter.barDash
+    property alias barDashParts: adapter.barDashParts    // profile / usage / lyrics / audio / terminal / nova
+    property alias resetVolume: adapter.resetVolume      // what its "Reset volumes" sets the main volume to
+    function setDashPart(id, on) {
+        const l = barDashParts.filter(p => p !== id);
+        adapter.barDashParts = on ? l.concat([id]) : l;
+    }
+    // a widget in or out of the main bar, for a plain on / off switch
+    function showWidget(id, on) {
+        if (on) {
+            if (!has(id))
+                addWidget(id, "end");
+            return;
+        }
+        for (const z of ["start", "center", "end"])
+            if (zone(z).indexOf(id) >= 0)
+                setZone(z, zone(z).filter(w => w !== id));
+    }
     function isTrayHidden(id) {
         return trayHidden.indexOf(id) >= 0;
     }
@@ -443,11 +580,70 @@ Singleton {
         adapter.end = ["music", "sysmon", "tray", "volume", "network", "battery", "notifs", "power"];
     }
 
+    // Saving. Everything that changes the settings in one go becomes one write, in the background. The text goes out
+    // through its own view: the engine puts what a view has just written back into that view's adapter, which would
+    // undo any change made while the write was running.
+    property string fileText: ""     // what is in the file, as far as we know: our own write is not an edit by hand
+    property bool saving: false
+
+    function settingsText() {
+        const o = {};
+        const keys = Object.keys(adapter).filter(k => k !== "objectName" && typeof adapter[k] !== "function").sort();
+        for (const k of keys)
+            o[k] = typeof adapter[k] === "object" ? Array.from(adapter[k]) : adapter[k];
+        return JSON.stringify(o, null, 4) + "\n";
+    }
+    function saveNow() {
+        const t = settingsText();
+        if (t === fileText)
+            return;
+        fileText = t;
+        saving = true;
+        writer.setText(t);
+    }
+
+    Timer {
+        id: saveT
+        interval: 30
+        onTriggered: {
+            if (root.saving)
+                restart();      // one write at a time
+            else
+                root.saveNow();
+        }
+    }
+    Component.onDestruction: {
+        if (saveT.running) {
+            writer.blockWrites = true;
+            saveNow();
+        }
+    }
+
+    FileView {
+        id: writer
+        path: root.path
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const t = text();
+            if (t === root.fileText || saveT.running || root.saving)
+                return;         // ours, or about to be replaced by ours
+            const first = root.fileText === "";
+            root.fileText = t;
+            if (!first)
+                file.reload();  // edited outside: take it over
+        }
+        onSaved: root.saving = false
+        onSaveFailed: {
+            root.saving = false;
+            root.fileText = "";
+        }
+    }
+
     FileView {
         id: file
         path: root.path
-        watchChanges: true
-        onFileChanged: reload()
         onLoaded: {
             root.migrate();
             root.loaded = true;
@@ -455,11 +651,14 @@ Singleton {
         onLoadFailed: err => {
             if (err === FileViewError.FileNotFound) {
                 adapter.inbar = true;
-                writeAdapter();
+                saveT.start();
             }
             root.loaded = true;
         }
-        onAdapterUpdated: writeAdapter()
+        onAdapterUpdated: {
+            if (!saveT.running)
+                saveT.start();
+        }
 
         JsonAdapter {
             id: adapter
@@ -490,6 +689,15 @@ Singleton {
             property bool lyricsFx: true
             property list<string> trayHidden: []
             property bool trayCompact: true
+            property bool frost: false
+            property real frostBlur: 0.8
+            property bool barGlow: false
+            property bool logoColor: false
+            property bool barMotion: false
+            property bool barPopouts: false
+            property bool barDash: false
+            property list<string> barDashParts: ["profile", "usage", "lyrics", "audio", "terminal"]
+            property int resetVolume: 50
             property bool notch: false
             property bool notchAll: false
             property list<string> notchTabs: ["media", "today", "walls", "weather"]
@@ -516,6 +724,7 @@ Singleton {
             property bool deskToast: false
             property bool barMenu: true
             property bool autoHide: false
+            property string lastLook: ""
         }
     }
 }

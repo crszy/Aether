@@ -1,4 +1,5 @@
 import QtQuick
+import AetherCompat
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -779,7 +780,17 @@ PanelWindow {
         let q = query.toLowerCase().trim();
         let filtered = [];
 
+        // Aether: ">rices" (saved rices) and your commands
+        const aetherRices = AetherUser.riceList(rawTrimmed);
         if (rawTrimmed.startsWith(">")) {
+            AetherUser.list(rawTrimmed).forEach((e, i) => filtered.push({
+                name: e.name, description: e.description, desktop_id: "", icon: "", fontIcon: "󰃀",
+                score: 9999999 - i, isCommand: true, command: "aether:" + JSON.stringify(e.argv),
+                isCalc: false, calcResult: "", isWidget: false, widgetTarget: "", isFile: false, filePath: "", isDir: false
+            }));
+        }
+
+        if (rawTrimmed.startsWith(">") && !aetherRices) {
             let cmd = rawTrimmed.substring(1).trim();
             if (cmd.length > 0) {
                 filtered.push({
@@ -929,6 +940,13 @@ PanelWindow {
                 + "fi";
             Spawn.runApp(["bash", "-c", script, "_", item.filePath], { label: "file" });
             closeLauncher();
+            return;
+        }
+
+        if (item.isCommand && item.command.startsWith("aether:")) { // Aether: a saved rice or your command
+            const argv = JSON.parse(item.command.slice(7));
+            closeLauncher();
+            Spawn.run(argv);
             return;
         }
 

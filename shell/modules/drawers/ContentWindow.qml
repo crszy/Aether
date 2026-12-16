@@ -37,6 +37,13 @@ StyledWindow {
         return hasFullscreenOnNormalWs;
     }
 
+    // Super with another shell's launcher picked sets screenState.launcher for an instant (launcher/Wrapper.qml hands it
+    // over): this window must not take the keyboard then, or that launcher loses focus, hides, and the toggle reopens it
+    readonly property bool launcherHere: screenState.launcher && (WinSettings.mixLauncher === "caelestia" || ShellState.launcherInPicker)
+
+    // a drawer opened with its key while a game or video is fullscreen: shown over it, and clickable
+    readonly property bool overFullscreen: (hasFullscreen || Hypr.fullscreenUp) && (launcherHere || screenState.session || screenState.dashboard || screenState.sidebar || screenState.utilities)
+
     property real fsTransitionProg: hasFullscreen ? 1 : 0
     readonly property bool framed: WinSettings.screenFrame
     readonly property real sdfBorderOffset: framed ? 2 * fsTransitionProg : 2 // SDFs joins are not exact, so offset by 2px to ensure nothing shows
@@ -66,18 +73,23 @@ StyledWindow {
     }
 
     onHasFullscreenChanged: {
+        // only on the way in: a game that minimizes when the launcher opens over it must not close the launcher
+        if (!hasFullscreen)
+            return;
         screenState.launcher = false;
         screenState.session = false;
         screenState.dashboard = false;
+        screenState.sidebar = false;
+        screenState.utilities = false;
         panels.popouts.close();
     }
 
     name: "drawers"
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.layer: overFullscreen || (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.keyboardFocus: launcherHere || screenState.session ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    mask: hasFullscreen ? emptyRegion : regions
+    mask: hasFullscreen && !overFullscreen ? emptyRegion : regions
 
     anchors.top: true
     anchors.bottom: true
@@ -122,7 +134,7 @@ StyledWindow {
         active: {
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+            if ((root.launcherHere && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -269,7 +281,7 @@ StyledWindow {
         panels: panels
         bar: bar
         borderThickness: root.borderLayoutThickness
-        fullscreen: root.hasFullscreen
+        fullscreen: root.hasFullscreen && !root.overFullscreen
 
         Panels {
             id: panels

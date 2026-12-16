@@ -20,7 +20,14 @@ Item {
     // 600 ms tween on every tick kept the whole bar redrawing a third of the time (choppy WM / Alt+Tab)
     property real shown: 0
     Component.onCompleted: shown = value
-    onValueChanged: if (Math.abs(value - shown) >= 2) shown = value
+    onValueChanged: if (Math.abs(value - shown) >= 2) {
+        sweepA.stop();
+        shown = value;
+    }
+    // from 0 up to the value (`barMotion`, when a panel with the ring opens)
+    readonly property bool sweeping: sweepA.running
+    function sweep() { sweepA.restart(); }
+    NumberAnimation { id: sweepA; target: r; property: "shown"; from: 0; to: r.value; duration: 750; easing.type: Easing.OutCubic }
     Behavior on shown { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
     Shape {

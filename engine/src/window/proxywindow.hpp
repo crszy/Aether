@@ -237,6 +237,7 @@ private:
 	void updateMask();
 #ifdef _WIN32
 	void releaseHiddenGraphics();
+	void matchScreenAdapter();
 	QTimer mReleaseTimer;
 #endif
 };

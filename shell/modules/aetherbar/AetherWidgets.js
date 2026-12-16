@@ -27,12 +27,45 @@ var list = [
     { id: "apps", name: "Apps panel", icon: "apps", from: "Side rail", desc: "Opens a panel with app search and every app" },
     { id: "forecast", name: "Weather panel", icon: "partly_cloudy_day", from: "Side rail", desc: "Weather icon; click for the forecast panel" },
     { id: "stats", name: "System panel", icon: "monitoring", from: "Side rail", desc: "Opens CPU, memory and GPU rings and graphs" },
-    { id: "today", name: "Today panel", icon: "calendar_month", from: "Side rail", desc: "Calendar and notifications, with an unread badge" }
+    { id: "today", name: "Today panel", icon: "calendar_month", from: "Side rail", desc: "Calendar and notifications, with an unread badge" },
+    { id: "cpu", name: "CPU", icon: "settings", from: "Hyprland", desc: "How busy the processor is; click for the system page" },
+    { id: "bluetooth", name: "Bluetooth", icon: "bluetooth", from: "Hyprland", desc: "How many devices are connected" },
+    { id: "layout", name: "Layout button", icon: "view_column_2", from: "Hyprland", desc: "Click: move the bar between the top and the left; right-click: flip the tiling layout" },
+    { id: "openapps", name: "Open apps", icon: "apps", from: "Hyprland", desc: "An icon for every app open on this workspace: click to go to it, middle-click to close it" },
+    { id: "powermode", name: "Power mode", icon: "balance", from: "Caelestia", desc: "Power saver, balanced or performance: click for the next one" }
 ];
-var sources = ["Aether", "Ryoku", "end-4", "serpantinum", "DarkShadowShell", "Notch", "Side rail"];
+var sources = ["Aether", "Ryoku", "end-4", "serpantinum", "DarkShadowShell", "Notch", "Side rail", "Hyprland", "Caelestia"];
 function byId(id) {
     for (var i = 0; i < list.length; i++)
         if (list[i].id === id)
             return list[i];
-    return null;
+    return guest(id);
+}
+
+// Widgets that are another shell's own file ("dms:CpuMonitor") or yours ("user:Profile"): the bar takes those ids too.
+var guestShells = { dms: "DankMaterialShell", noctalia: "Noctalia", zenith: "Zenith", end4: "end-4" };
+function words(s) {      // "CpuMonitor" -> "Cpu monitor", "VPN" stays
+    var t = String(s).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+    return t.split(" ").map(function (p, i) { return i === 0 || p === p.toUpperCase() ? p : p.toLowerCase(); }).join(" ");
+}
+function guest(id) {
+    var m = /^(dms|noctalia|zenith|end4|user|app):(.+)$/.exec(String(id));
+    if (!m)
+        return null;
+    if (m[1] === "user")
+        return { id: id, name: m[2], icon: "widgets", from: "Yours", desc: "Yours: user/widgets/" + m[2] + ".qml" };
+    if (m[1] === "app")
+        return { id: id, name: m[2], icon: "apps", from: "Apps", desc: "Opens the app" };
+    return { id: id, name: words(m[2]), icon: "extension", from: guestShells[m[1]], desc: guestShells[m[1]] + "'s own widget" };
+}
+// the whole "Add a widget" list: [{ name, items }]. `pieces` = pieceCatalog.barWidgets, `yours` = UserExt.widgetNames
+function groups(pieces, yours) {
+    var out = [];
+    if (yours && yours.length)
+        out.push({ name: "Yours", items: yours.map(function (n) { return guest("user:" + n); }) });
+    sources.forEach(function (s) { out.push({ name: s, items: list.filter(function (w) { return w.from === s; }) }); });
+    for (var k in pieces)
+        if (k !== "Aether")
+            out.push({ name: k + " - the real widgets", items: pieces[k].map(guest) });
+    return out;
 }

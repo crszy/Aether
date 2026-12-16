@@ -268,23 +268,42 @@ bool isGameWindow(HWND hwnd) {
 	    L"TankWindowClass", L"UnrealWindow", L"UnityWndClass", L"Valve001", L"SDL_app",
 	    L"CryENGINE",       L"RiotWindowClass", L"LaunchUnrealUWindowsClient",
 	};
+	auto gameClass = false;
 	for (const auto* name: classes) {
-		if (wcscmp(cls, name) == 0) return true;
+		if (wcscmp(cls, name) == 0) gameClass = true;
 	}
 
 	DWORD pid = 0;
 	GetWindowThreadProcessId(hwnd, &pid);
-	if (pid == 0 || pid == GetCurrentProcessId()) return false;
+	if (pid == 0 || pid == GetCurrentProcessId()) return gameClass;
 	auto* process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-	if (process == nullptr) return false;
+	if (process == nullptr) return gameClass;
 	wchar_t buf[MAX_PATH * 2] {};
 	DWORD size = MAX_PATH * 2;
 	auto gotPath = QueryFullProcessImageNameW(process, 0, buf, &size);
 	CloseHandle(process);
-	if (!gotPath) return false;
+	if (!gotPath) return gameClass;
 
 	auto path = lower(std::wstring(buf, size));
 	auto exe = path.substr(path.find_last_of(L'\\') + 1);
+
+	// the user's list first: it wins over the exceptions below
+	for (const auto& entry: userGames()) {
+		if (entry.find(L'\\') != std::wstring::npos ? path.find(entry) != std::wstring::npos : exe == entry) return true;
+	}
+
+	// Launchers and apps that look like a game but are not one (Steam's own window is an SDL_app).
+	// Same list as AetherWM's hypr::is_game.
+	static constexpr const wchar_t* notGames[] = {
+	    L"steam.exe",              L"steamwebhelper.exe", L"epicgameslauncher.exe",  L"epicwebhelper.exe",
+	    L"riotclientservices.exe", L"riotclientux.exe",   L"riotclientuxrender.exe", L"riot client.exe",
+	};
+	for (const auto* name: notGames) {
+		if (exe == name) return false;
+	}
+	if (path.find(L"\\steamapps\\common\\wallpaper_engine\\") != std::wstring::npos) return false;
+
+	if (gameClass) return true;
 	static constexpr const wchar_t* folders[] = {
 	    L"\\steamapps\\common\\", L"\\epic games\\", L"\\riot games\\",       L"\\xboxgames\\",
 	    L"\\_retail_\\",          L"\\gog galaxy\\games\\", L"\\ea games\\",
@@ -292,12 +311,7 @@ bool isGameWindow(HWND hwnd) {
 	for (const auto* folder: folders) {
 		if (path.find(folder) != std::wstring::npos) return true;
 	}
-	if (exe == L"robloxplayerbeta.exe" || exe == L"minecraft.exe") return true;
-
-	for (const auto& entry: userGames()) {
-		if (entry.find(L'\\') != std::wstring::npos ? path.find(entry) != std::wstring::npos : exe == entry) return true;
-	}
-	return false;
+	return exe == L"robloxplayerbeta.exe" || exe == L"minecraft.exe";
 }
 
 bool exclusiveFullscreen() {
@@ -342,9 +356,13 @@ LRESULT onModifier(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, ui
 		if (isDown(vk)) return 0;
 		if (bit == ModSuper && !isDown(otherSide(info->vkCode))) gSuperChord.store(false);
 
+		// In a game Shift (sprint) or Ctrl (crouch) is often down while the Windows key is tapped: the tap still
+		// counts, or there is no way out of the game
+		auto gameSuper = gGameForeground.load() && (bit == ModSuper || gTapCandidate == ModSuper);
+
 		if (gTapCandidate != 0) {
-			gTapCandidate = 0;
-		} else if (!blocked && heldModifiers() == 0 && hasTrigger(snapshot, HookTrigger::Tap, bit)) {
+			if (!gameSuper || bit == ModSuper) gTapCandidate = 0;
+		} else if (!blocked && (gameSuper || heldModifiers() == 0) && hasTrigger(snapshot, HookTrigger::Tap, bit)) {
 			gTapCandidate = bit;
 			gTapStart = info->time;
 		}
@@ -388,7 +406,8 @@ LRESULT onKey(const HookSnapshot& snapshot, const KBDLLHOOKSTRUCT* info, bool up
 		return 1;
 	}
 
-	gTapCandidate = 0;
+	// a key that was already down (walking in a game) only repeats here; a fresh press is a shortcut and ends the tap
+	if (!(gGameForeground.load() && isDown(vk))) gTapCandidate = 0;
 
 	if (held.active) {
 		if (info->time - held.lastTime <= STALE_REPEAT_MS) {

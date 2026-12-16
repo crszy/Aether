@@ -11,7 +11,8 @@
 # so there is no extra sleep and the window is longer than the old 0.6 s.
 $ErrorActionPreference = 'SilentlyContinue'
 
-$shells = @(Get-Process -Name qsw, quickshell, Caelestia -ErrorAction SilentlyContinue)
+$shells = @(Get-Process -Name qsw, quickshell, Aether, Caelestia -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessName -ne 'Aether' -or ($_.Path -and (Test-Path (Join-Path (Split-Path $_.Path) 'qs\qsw.exe'))) })   # another program is called Aether too
 $wm = @(Get-Process -Name aetherwm -ErrorAction SilentlyContinue)
 
 # The shell's own helpers are part of its cost: widgets and services start PowerShell/cmd children (a bar widget

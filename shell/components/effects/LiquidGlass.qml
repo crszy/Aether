@@ -21,6 +21,11 @@ Item {
     property real blur: 0.35
     property real rim: 0.55
     property color tint: Qt.rgba(0.08, 0.08, 0.1, 0.28)
+    // The slab can be smaller than this item (room for `shadow`), and can grow out of a bar: `attach` is the bar's
+    // normal (x, y), where the bar's edge is along it, and the radius of the two corners that flow into the bar.
+    property rect shape: Qt.rect(0, 0, width, height)
+    property vector4d attach: Qt.vector4d(0, 0, 0, 0)
+    property real shadow: 0
 
     // this item's top-left on the screen; re-read when it or its parent moves or resizes
     property point origin: Qt.point(0, 0)
@@ -78,6 +83,14 @@ Item {
         visible: false
     }
 
+    Connections {   // a window that hides loses its textures, and this one is only drawn on request
+        target: root.Window.window
+        function onVisibleChanged() {
+            if (root.Window.window && root.Window.window.visible)
+                texture.scheduleUpdate();
+        }
+    }
+
     ShaderEffect {
         anchors.fill: parent
         property var wall: texture
@@ -90,6 +103,9 @@ Item {
         property real blur: root.blur
         property real rim: root.rim
         property color tint: root.tint
+        property rect shape: root.shape
+        property vector4d attach: root.attach
+        property real shadow: root.shadow
         fragmentShader: Quickshell.shellPath("assets/shaders/liquid_glass.frag.qsb")
     }
 }

@@ -387,7 +387,7 @@ Scope {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
                         Txt {
-                            text: Time.format(dash.cfg.clock24h ? "hh:mm" : "h:mm")
+                            text: Time.format(dash.cfg.clock24h ? "HH:mm" : "h:mm AP")
                             font.pixelSize: 58
                             font.weight: Font.Bold
                             color: AetherStyle.primary

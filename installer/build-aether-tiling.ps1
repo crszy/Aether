@@ -152,7 +152,7 @@ if (-not (Test-Path $desk) -and (Test-Path "$src\starter-infinitedesk.conf")) { 
 # hyprlandAlt is left as you had it (it defaults to on)
 $settings = @{ komorebi = $binFwd; hyprlandWm = $true }
 $qs = Join-Path $pkg 'qs\qs.exe'
-$shell = Join-Path $env:USERPROFILE '.config\quickshell\aether\shell.qml'   # your copy of Aether's config (Caelestia.exe makes it)
+$shell = Join-Path $env:USERPROFILE '.config\quickshell\aether\shell.qml'   # your copy of Aether's config (Aether.exe makes it)
 if (-not (Test-Path $shell)) { $shell = Join-Path $pkg 'config\shell.qml' }
 if (Get-Process qsw -ErrorAction SilentlyContinue) {
     # the running Aether applies them at once (and starts the window manager)

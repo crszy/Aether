@@ -6,6 +6,7 @@ import QtQuick
 import qs.services as Cae
 import qs.modules.aetherbar as AB
 import "../aetherbar/AetherWidgets.js" as W
+import "../rice/pieceCatalog.js" as Pieces
 
 PageScroll {
     id: page
@@ -48,9 +49,11 @@ PageScroll {
         Flow {
             width: parent.width
             spacing: 10
+            Btn { text: "Hyprland look"; sym: "view_column_2"; onClicked: page.cfg.applyPreset("hypr") }
             Btn { text: "Notch look"; sym: "call_to_action"; onClicked: page.cfg.applyPreset("notch") }
             Btn { text: "Side-rail look"; sym: "view_sidebar"; onClicked: page.cfg.applyPreset("rail") }
             Btn { variant: "outlined"; text: "Aether default"; sym: "restart_alt"; onClicked: page.cfg.applyPreset("aether") }
+            Btn { visible: page.cfg.hasLastLook; variant: "outlined"; text: "Back to the bar before"; sym: "undo"; onClicked: page.cfg.restoreLook() }
         }
         Btn {
             visible: page.cfg.barClosed
@@ -62,8 +65,8 @@ PageScroll {
 
         SegRow {
             label: "Shape"
-            desc: "Floating rail, edge to edge, a pill per group, dark pills with a notch in the middle, or no background"
-            options: [{ value: "floating", label: "Floating" }, { value: "full", label: "Full" }, { value: "islands", label: "Islands" }, { value: "notch", label: "Notch" }, { value: "black", label: "Black" }, { value: "minimal", label: "Minimal" }]
+            desc: "Floating rail, edge to edge, a pill per group, dark pills with a notch in the middle, no background, or a Hyprland-style Waybar"
+            options: [{ value: "floating", label: "Floating" }, { value: "full", label: "Full" }, { value: "islands", label: "Islands" }, { value: "notch", label: "Notch" }, { value: "black", label: "Black" }, { value: "minimal", label: "Minimal" }, { value: "hypr", label: "Hyprland" }]
             current: page.cfg.style
             onChosen: v => page.cfg.style = v
         }
@@ -142,7 +145,7 @@ PageScroll {
                 id: addTitle
                 width: parent.width - addSeg.width - 16
                 text: "Add a widget"
-                sub: "Pick where it goes, then click one. Grouped by the shell the idea comes from."
+                sub: "Pick where it goes, then click one. Any widget from any shell works on this bar, and so do your own."
             }
             Seg {
                 id: addSeg
@@ -154,18 +157,18 @@ PageScroll {
             }
         }
         Repeater {
-            model: W.sources
+            model: W.groups(Pieces.barWidgets, Cae.UserExt.widgetNames)
             Column {
                 id: src
-                required property string modelData
+                required property var modelData
                 width: parent.width
                 spacing: 6
-                T { text: src.modelData; font.pixelSize: 12; font.weight: Font.DemiBold; color: M3.inkDim }
+                T { text: src.modelData.name; font.pixelSize: 12; font.weight: Font.DemiBold; color: M3.inkDim }
                 Flow {
                     width: parent.width
                     spacing: 8
                     Repeater {
-                        model: W.list.filter(x => x.from === src.modelData)
+                        model: src.modelData.items
                         Rectangle {
                             id: tile
                             required property var modelData
@@ -209,6 +212,12 @@ PageScroll {
         ToggleRow { label: "Numbers instead of dots"; checked: page.cfg.wsNumbers; onToggled: v => page.cfg.wsNumbers = v }
         ToggleRow { label: "24-hour clock"; checked: page.cfg.clock24h; onToggled: v => page.cfg.clock24h = v }
         ToggleRow { label: "Date beside the time"; checked: page.cfg.clockDate; onToggled: v => page.cfg.clockDate = v }
+        ToggleRow { label: "Frosted bar"; checked: page.cfg.frost; onToggled: v => page.cfg.frost = v }
+        ToggleRow { label: "Glow round the bar"; checked: page.cfg.barGlow; onToggled: v => page.cfg.barGlow = v }
+        ToggleRow { label: "Aether logo in colour"; checked: page.cfg.logoColor; onToggled: v => page.cfg.logoColor = v }
+        ToggleRow { label: "Lively motion"; checked: page.cfg.barMotion; onToggled: v => page.cfg.barMotion = v }
+        ToggleRow { label: "Panels slide out when you hover the bar"; checked: page.cfg.barPopouts; onToggled: v => page.cfg.barPopouts = v }
+        ToggleRow { label: "Dashboard from the middle of the bar"; checked: page.cfg.barDash; onToggled: v => page.cfg.barDash = v }
 
         Btn {
             variant: "outlined"

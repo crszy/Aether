@@ -32,6 +32,7 @@ import qs.noctalia.Modules.Panels.Wallpaper
 import qs.noctalia.Services.Compositor
 import qs.noctalia.Services.Power
 import qs.noctalia.Services.UI
+import qs.services as Cae
 
 /**
 * MainScreen - Single PanelWindow per screen that manages all panels and the bar
@@ -43,7 +44,7 @@ PanelWindow {
     Logger.d("MainScreen", "Initialized for screen:", screen?.name, "- Dimensions:", screen?.width, "x", screen?.height, "- Position:", screen?.x, ",", screen?.y);
   }
 
-  WlrLayershell.layer: WlrLayer.Top
+  WlrLayershell.layer: root.isPanelOpen && Cae.Hypr.fullscreenUp ? WlrLayer.Overlay : WlrLayer.Top // Aether: over a game
   WlrLayershell.namespace: "noctalia-background-" + (screen?.name || "unknown")
   exclusionMode: ExclusionMode.Ignore // Don't reserve space - BarExclusionZone handles that
   WlrLayershell.keyboardFocus: {

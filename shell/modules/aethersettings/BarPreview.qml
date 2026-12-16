@@ -36,6 +36,11 @@ Item {
     readonly property bool pills: root.look === "islands" || root.look === "notch"
     readonly property bool minimal: root.look === "minimal"
     readonly property bool full: root.look === "full"
+    readonly property bool hypr: root.look === "hypr"
+    // the strip's own fill: the hypr look is a darker one (AetherBarWindow.hyprFill)
+    readonly property color fill: root.hypr && Cae.AetherStyle.surface.hslLightness < 0.5
+        ? Qt.hsla(Cae.AetherStyle.surface.hslHue, Cae.AetherStyle.surface.hslSaturation, Math.min(0.065, Cae.AetherStyle.surface.hslLightness), 1) : M3.surface
+    readonly property real endPad: root.hypr ? 16 : root.barH * 0.45
     readonly property bool each: root.look === "islands" && root.cfg && root.cfg.islandEach === true
     readonly property real barH: root.conf.barHeight !== undefined ? Number(root.conf.barHeight) : 25
     readonly property real gap: root.full ? 0 : (root.conf.gap !== undefined ? Number(root.conf.gap) : 8)
@@ -43,12 +48,12 @@ Item {
         : root.pills ? root.barH / 2 : Math.min(root.barH / 2, root.conf.radius !== undefined ? Number(root.conf.radius) : 12)
     readonly property real alpha: root.conf.barOpacity !== undefined ? Number(root.conf.barOpacity) : 0.8
     readonly property bool glass: Cae.WinSettings.glass === "liquid" && !Cae.WinSettings.distroMode
-        && root.look !== "black" && root.look !== "notch"
+        && root.look !== "black" && root.look !== "notch" && !root.hypr
     // the screen the widgets belong to (they ask it for panels; nothing is opened from here)
     readonly property var scr: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
     readonly property string wall: String(Cae.RiceFile.value("wall.desktop") || "")
     // the real bar's own spacing between widgets inside a zone
-    readonly property real widgetGap: root.each ? 22 : 2
+    readonly property real widgetGap: root.each ? 22 : root.hypr ? 16 : 2
 
     property string now: Qt.formatTime(new Date(), "HH:mm")
 
@@ -173,7 +178,7 @@ Item {
                 visible: !root.pills
                 anchors.fill: parent
                 radius: root.radius
-                color: root.minimal ? "transparent" : M3.alpha(M3.surface, root.glass ? root.alpha * 0.5 : root.alpha)
+                color: root.minimal ? "transparent" : M3.alpha(root.fill, root.glass ? root.alpha * 0.5 : root.alpha)
                 border.width: root.glass && !root.minimal ? 1 : 0
                 border.color: M3.alpha(M3.ink, 0.18)
             }
@@ -208,7 +213,7 @@ Item {
                 visible: !root.pills
                 zone: "start"
                 anchors.left: parent.left
-                anchors.leftMargin: root.barH * 0.45
+                anchors.leftMargin: root.endPad
                 anchors.verticalCenter: parent.verticalCenter
             }
             ZoneRow {
@@ -221,7 +226,7 @@ Item {
                 visible: !root.pills
                 zone: "end"
                 anchors.right: parent.right
-                anchors.rightMargin: root.barH * 0.45
+                anchors.rightMargin: root.endPad
                 anchors.verticalCenter: parent.verticalCenter
             }
 
@@ -246,7 +251,7 @@ Item {
                 visible: !root.pills
                 anchors.fill: parent
                 radius: root.radius
-                color: root.minimal ? "transparent" : M3.alpha(M3.surface, root.glass ? root.alpha * 0.5 : root.alpha)
+                color: root.minimal ? "transparent" : M3.alpha(root.fill, root.glass ? root.alpha * 0.5 : root.alpha)
                 border.width: root.glass && !root.minimal ? 1 : 0
                 border.color: M3.alpha(M3.ink, 0.18)
             }

@@ -4,6 +4,7 @@ import inir.modules.common
 import inir.modules.common.models
 import inir.modules.common.functions
 import QtQuick
+import AetherCompat
 import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
@@ -98,6 +99,18 @@ Singleton {
         const webPrefix = Config.options?.search?.prefix?.webSearch ?? "?"
         const actionPrefix = Config.options?.search?.prefix?.action ?? "/"
         const appPrefix = Config.options?.search?.prefix?.app ?? ">"
+
+        // Aether: ">rices" (saved rices)
+        const aetherRices = AetherUser.riceList(q)
+        if (aetherRices) return aetherRices.map(e => ({
+            name: e.name,
+            comment: e.description,
+            verb: Translation.tr("Open"),
+            type: "Aether",
+            iconName: "bookmarks",
+            iconType: LauncherSearchResult.IconType.Material,
+            execute: () => Spawn.run(e.argv)
+        }))
 
         // Clipboard search
         if (q.startsWith(clipboardPrefix)) {

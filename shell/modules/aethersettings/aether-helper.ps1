@@ -41,7 +41,7 @@ function Target([string]$rel) {
 
 function Say($o) { $o | ConvertTo-Json -Compress -Depth 8 }
 
-# FNV-1a 64, the same hash Caelestia.exe writes into .aether/base.tsv (C# here: a PowerShell byte loop is too slow)
+# FNV-1a 64, the same hash Aether.exe writes into .aether/base.tsv (C# here: a PowerShell byte loop is too slow)
 if (-not ('AeHash' -as [type])) {
     Add-Type -TypeDefinition @'
 using System.IO;

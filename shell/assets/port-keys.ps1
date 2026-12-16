@@ -1,4 +1,4 @@
-# Port-Keybinds <config dir> [<Caelestia.exe>]: a Linux shell's keys live in Hyprland's config (hyprland.conf, or the
+# Port-Keybinds <config dir> [<Aether.exe>]: a Linux shell's keys live in Hyprland's config (hyprland.conf, or the
 # Lua config of Hyprland 0.5x), which nothing reads on Windows. So Super did nothing, and neither did the keys for the
 # overview or the screenshot. Every bind there that talks to the shell becomes an Aether hotkey in
 # <config>\defaults\windows\keybinds.json (the engine loads that file for each config):

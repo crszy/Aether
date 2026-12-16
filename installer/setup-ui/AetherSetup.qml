@@ -197,7 +197,7 @@ ShellRoot {
                 titleBars: titleBars,
                 hideTaskbar: hideTaskbar,
                 batterySaver: batterySaver ? "auto" : "off",
-                settingsStyle: "caelestia",
+                settingsStyle: "aether",
                 nexusFx: "video",
                 riceBackground: `${target}/media/aether-background.mp4`,
                 setupPending: false
@@ -818,7 +818,7 @@ ShellRoot {
                         text: win.phase === "done" ? "Open Aether" : win.phase === "failed" ? "Try again" : win.step === win.steps.length - 1 ? "Install" : "Next"
                         onClicked: {
                             if (win.phase === "done") {
-                                Quickshell.execDetached([`${win.target}/Caelestia.exe`]);
+                                Quickshell.execDetached([`${win.target}/Aether.exe`]);
                                 Qt.quit();
                             } else if (win.phase === "failed" || win.step === win.steps.length - 1) {
                                 win.startInstall();

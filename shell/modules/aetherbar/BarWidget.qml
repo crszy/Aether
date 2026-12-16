@@ -31,13 +31,14 @@ Loader {
     // `inset` how far the bar reaches into the screen (panels and menus open beside it)
     property bool vertical: false
     property string edge: "top"
-    // the bar's look (floating / full / islands / notch / black / minimal): the Notch widget leaves its black
+    // the bar's look (floating / full / islands / notch / black / minimal / hypr): the Notch widget leaves its black
     // shape to a "notch" bar, whose centre already hangs from the edge
     property string barLook: ""
     property bool barEach: false        // Islands, one per widget: the notch is then an island the bar's full height
     property real barRadius: 19         // the bar's corner radius (a notch that matches the bar rounds like it)
     property bool barGlass: false       // the bar draws Liquid Glass (a notch that matches the bar does too)
     property real inset: barH + 8
+    property bool pops: false           // the bar has slide-out panels (`barPopouts` / `barDash`)
     // where a panel opened from `it` hangs: its centre along the bar
     function panelAt(it) {
         const p = it.mapToItem(null, it.width / 2, it.height / 2);
@@ -54,10 +55,24 @@ Loader {
         // your own widget: "user:<Name>" = ~/.config/caelestia/user/widgets/<Name>.qml (as in the other bars)
         if (/^user:[A-Za-z0-9][\w-]*$/.test(wid))
             return userC;
+        // any other shell's bar widget: "dms:CpuMonitor", "noctalia:Tray", "zenith:Resources", "end4:Clock"
+        if (/^(dms|noctalia|zenith|end4):[A-Z]\w*$/.test(wid))
+            return guestC;
         // an app of your own: "app:<id>" - drag one onto a bar zone in Settings > Rice (or write it in the rice file)
         if (wid.indexOf("app:") === 0)
             return appC;
+        // the hypr look draws these its own way (HyprWidget.qml); the last three are its own widgets on every look
+        if (w.barLook === "hypr" && ["workspaces", "window", "clock", "volume", "network"].indexOf(wid) >= 0)
+            return hyprC;
+        // a bare power button, its panel slides out of the bar (without panels: the button that unfolds)
+        if (w.barLook === "hypr" && wid === "power" && w.pops && AetherBarConfig.barPopouts)
+            return hyprC;
         switch (wid) {
+        case "cpu":
+        case "openapps":
+        case "powermode":
+        case "bluetooth":
+        case "layout": return hyprC;
         case "logo": return logoC;
         case "workspaces": return wsC;
         case "clock": return clockC;
@@ -114,6 +129,46 @@ Loader {
         }
     }
 
+    // ---- another shell's bar widget (modules/bar/pieces), drawn smaller when it is thicker than this bar ----
+    Component {
+        id: guestC
+        Item {
+            id: guest
+            readonly property real pw: guestL.item?.implicitWidth ?? 0
+            readonly property real ph: guestL.item?.implicitHeight ?? 0
+            readonly property real across: w.vertical ? pw : ph
+            readonly property real fit: across > w.barH ? w.barH / across : 1
+            readonly property bool empty: pw <= 0 || ph <= 0      // nothing to show (a battery on a desktop PC)
+            implicitWidth: pw * fit
+            implicitHeight: ph * fit
+            Loader {
+                id: guestL
+                anchors.centerIn: parent
+                scale: guest.fit
+                // by path, not by type: AetherWidget.qml in that folder uses this file
+                source: Qt.resolvedUrl("../bar/pieces/MixPiece.qml")
+                onLoaded: {
+                    item.vertical = Qt.binding(() => w.vertical);
+                    item.pieceId = Qt.binding(() => w.wid);
+                    item.screen = Qt.binding(() => w.screen);     // last: it loads once there is a screen
+                }
+            }
+        }
+    }
+
+    // ---- the hypr look's widgets ----
+    Component {
+        id: hyprC
+        HyprWidget {
+            wid: w.wid
+            screen: w.screen
+            barH: w.barH
+            vertical: w.vertical
+            bare: w.barLook === "hypr"
+            pops: w.pops
+        }
+    }
+
     // ---- an app on the bar: "app:<id>" (app ids are the ones the launcher and dock use) ----
     Component {
         id: appC
@@ -156,9 +211,19 @@ Loader {
             active: AetherBarConfig.dashOpen && AetherBarConfig.dashTab === "home"
             onClicked: AetherBarConfig.toggleDash("home", w.screen)
             Ae.AetherLogo {
+                visible: !AetherBarConfig.logoColor
                 size: 18
                 arcColour: AetherStyle.primary
                 live: lc.hovered        // plays its entrance, then holds still unless the mouse is on it
+            }
+            Image {
+                visible: AetherBarConfig.logoColor
+                width: 28
+                height: 17
+                source: visible ? Quickshell.shellPath("assets/aether-mark.png") : ""
+                sourceSize: Qt.size(56, 34)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
             }
         }
     }
@@ -264,7 +329,7 @@ Loader {
             active: AetherBarConfig.dashOpen && AetherBarConfig.dashTab === "home"
             onClicked: AetherBarConfig.toggleDash("home", w.screen)
             Label {
-                text: w.vertical ? Time.format(AetherBarConfig.clock24h ? "HH\nmm" : "h\nmm") : Time.format(AetherBarConfig.clock24h ? "HH:mm" : "h:mm AP")
+                text: w.vertical ? Time.format(AetherBarConfig.clock24h ? "HH\nmm" : "h\nmm\nAP") : Time.format(AetherBarConfig.clock24h ? "HH:mm" : "h:mm AP")
                 font.pixelSize: w.vertical ? 14 : 14
                 font.weight: Font.DemiBold
                 lineHeight: w.vertical ? 0.95 : 1
@@ -427,7 +492,11 @@ Loader {
             barH: w.barH
             vertical: w.vertical
             hoverable: false
-            pad: 6
+            readonly property bool hypr: w.barLook === "hypr"
+            readonly property real icon: hypr ? 17 : w.barH - 18
+            readonly property bool empty: all.length === 0
+            pad: hypr ? 0 : 6
+            gap: !hypr ? 6 : w.vertical ? 12 : 11     // Chip takes 2 off between stacked pieces
             property bool expanded: false
             readonly property var all: SystemTray.items.values.filter(i => i.status !== Status.Passive)
             readonly property int hiddenCount: all.filter(i => (AetherBarConfig.trayHidden || []).indexOf(i.id) >= 0).length
@@ -440,7 +509,7 @@ Loader {
                     id: ti
                     required property var modelData
                     readonly property bool tucked: (AetherBarConfig.trayHidden || []).indexOf(modelData.id) >= 0
-                    width: w.barH - 18
+                    width: tc.icon
                     height: width
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                     hoverEnabled: true
@@ -469,7 +538,7 @@ Loader {
             MouseArea {
                 id: arrow
                 visible: tc.compact || tc.hiddenCount > 0
-                width: w.barH - 18
+                width: tc.icon
                 height: width
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -959,7 +1028,7 @@ Loader {
             Sym { text: ic.p ? (ic.p.isPlaying ? "graphic_eq" : "music_note") : "radio_button_checked"; color: AetherStyle.primary }
             Label {
                 visible: !w.vertical
-                text: ic.p && ic.p.trackTitle ? ic.p.trackTitle : Time.format("HH:mm")
+                text: ic.p && ic.p.trackTitle ? ic.p.trackTitle : Time.format(AetherBarConfig.clock24h ? "HH:mm" : "h:mm AP")
                 width: Math.min(implicitWidth, 200)
                 elide: Text.ElideRight
             }
@@ -975,7 +1044,7 @@ Loader {
             vertical: w.vertical
             pad: 10
             onClicked: AetherBarConfig.rail ? w.openPanel("today", dtc) : AetherBarConfig.toggleDash("home", w.screen)
-            Label { text: w.vertical ? Time.format("HH\nmm") : Time.format("ddd d MMM   HH:mm"); font.weight: Font.DemiBold }
+            Label { text: Time.format(w.vertical ? (AetherBarConfig.clock24h ? "HH\nmm" : "h\nmm\nAP") : "ddd d MMM   " + (AetherBarConfig.clock24h ? "HH:mm" : "h:mm AP")); font.weight: Font.DemiBold }
         }
     }
 

@@ -263,6 +263,7 @@ void FocusGrab::refocus() {
 		auto* hwnd = hwndOf(window);
 		if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0) continue;
 
+		rememberForeground();
 		window->requestActivate();
 		if (GetForegroundWindow() != hwnd && !forceForegroundWindow(hwnd)) {
 			qCDebug(logFocusGrab) << "Could not give keyboard focus to" << window;

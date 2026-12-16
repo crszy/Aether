@@ -1,6 +1,7 @@
 //@ pragma UseQApplication
 
 import QtQuick
+import AetherCompat
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -136,6 +137,8 @@ Scope {
     readonly property var rows: {
         const all = root.catalogue;
         const q = root.query.trim().toLowerCase();
+        if (q.startsWith(">")) // Aether: ">rices" (saved rices) and your commands
+            return AetherUser.list(root.query);
         const hit = q.length === 0
             ? all.slice()
             : all.filter(a => (a.name || "").toLowerCase().includes(q));
@@ -180,7 +183,10 @@ Scope {
         if (!e)
             return;
         root.hide();
-        AppLaunch.run(e, null);
+        if (e.argv)
+            Spawn.run(e.argv);
+        else
+            AppLaunch.run(e, null);
     }
 
 

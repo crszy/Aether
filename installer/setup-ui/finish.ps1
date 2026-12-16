@@ -2,7 +2,7 @@
 # Windows, and the Settings > Apps entry. Current user only, no administrator.
 param([string]$Dir, [string]$StartMenu = '1', [string]$Desktop = '0', [string]$Autostart = '0', [string]$Version = '')
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $Dir 'Caelestia.exe'
+$exe = Join-Path $Dir 'Aether.exe'
 if (-not (Test-Path $exe)) { exit 2 }
 $shell = New-Object -ComObject WScript.Shell
 

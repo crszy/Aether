@@ -31,6 +31,7 @@
 #include "../core/qmlglobal.hpp"
 #include "../core/rootwrapper.hpp"
 #include "../ipc/ipc.hpp"
+#include "../window/screen_adapter.hpp"
 #include "build.hpp"
 #include "launch_p.hpp"
 
@@ -214,6 +215,8 @@ int launch(const LaunchArgs& args, char** argv) {
 	if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
 		qputenv("QT_QPA_PLATFORM", "windows:fontengine=freetype");
 	}
+
+	qs::window::initScreenAdapters();
 
 	// Aether: the Linux shells take the user's name from $USER / $LOGNAME, which Windows does not set - they showed
 	// "user". The name is Aether's "displayName" setting (~/.config/caelestia/windows.json, eg. "fora"), else the

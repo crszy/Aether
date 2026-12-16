@@ -19,7 +19,7 @@ Item {
 
   // Check if this provider handles the command
   function handleCommand(searchText) {
-    return searchText.startsWith(">settings") || /^>aether\s+\S/i.test(searchText); // Aether: >aether <words> asks the Helper
+    return searchText.startsWith(">settings") || /^>aether\s+\S/i.test(searchText) || /^>\s*rices?(\s|$)/i.test(searchText); // Aether: >aether <words> asks the Helper
   }
 
   // Return available commands when user types ">"
@@ -48,24 +48,30 @@ Item {
               Cae.WinSettings.ipc("aether", "settings", []);
             }
           }
-        ].concat(Cae.UserExt.matching(">").map(function (c) {
-          // Aether: your own launcher commands (commands.json)
-          return {
-            "name": ">" + c.name,
-            "description": c.description || "Your command",
-            "icon": iconMode === "tabler" ? "bolt" : "system-run",
-            "isTablerIcon": true,
-            "isImage": false,
-            "onActivate": function () {
-              if (launcher && launcher.close)
-                launcher.close();
-              Cae.UserExt.run(c.name);
-            }
-          };
-        }));
+        ].concat(userCommands(">"));
+  }
+
+  // Aether: your own launcher commands (commands.json) and the saved rices
+  function userCommands(text) {
+    return Cae.UserExt.matching(text).map(function (c) {
+      return {
+        "name": ">" + c.name,
+        "description": c.description || "Your command",
+        "icon": iconMode === "tabler" ? (c.rices ? "bookmark" : "bolt") : "system-run",
+        "isTablerIcon": true,
+        "isImage": false,
+        "onActivate": function () {
+          if (launcher && launcher.close)
+            launcher.close();
+          Cae.UserExt.run(c.name);
+        }
+      };
+    });
   }
 
   function getResults(query) {
+    if (query && /^>\s*rices?(\s|$)/i.test(query.trim()))
+      return userCommands(query);
     if (query && /^>aether\s+\S/i.test(query.trim())) {
       var ask = query.trim().replace(/^>aether\s+/i, "");
       return [{

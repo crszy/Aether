@@ -64,6 +64,16 @@ private:
 [[nodiscard]] RECT toRECT(const QRect& rect);
 
 bool forceForegroundWindow(HWND hwnd);
+
+// The window that had the keyboard before a panel took it (a game under the launcher), so closing the panel gives
+// it back. rememberForeground goes right before a panel takes the focus; rememberedForeground is null when that
+// window is gone, hidden, minimized or parked off screen (another AetherWM workspace).
+void rememberForeground();
+[[nodiscard]] HWND rememberedForeground();
+// on a screen, not minimized or cloaked: focusing it shows the user something
+[[nodiscard]] bool isOnScreen(HWND hwnd);
+// a window focus may go to by itself: no panels, overlays or tool windows
+[[nodiscard]] bool isActivatable(HWND hwnd);
 void runLauncher(std::function<void()> task);
 
 DWORD windowsBuild();

@@ -12,6 +12,7 @@ Item {
     property bool hoverable: true
     property bool active: false
     property real pad: 10
+    property real gap: 6                // between its pieces, along the bar
     default property alias content: row.data
     readonly property alias hovered: area.containsMouse
     signal clicked(var mouse)
@@ -37,8 +38,8 @@ Item {
         anchors.centerIn: parent
         rows: chip.vertical ? -1 : 1
         columns: chip.vertical ? 1 : -1
-        rowSpacing: 4
-        columnSpacing: 6
+        rowSpacing: Math.max(4, chip.gap - 2)
+        columnSpacing: chip.gap
         horizontalItemAlignment: Grid.AlignHCenter
         verticalItemAlignment: Grid.AlignVCenter
         scale: area.pressed ? 0.94 : 1

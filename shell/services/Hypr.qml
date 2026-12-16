@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Windows as Win
 import Caelestia.I18n
 import Caelestia.Services
 import qs.components.misc
@@ -22,6 +23,8 @@ Singleton {
     }
     readonly property HyprlandWorkspace focusedWorkspace: Hyprland.focusedWorkspace
     readonly property HyprlandMonitor focusedMonitor: Hyprland.focusedMonitor
+    // a game or video covers the screen: what the Super keys open has to go on the Overlay layer to be seen
+    readonly property bool fullscreenUp: Win.WindowManager.fullscreenApp || (focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false)
     readonly property int activeWsId: focusedWorkspace?.id ?? 1
 
     readonly property HyprKeyboard keyboard: extras.devices.keyboards.find(kb => kb.main) ?? null

@@ -155,27 +155,15 @@ bool ownsForeground(HWND hwnd) {
 	return false;
 }
 
+// the window below on the same monitor; one on another monitor or workspace is not what the user was looking at
 HWND nextActivatableWindow(HWND from) {
+	auto* monitor = MonitorFromWindow(from, MONITOR_DEFAULTTONEAREST);
+
 	for (auto* hwnd = GetWindow(from, GW_HWNDNEXT); hwnd != nullptr;
 	     hwnd = GetWindow(hwnd, GW_HWNDNEXT))
 	{
-		if (!IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd) || IsIconic(hwnd)) continue;
-
-		auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-		if ((exStyle & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) != 0) continue;
-		if ((exStyle & WS_EX_TOOLWINDOW) != 0 && (exStyle & WS_EX_APPWINDOW) == 0) continue;
-
-		BOOL cloaked = FALSE;
-		if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
-		    && cloaked != FALSE)
-		{
-			continue;
-		}
-
-		RECT rect {};
-		if (!GetWindowRect(hwnd, &rect) || IsRectEmpty(&rect)) continue;
-
-		return hwnd;
+		if (!isOnScreen(hwnd) || !isActivatable(hwnd)) continue;
+		if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == monitor) return hwnd;
 	}
 
 	return nullptr;
@@ -661,6 +649,7 @@ WinPanelWindow::WinPanelWindow(QObject* parent)
 
 WinPanelWindow::~WinPanelWindow() {
 	qs::windows::setFocusHold(this, nullptr);
+	this->releaseForegroundForClose(); // unloaded while open (a Loader), never hidden first
 	this->releaseNativeState();
 	if (this->mReserveHwnd != nullptr) {
 		this->appBar.remove();
@@ -943,6 +932,7 @@ void WinPanelWindow::setVisibleDirect(bool visible) {
 			return;
 		}
 
+		this->releaseForegroundForClose();
 		this->resetAnimation();
 		this->ProxyWindowBase::setVisibleDirect(false);
 		return;
@@ -1620,7 +1610,10 @@ void WinPanelWindow::updateFocusFlag() {
 
 	QTimer::singleShot(0, this, [this]() {
 		this->focusFlagPending = false;
-		if (this->window != nullptr && this->isVisibleDirect()) this->applyFocusFlag();
+		if (this->window == nullptr || !this->isVisibleDirect()) return;
+		this->applyFocusFlag();
+		// it stays on screen but is done with the keyboard (the launcher inside the frame)
+		if (this->bKeyboardFocus.value() == PanelKeyboardFocus::None) this->releaseForegroundForClose();
 	});
 }
 
@@ -1664,6 +1657,7 @@ void WinPanelWindow::grabKeyboardFocus() {
 	auto* hwnd = this->hwnd();
 	if (hwnd == nullptr) return;
 
+	rememberForeground();
 	this->window->requestActivate();
 	if (GetForegroundWindow() != hwnd && !forceForegroundWindow(hwnd)) {
 		qCWarning(logPanel) << "Could not take exclusive keyboard focus for" << this;
@@ -2357,7 +2351,8 @@ void WinPanelWindow::releaseForegroundForClose() {
 	auto* hwnd = this->hwnd();
 	if (hwnd == nullptr || !ownsForeground(hwnd)) return;
 
-	auto* next = nextActivatableWindow(hwnd);
+	auto* next = rememberedForeground();
+	if (next == nullptr) next = nextActivatableWindow(hwnd);
 	if (next == nullptr) next = GetShellWindow();
 	if (next == nullptr) return;
 

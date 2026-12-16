@@ -25,6 +25,9 @@ Item {
             item.widgetId = root.widgetId;
             if ("aetherVertical" in item)
                 item.aetherVertical = root.vertical;
+            for (const c of item.children)
+                if ("aetherHost" in c)      // a BarPill (Volume, Network ...)
+                    c.aetherHost = Qt.binding(() => root.vertical ? "v" : "h");
         }
     }
 }

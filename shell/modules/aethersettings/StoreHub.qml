@@ -11,6 +11,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Windows as Win
+import qs.modules.aetherbar
 import Caelestia.Config
 import qs.services as Cae
 import qs.utils as CU
@@ -18,7 +19,7 @@ import qs.utils as CU
 Singleton {
     id: hub
 
-    readonly property string launcher: Cae.WinSettings.packageDir ? `${Cae.WinSettings.packageDir}/Caelestia.exe` : ""
+    readonly property string launcher: Cae.WinSettings.packageDir ? `${Cae.WinSettings.packageDir}/Aether.exe` : ""
 
     // ---------------- AetherStore
     property var scan: null          // { id, name, url, parts: [{ type, path, name, label }] }
@@ -360,6 +361,7 @@ Singleton {
     property int piecesTick: 0
     readonly property var pieceKinds: [
         { kind: "widgets", title: "Bar widgets", icon: "toolbar", how: "bar" },
+        { kind: "bars", title: "Whole bars", icon: "toolbar", how: "use", key: "mixBar" },
         { kind: "desktop", title: "Desktop widgets", icon: "widgets", how: "toggle" },
         { kind: "dashboard", title: "Dashboard tabs", icon: "space_dashboard", how: "toggle" },
         { kind: "mods", title: "Mods", icon: "extension", how: "toggle" },
@@ -393,7 +395,7 @@ Singleton {
         piecesTick++;
     }
     // which bar takes your widgets: Caelestia's (bar.json entries), Ryoku's (a strip over it) or the others (barPieces)
-    readonly property string pieceBar: Cae.WinSettings.mixBar === "caelestia" ? "caelestia" : Cae.WinSettings.mixBar === "ryoku" ? "ryoku" : "other"
+    readonly property string pieceBar: Cae.WinSettings.mixBar === "aether" ? "aether" : Cae.WinSettings.mixBar === "caelestia" ? "caelestia" : Cae.WinSettings.mixBar === "ryoku" ? "ryoku" : "other"
     function barEntryIndex(id: string): int {
         const v = GlobalConfig.bar.entries.values;
         for (let i = 0; i < v.length; i++)
@@ -404,6 +406,8 @@ Singleton {
     function onBar(name: string): bool {
         piecesTick;
         const id = `user:${name}`;
+        if (pieceBar === "aether")
+            return AetherBarConfig.hasAny(id);
         if (pieceBar === "caelestia") {
             const i = barEntryIndex(id);
             return i >= 0 && GlobalConfig.bar.entries.values[i].enabled;
@@ -412,7 +416,13 @@ Singleton {
     }
     function setOnBar(name: string, on: bool): void {
         const id = `user:${name}`;
-        if (pieceBar === "caelestia") {
+        if (pieceBar === "aether") {
+            for (const z of ["start", "center", "end", "railStart", "railItems", "railEnd"])
+                if (!on && AetherBarConfig.zone(z).indexOf(id) >= 0)
+                    AetherBarConfig.setZone(z, AetherBarConfig.zone(z).filter(x => x !== id));
+            if (on && !AetherBarConfig.hasAny(id))
+                AetherBarConfig.addWidget(id, "end");
+        } else if (pieceBar === "caelestia") {
             const i = barEntryIndex(id);
             if (i >= 0)
                 GlobalConfig.bar.entries.at(i).enabled = on;

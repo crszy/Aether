@@ -1,8 +1,8 @@
 # Ports a Linux Quickshell shell to Windows as its own config: ~/.config/quickshell/<name>, run with
-# Caelestia.exe --config <name> (Aether settings > Quickshell configs > Run), Super+Escape goes back to Aether.
+# Aether.exe --config <name> (Aether settings > Quickshell configs > Run), Super+Escape goes back to Aether.
 # Used by Aether Settings > Quickshell configs > "Port a shell"; works by hand too:
-#   port-shell.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Caelestia.exe>]
-#   port-shell.ps1 -Folder <a folder on this PC>              [-Name <folder name>] [-Launcher <Caelestia.exe>]
+#   port-shell.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Aether.exe>]
+#   port-shell.ps1 -Folder <a folder on this PC>              [-Name <folder name>] [-Launcher <Aether.exe>]
 #   port-shell.ps1 -Name <an existing config>                 (fix + check again, e.g. after an update)
 # Steps: get it (install-config.ps1: git clone / download, Windows-unsafe file names, symlinks, the per-shell fixes in
 # shell-patches.json), apply the fixes every Linux shell needs (Port-Fixes below, safe to run again), turn its Hyprland

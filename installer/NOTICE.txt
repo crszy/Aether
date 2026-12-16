@@ -3,9 +3,9 @@ Aether
 Linux desktop shells running on Windows: Caelestia, end-4 (illogical-impulse), DankMaterialShell, Noctalia,
 Zenith, Ryoku, serpantinum, DarkShadowShell and a Debian GNOME desktop, mixed however you like. Made for fun by a friend - as is, no warranty.
 
-Start:      Caelestia.exe (the installer adds it to the Start menu). Run it again to open Aether settings.
+Start:      Aether.exe (the installer adds it to the Start menu). Run it again to open Aether settings.
 Settings:   Super+Comma. "Make it yours" in the settings sidebar runs the first-start setup again.
-Quit:       Caelestia.exe --stop          Uninstall: Settings > Apps, or "Uninstall Aether" in the Start menu.
+Quit:       Aether.exe --stop          Uninstall: Settings > Apps, or "Uninstall Aether" in the Start menu.
 
 What is inside, and its license
 -------------------------------

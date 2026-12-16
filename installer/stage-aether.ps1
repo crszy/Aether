@@ -1,10 +1,11 @@
-# Puts together what Aether's installer installs, in dist\Aether, from the working install (CaelestiaShell,
-# kept current by the deploy) plus the extras. Then make-installer.ps1 packs it into AetherSetup.exe.
-#   powershell -File stage-aether.ps1
+# Puts together what Aether's installer installs, in dist\stage\Aether, from the working install (dist\Aether,
+# the one this PC runs; it is only read here) plus the extras. Then make-installer.ps1 packs it into AetherSetup.exe.
+#   powershell -File stage-aether.ps1 [-NoPortable]
+param([switch]$NoPortable)
 $ErrorActionPreference = 'Stop'
 $root  = 'C:\Users\Administrator\Desktop\CaelestiaWin'
-$live  = "$root\CaelestiaShell"
-$dist  = "$root\dist\Aether"
+$live  = "$root\dist\Aether"
+$dist  = "$root\dist\stage\Aether"   # its own folder, never the one in use: this script empties it
 $here  = $PSScriptRoot
 
 # empty it rather than delete it (a shell or Explorer window sitting in the folder would block deleting it)
@@ -12,13 +13,13 @@ if (Test-Path $dist) { Get-ChildItem $dist -Force | Remove-Item -Recurse -Force 
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 # 1. the program (no machine-specific Python venv, no logs, no stray folders)
-robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\C:UsersAdministrator" "$live\config\build" "$live\config\Microsoft" /XF deploy.log *.pdb *.ilk *.before-* *.old-* *.running-* *.prev-spawn.exe *local-command-caveat* qs-hooktest.exe qs-jobtest.exe | Out-Null
+robocopy $live $dist /E /NFL /NDL /NJH /NJS /NP /XD "$live\cli\venv" "$live\extras" "$live\source" "$live\setup-ui" "$live\config\build" "$live\config\Microsoft" /XF deploy.log *.pdb *.ilk *.before-* *.old-* *.running-* *.prev-spawn.exe *local-command-caveat* qs-hooktest.exe qs-jobtest.exe | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 # a folder left by a mistyped path once (it holds a copy of a Noctalia plugin list) - never shipped
 Get-ChildItem -LiteralPath $dist -Directory | Where-Object { $_.Name -like 'C*Users*' } | Remove-Item -Recurse -Force
 # the top folder ships only known files: anything else there (a saved chat export, old exe copies, logs) is the
 # developer's own and stays out. Folders are kept; NOTICE.txt / source.zip / AetherUninstall.exe are added later.
-$rootKeep = 'Caelestia.exe', 'README.txt'
+$rootKeep = 'Aether.exe', 'Caelestia.exe', 'README.txt'   # Caelestia.exe = the launcher's old name: updaters up to 2.4.9 and old shortcuts look for it
 Get-ChildItem -LiteralPath $dist -File -Force | Where-Object { $rootKeep -notcontains $_.Name } | ForEach-Object {
     "left out of the installer: $($_.Name)"
     Remove-Item -LiteralPath $_.FullName -Force
@@ -64,11 +65,11 @@ foreach ($exe in 'aetherwm.exe', 'aetherwmc.exe') {
 New-Item -ItemType Directory -Force "$tiling\bin" | Out-Null
 Copy-Item "$wmBuild\aetherwm.exe", "$wmBuild\aetherwmc.exe" "$tiling\bin\"
 
-# 5. source of the compiled parts (GPL / LGPL: the QML is already source; these are the C++ pieces)
+# 5. source of the compiled parts (the trees they are really built from) (GPL / LGPL: the QML is already source; these are the C++ pieces)
 $srcOut = "$dist\source"
-robocopy "$root\quickshell-windows" "$srcOut\quickshell-windows" /E /NFL /NDL /NJH /NJS /NP /XD "$root\quickshell-windows\build" "$root\quickshell-windows\.git" /XF *.pdb *.obj *.before-* | Out-Null
+robocopy "$root\aether-repo\engine" "$srcOut\quickshell-windows" /E /NFL /NDL /NJH /NJS /NP /XD "$root\aether-repo\engine\build" .git /XF *.pdb *.obj *.before-* | Out-Null
 robocopy "$root\dotfiles\caelestia-shell-win\plugin" "$srcOut\caelestia-plugin" /E /NFL /NDL /NJH /NJS /NP | Out-Null
-robocopy "$root\dotfiles\caelestia-launcher" "$srcOut\caelestia-launcher" *.cpp *.bat /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy "$root\aether-repo\launcher" "$srcOut\aether-launcher" *.cpp *.rc *.bat *.ico /NFL /NDL /NJH /NJS /NP | Out-Null
 Copy-Item "$here\AetherSetup.cs" "$srcOut\" -ErrorAction SilentlyContinue
 
 # 5b. both source trees ship as one zip each (thousands of small files make installing slow - Windows Defender
@@ -99,7 +100,9 @@ Copy-Item "$here\NOTICE.txt" "$dist\NOTICE.txt"
 $size = (Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 "staged $dist  ({0:N0} MB)" -f $size
 
-# 8. portable build: the same folder as a zip (unzip anywhere, run Caelestia.exe - no installer, no registry)
+if ($NoPortable) { return }
+
+# 8. portable build: the same folder as a zip (unzip anywhere, run Aether.exe - no installer, no registry)
 $portable = "$root\dist\Aether-portable.zip"
 if (Test-Path $portable) { Remove-Item $portable -Force }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($dist, $portable, [System.IO.Compression.CompressionLevel]::Optimal, $true)

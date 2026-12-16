@@ -2,6 +2,7 @@
 // the bar is using right now (AetherBarConfig reads the same aether-bar.json the bar draws from).
 import QtQuick
 import qs.modules.aetherbar as AB
+import qs.services
 
 Column {
     id: opts
@@ -23,6 +24,7 @@ Column {
             desc: style === "full" ? "Edge to edge, no gap: the bar is part of the screen frame."
                 : style === "islands" ? "One pill per group of widgets, with the wallpaper showing between them."
                 : style === "notch" ? "Black pills that hang off the edge, like a laptop notch."
+                : style === "hypr" ? "A Hyprland-style Waybar: one dark strip, dots for workspaces, bare icons and small text."
                 : style === "minimal" ? "No background at all: just the widgets on the wallpaper."
                 : "A rounded strip floating a little away from the edge."
             options: [
@@ -30,7 +32,8 @@ Column {
                 { label: "Full", value: "full" },
                 { label: "Islands", value: "islands" },
                 { label: "Notch", value: "notch" },
-                { label: "Minimal", value: "minimal" }
+                { label: "Minimal", value: "minimal" },
+                { label: "Hyprland", value: "hypr" }
             ]
             current: opts.style
             onChosen: function(v) { opts.cfg.style = v }
@@ -181,8 +184,176 @@ Column {
         ToggleRow {
             label: "Hide the tray completely"
             desc: "No tray on the bar at all. New icons still run, they just have no button."
-            checked: opts.cfg.trayHidden === true
-            onToggled: function(v) { opts.cfg.trayHidden = v }
+            checked: !opts.cfg.has("tray")
+            onToggled: function(v) { opts.cfg.showWidget("tray", !v) }
+        }
+    }
+
+    // ── glass, logo and clock ──
+    RiceSect {
+        title: "FROST, GLOW AND CLOCK"
+        sub: "How the bar is painted, and how it tells the time. Thickness, opacity and corners are above."
+
+        ToggleRow {
+            label: "Frosted bar"
+            desc: "The wallpaper shows through the bar, blurred. The bar's opacity sets how strong its own colour is."
+            checked: opts.cfg.frost === true
+            onToggled: function(v) { opts.cfg.frost = v }
+        }
+
+        SliderRow {
+            label: "Frost blur"
+            desc: "How much the wallpaper behind a frosted bar is blurred."
+            from: 0; to: 100; step: 5; unit: " %"
+            value: Math.round(Number(opts.cfg.frostBlur) * 100)
+            onCommitted: function(v) { opts.cfg.frostBlur = v / 100 }
+        }
+
+        ToggleRow {
+            label: "Glow round the bar"
+            desc: "A soft, blurred outline under the bar in the wallpaper's accent colour."
+            checked: opts.cfg.barGlow === true
+            onToggled: function(v) { opts.cfg.barGlow = v }
+        }
+
+        ToggleRow {
+            label: "Lively motion"
+            desc: "A pill follows the pointer along the bar, panels spring out and the dashboard's parts come in one after another."
+            checked: opts.cfg.barMotion === true
+            onToggled: function(v) { opts.cfg.barMotion = v }
+        }
+
+        ToggleRow {
+            label: "Aether logo in colour"
+            desc: "The logo widget in its own colours; off, it takes the wallpaper's."
+            checked: opts.cfg.logoColor === true
+            onToggled: function(v) { opts.cfg.logoColor = v }
+        }
+
+        ToggleRow {
+            label: "24-hour clock"
+            desc: "Off: 12 hours with AM and PM."
+            checked: opts.cfg.clock24h === true
+            onToggled: function(v) { opts.cfg.clock24h = v }
+        }
+
+        ToggleRow {
+            label: "Date by the clock"
+            desc: "The day beside the time (under it on a side bar)."
+            checked: opts.cfg.clockDate === true
+            onToggled: function(v) { opts.cfg.clockDate = v }
+        }
+    }
+
+    // ── what slides out of the bar ──
+    RiceSect {
+        title: "PANELS FROM THE BAR"
+        sub: "Rest the mouse on a part of the bar and its panel slides out, as on Caelestia's bar. A click keeps it open."
+
+        ToggleRow {
+            label: "Panels on hover"
+            desc: "Volume, network, Bluetooth, power mode, CPU, open apps and power each slide out their own panel."
+            checked: opts.cfg.barPopouts === true
+            onToggled: function(v) { opts.cfg.barPopouts = v }
+        }
+
+        ToggleRow {
+            label: "Dashboard from the middle"
+            desc: "Hovering the middle of the bar (or the clock) slides out a dashboard with the parts below."
+            checked: opts.cfg.barDash === true
+            onToggled: function(v) { opts.cfg.barDash = v }
+        }
+
+        ToggleRow {
+            label: "Dashboard: profile"
+            desc: "Your picture, name, uptime and the time."
+            checked: opts.cfg.barDashParts.indexOf("profile") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("profile", v) }
+        }
+
+        ToggleRow {
+            label: "Dashboard: live usage"
+            desc: "Processor, memory and graphics."
+            checked: opts.cfg.barDashParts.indexOf("usage") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("usage", v) }
+        }
+
+        ToggleRow {
+            label: "Dashboard: lyrics"
+            desc: "The song playing, its buttons and its lyrics."
+            checked: opts.cfg.barDashParts.indexOf("lyrics") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("lyrics", v) }
+        }
+
+        ToggleRow {
+            label: "Dashboard: sound"
+            desc: "Live sound bars, the volume, where it plays, a mixer for every app and a reset button."
+            checked: opts.cfg.barDashParts.indexOf("audio") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("audio", v) }
+        }
+
+        ToggleRow {
+            label: "Dashboard: terminal"
+            desc: "Runs one command at a time; its button opens your real terminal."
+            checked: opts.cfg.barDashParts.indexOf("terminal") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("terminal", v) }
+        }
+
+        ToggleRow {
+            visible: NovaApo.available
+            label: "Dashboard: NovaAPO"
+            desc: "A second tab on the sound card: NovaAPO's effects, mic gain and EQ. Needs the sound part."
+            checked: opts.cfg.barDashParts.indexOf("nova") >= 0
+            onToggled: function(v) { opts.cfg.setDashPart("nova", v) }
+        }
+
+        SliderRow {
+            label: "Reset volume to"
+            desc: "What the dashboard's Reset volumes button sets the main volume to. Every app goes back to 100 %."
+            from: 10; to: 100; step: 5; unit: " %"
+            value: Number(opts.cfg.resetVolume)
+            onCommitted: function(v) { opts.cfg.resetVolume = Math.round(v) }
+        }
+    }
+
+    // ── widgets, on or off ──
+    RiceSect {
+        title: "QUICK WIDGETS"
+        sub: "Puts a widget at the end of the bar or takes it off. The bar's layout page moves them around."
+
+        ToggleRow {
+            label: "Open apps"
+            desc: "An icon for each app open on this workspace."
+            checked: opts.cfg.has("openapps")
+            onToggled: function(v) { opts.cfg.showWidget("openapps", v) }
+        }
+
+        ToggleRow {
+            label: "Aether logo"
+            desc: "Opens the Aether dashboard."
+            checked: opts.cfg.has("logo")
+            onToggled: function(v) { opts.cfg.showWidget("logo", v) }
+        }
+
+        ToggleRow {
+            label: "Power button"
+            desc: "Lock, sleep, sign out, restart and shut down."
+            checked: opts.cfg.has("power")
+            onToggled: function(v) { opts.cfg.showWidget("power", v) }
+        }
+
+        ToggleRow {
+            label: "Power mode"
+            desc: "Power saver, balanced or performance."
+            checked: opts.cfg.has("powermode")
+            onToggled: function(v) { opts.cfg.showWidget("powermode", v) }
+        }
+
+        ToggleRow {
+            label: "Bluetooth"
+            desc: "On or off, and how many devices are connected."
+            checked: opts.cfg.has("bluetooth")
+            onToggled: function(v) { opts.cfg.showWidget("bluetooth", v) }
         }
     }
 

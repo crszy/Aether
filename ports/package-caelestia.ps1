@@ -96,16 +96,17 @@ if (-not (Test-Path "$Out\cli\venv\Scripts\pythonw.exe")) {
   & "$Out\cli\venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check --only-binary=:all: pillow materialyoucolor
 }
 
-# 5. one program: Caelestia.exe in the root starts it / opens Settings / --stop / --restart
-Copy-Item "$root\dotfiles\caelestia-launcher\out\Caelestia.exe" "$Out\Caelestia.exe"
+# 5. one program: Aether.exe in the root starts it / opens Settings / --stop / --restart
+Copy-Item "$root\aether-repo\launcher\out\Aether.exe" "$Out\Aether.exe"
+Copy-Item "$root\aether-repo\launcher\out\Caelestia.exe" "$Out\Caelestia.exe"   # its old name: old shortcuts and updaters look for it
 foreach ($old in 'Start Caelestia.bat', 'Stop Caelestia.bat') { if (Test-Path "$Out\$old") { Remove-Item "$Out\$old" -Force } }
 @'
 Caelestia for Windows
 =====================
-Run Caelestia.exe. Run it again while Caelestia is open to bring up Settings.
-  Caelestia.exe --settings   open Settings        Caelestia.exe --stop     quit
-  Caelestia.exe --restart    restart
-Everything else is in Settings (Super+Comma, or run Caelestia.exe again):
+Run Aether.exe. Run it again while Caelestia is open to bring up Settings.
+  Aether.exe --settings   open Settings        Aether.exe --stop     quit
+  Aether.exe --restart    restart
+Everything else is in Settings (Super+Comma, or run Aether.exe again):
   Windows        hide the Windows taskbar, start with Windows, lock screen, wallpaper folder,
                  every config file with an Open button, reload / restart / quit
   All settings   every option in shell.json (bar, launcher, dashboard, lock, appearance...), searchable

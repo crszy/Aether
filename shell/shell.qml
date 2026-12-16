@@ -21,6 +21,7 @@ import qs.modules.waybar
 import qs.modules.splash
 import qs.modules.welcome
 import qs.modules.nexus
+import qs.modules.aethersettings as AS
 import qs.modules.captions
 import qs.modules.userpanel   // your own panels (~/.config/caelestia/user/panels)
 import qs.modules.aetherbar   // the Aether shell's own bar, island dock and dashboard (Mix & match > "Aether")
@@ -85,14 +86,20 @@ ShellRoot {
         active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed
         AetherBar {}
     }
+    LazyLoader {   // a whole bar of your own (~/.config/caelestia/user/bars/<Name>.qml) - "mixBar": "user:<Name>"
+        active: !WinSettings.distroMode && UserExt.userName(WinSettings.mixBar) !== ""
+        UserBar {}
+    }
     // Parts of the Aether bar: the side rail (a second bar), the panels its apps / forecast / stats / today
     // widgets open, and the island its Notch and Island widgets grow into
     LazyLoader {
         active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed && AetherBarConfig.rail
         AetherRail {}
     }
-    LazyLoader {
-        active: !WinSettings.distroMode && WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed
+    LazyLoader {   // also for the Aether widgets ("aether:today" ...) you put on another bar
+        readonly property bool elsewhere: UserExt.userName(WinSettings.mixBar) !== ""
+            || (WinSettings.mixBar === "ryoku" ? WinSettings.ryokuPieces : WinSettings.mixBar === "caelestia" ? GlobalConfig.bar.entries.values.filter(e => e.enabled).map(e => e.id) : WinSettings.barPieces ?? []).some(p => String(p).startsWith("aether:"))
+        active: !WinSettings.distroMode && (elsewhere || (WinSettings.mixBar === "aether" && !AetherBarConfig.barReloading && !AetherBarConfig.barClosed))
         AetherPanel {}
     }
     LazyLoader {
@@ -181,7 +188,7 @@ ShellRoot {
         interval: 2500
         onTriggered: {
             WinSettings.setupPending = false;
-            WindowFactory.create(null, { caelestia: true, startPage: "Setup" });
+            AS.AetherSettings.open("looks");
         }
     }
 

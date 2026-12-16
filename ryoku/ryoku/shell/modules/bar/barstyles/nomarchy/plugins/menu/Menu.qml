@@ -1,4 +1,6 @@
 import Quickshell
+import AetherCompat
+import Ryoku.Ui.Singletons
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick 6.11
@@ -137,6 +139,10 @@ Item {
   function runAction(action) {
     var command = String(action || "")
     if (!command) return
+    if (command.indexOf("aether:") === 0) { // Aether: a saved rice or your command
+      Spawn.run(JSON.parse(command.slice(7)))
+      return
+    }
 
     var summon = MenuModel.summonAction(command)
     if (summon && root.shell && root.shell.summon(summon.id, summon.payload)) return
@@ -649,6 +655,12 @@ Item {
         for (var d = 0; d < drilldownRows.length; d++) drilldownRows[d].section = "drilldown"
       }
       rows = currentRows.concat(drilldownRows)
+      if (query.charAt(0) === ">") // Aether: ">rices" (saved rices) and your commands
+        rows = AetherUser.list(query).map(function(e, i) {
+          return { itemId: e.id, disabled: false, kind: "action", icon: "󰃀", iconFont: "", appIcon: "", appId: "",
+            label: e.name, target: "", detail: e.description, path: "", childCount: 0,
+            action: "aether:" + JSON.stringify(e.argv), provider: "", score: i, section: "" }
+        }).concat(rows)
     } else {
       for (var j = 0; j < root.itemOrder.length; j++) {
         var child = root.item(root.itemOrder[j])

@@ -208,10 +208,14 @@ ColumnLayout {
                         // your own widget: "user:<Name>" = ~/.config/caelestia/user/widgets/<Name>.qml
                         readonly property bool userWidget: piece === "" && /^user:[A-Za-z0-9][\w-]*$/.test(entry)
 
-                        active: piece !== "" || noctaliaWidget || dmsWidget || end4Widget || userWidget
-                        source: piece !== "" ? `pieces/${piece}.qml` : noctaliaWidget ? "pieces/NoctaliaWidget.qml" : dmsWidget ? "pieces/DmsWidget.qml" : end4Widget ? "pieces/End4Widget.qml" : userWidget ? "pieces/UserWidget.qml" : ""
+                        // Zenith's ("zenith:Resources") and the Aether bar's own ("aether:rings")
+                        readonly property bool zenithWidget: piece === "" && /^zenith:[A-Z]\w*$/.test(entry)
+                        readonly property bool aetherWidget: piece === "" && /^aether:[a-z]+$/.test(entry)
+
+                        active: piece !== "" || noctaliaWidget || dmsWidget || end4Widget || userWidget || zenithWidget || aetherWidget
+                        source: piece !== "" ? `pieces/${piece}.qml` : noctaliaWidget ? "pieces/NoctaliaWidget.qml" : dmsWidget ? "pieces/DmsWidget.qml" : end4Widget ? "pieces/End4Widget.qml" : userWidget ? "pieces/UserWidget.qml" : zenithWidget ? "pieces/ZenithWidget.qml" : aetherWidget ? "pieces/AetherWidget.qml" : ""
                         onLoaded: {
-                            if (noctaliaWidget || dmsWidget || end4Widget || userWidget) {
+                            if (noctaliaWidget || dmsWidget || end4Widget || userWidget || zenithWidget || aetherWidget) {
                                 item.screen = Qt.binding(() => root.screen);
                                 item.widgetId = entry.slice(entry.indexOf(":") + 1);
                             }

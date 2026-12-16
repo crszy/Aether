@@ -7,6 +7,7 @@
 //@ pragma UseQApplication
 
 import QtQuick
+import AetherCompat
 import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
@@ -94,6 +95,8 @@ Scope {
     readonly property var rows: {
         const all = root.catalogue;
         const q = root.query.trim().toLowerCase();
+        if (q.startsWith(">")) // Aether: ">rices" (saved rices) and your commands
+            return AetherUser.list(root.query);
         if (q.length === 0)
             return all.slice();
         return all.filter(a => (a.name || "").toLowerCase().includes(q)).sort((a, b) => {
@@ -113,7 +116,10 @@ Scope {
         if (!e)
             return;
         root.hide();
-        AppLaunch.run(e, null);
+        if (e.argv)
+            Spawn.run(e.argv);
+        else
+            AppLaunch.run(e, null);
     }
     // 0 until the morph reaches a band, 1 when it has: the reveal ramp the search
     // row and the list ride in on.

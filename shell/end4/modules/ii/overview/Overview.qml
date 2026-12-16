@@ -10,6 +10,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import qs.services as Cae
 
 Scope {
     id: overviewScope
@@ -23,7 +24,7 @@ Scope {
         visible: GlobalStates.overviewOpen
 
         WlrLayershell.namespace: "quickshell:overview"
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: GlobalStates.overviewOpen && Cae.Hypr.fullscreenUp ? WlrLayer.Overlay : WlrLayer.Top // Aether: over a game
         WlrLayershell.keyboardFocus: GlobalStates.overviewOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         color: "transparent"
 

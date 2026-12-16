@@ -18,7 +18,7 @@ PageScroll {
         wrapMode: Text.WordWrap
         color: M3.inkDim
         font.pixelSize: 13
-        text: `Your own QML files in ${Cae.UserExt.dir} - edit one and it reloads live. Off = the file's name starts with "_". Bar widgets go on the bar you use now: ${StoreHub.pieceBar === "caelestia" ? "Caelestia's" : StoreHub.pieceBar === "ryoku" ? "Ryoku's (Aether shows them in a strip on it)" : "the " + Cae.WinSettings.mixBar + " bar"}.`
+        text: `Your own QML files in ${Cae.UserExt.dir} - edit one and it reloads live. Off = the file's name starts with "_". Bar widgets go on the bar you use now: ${StoreHub.pieceBar === "aether" ? "the Aether bar" : StoreHub.pieceBar === "caelestia" ? "Caelestia's" : StoreHub.pieceBar === "ryoku" ? "Ryoku's (Aether shows them in a strip on it)" : "the " + Cae.WinSettings.mixBar + " bar"}.`
     }
 
     Repeater {
@@ -79,7 +79,7 @@ PageScroll {
                             if (piece.how === "skin")
                                 Cae.WinSettings.aetherSkin = piece.inUse ? "" : piece.modelData.name;
                             else
-                                Cae.WinSettings[kind.modelData.key] = piece.inUse ? "caelestia" : `user:${piece.modelData.name}`;
+                                Cae.WinSettings[kind.modelData.key] = piece.inUse ? (kind.modelData.key === "mixBar" ? "aether" : "caelestia") : `user:${piece.modelData.name}`;
                         }
                     }
                 }

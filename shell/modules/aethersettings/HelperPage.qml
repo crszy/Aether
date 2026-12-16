@@ -15,6 +15,7 @@ import "schema.js" as Schema
 import "helper.js" as H
 import qs.modules.aetherbar as AB
 import "../aetherbar/AetherWidgets.js" as AW
+import "../rice/pieceCatalog.js" as Pieces
 
 PageScroll {
     id: page
@@ -69,14 +70,15 @@ PageScroll {
                  cfg: flatCfg(), wmGet: k => String(Cae.HyprConf.opt(k, "") ?? ""), wmAll: Object.assign({}, Cae.HyprConf.options),
                  // the Aether bar's three rows (aether-bar.json), for "bar add user:Name"
                  abar: { start: AB.AetherBarConfig.start.slice(), center: AB.AetherBarConfig.center.slice(), end: AB.AetherBarConfig.end.slice(),
-                         inUse: Cae.WinSettings.mixBar === "aether", ids: AW.list.map(x => x.id) },
+                         inUse: Cae.WinSettings.mixBar === "aether", ids: AW.list.map(x => x.id),
+                         pieces: [].concat(...Object.keys(Pieces.barWidgets).map(k => Pieces.barWidgets[k])) },
                  // which shells are loaded right now (their dashboards only exist then)
                  loaded: { dmsAny: Cae.WinSettings.dmsAny, noctaliaAny: Cae.WinSettings.noctaliaAny, zenithAny: Cae.WinSettings.zenithAny,
                            serpAny: Cae.WinSettings.serpAny, end4Any: Cae.WinSettings.end4Any, end4Bar: Cae.WinSettings.mixBar === "end4", dssAny: Cae.WinSettings.dssAny } };
     }
 
     // ~/.config/caelestia/user/<kind>/*.qml, switched-off ones (_Name.qml) too
-    readonly property var userKinds: ["widgets", "panels", "lock", "osd", "dashboard", "desktop", "mods"]
+    readonly property var userKinds: ["widgets", "panels", "lock", "osd", "bars", "dashboard", "desktop", "mods"]
     function listDir(dir, dirs) {
         return (WinFs.FsUtils.listDetailed(dir, false) ?? []).filter(e => dirs ? e.isDir : !e.isDir);
     }

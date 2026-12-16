@@ -117,7 +117,66 @@ std::shared_ptr<SharedFrame> createSharedFrame(ID3D11Device* device, const SizeI
 	return frame;
 }
 
+winrt::com_ptr<IDXGIAdapter> adapterOf(ID3D11Device* device) {
+	winrt::com_ptr<IDXGIDevice> dxgiDevice;
+	winrt::com_ptr<IDXGIAdapter> adapter;
+	if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(dxgiDevice.put())))) {
+		dxgiDevice->GetAdapter(adapter.put());
+	}
+	return adapter;
+}
+
+bool sameAdapter(IDXGIAdapter* a, IDXGIAdapter* b) {
+	DXGI_ADAPTER_DESC descA {};
+	DXGI_ADAPTER_DESC descB {};
+	if (a == nullptr || b == nullptr) return true;
+	if (FAILED(a->GetDesc(&descA)) || FAILED(b->GetDesc(&descB))) return true;
+	return descA.AdapterLuid.LowPart == descB.AdapterLuid.LowPart
+	    && descA.AdapterLuid.HighPart == descB.AdapterLuid.HighPart;
+}
+
 } // namespace
+
+// A device on the producer's adapter that reads frames back for consumers on another one.
+struct AdapterBridge {
+	std::mutex mutex;
+	winrt::com_ptr<IDXGIAdapter> adapter;
+	winrt::com_ptr<ID3D11Device> device;
+	winrt::com_ptr<ID3D11DeviceContext> context;
+
+	static std::shared_ptr<AdapterBridge> forAdapter(const winrt::com_ptr<IDXGIAdapter>& adapter) {
+		static std::mutex lock;
+		static std::weak_ptr<AdapterBridge> last;
+
+		std::lock_guard guard(lock);
+		if (auto bridge = last.lock()) {
+			if (sameAdapter(bridge->adapter.get(), adapter.get())) return bridge;
+		}
+
+		auto bridge = std::make_shared<AdapterBridge>();
+		bridge->adapter = adapter;
+		auto hr = D3D11CreateDevice(
+		    adapter.get(),
+		    D3D_DRIVER_TYPE_UNKNOWN,
+		    nullptr,
+		    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+		    nullptr,
+		    0,
+		    D3D11_SDK_VERSION,
+		    bridge->device.put(),
+		    nullptr,
+		    bridge->context.put()
+		);
+
+		if (FAILED(hr)) {
+			qCWarning(logCapture) << "Creating the adapter bridge device failed:" << Qt::hex << hr;
+			return nullptr;
+		}
+
+		last = bridge;
+		return bridge;
+	}
+};
 
 SharedFrame::~SharedFrame() {
 	if (this->mutex != nullptr) this->mutex->Release();
@@ -130,8 +189,11 @@ SharedFrameReader::~SharedFrameReader() { this->close(); }
 void SharedFrameReader::close() {
 	if (this->mutex != nullptr) this->mutex->Release();
 	if (this->opened != nullptr) this->opened->Release();
+	if (this->staging != nullptr) this->staging->Release();
 	this->mutex = nullptr;
 	this->opened = nullptr;
+	this->staging = nullptr;
+	this->bridge = nullptr;
 	this->mFrame = nullptr;
 }
 
@@ -139,10 +201,37 @@ bool SharedFrameReader::open(ID3D11Device* device, const std::shared_ptr<SharedF
 	this->close();
 	if (!frame || frame->handle == nullptr) return false;
 
+	if (frame->texture != nullptr) {
+		winrt::com_ptr<ID3D11Device> producer;
+		frame->texture->GetDevice(producer.put());
+		auto adapter = adapterOf(producer.get());
+
+		if (!sameAdapter(adapter.get(), adapterOf(device).get())) {
+			this->bridge = AdapterBridge::forAdapter(adapter);
+			if (this->bridge == nullptr) return false;
+			device = this->bridge->device.get();
+
+			D3D11_TEXTURE2D_DESC desc {};
+			frame->texture->GetDesc(&desc);
+			desc.Usage = D3D11_USAGE_STAGING;
+			desc.BindFlags = 0;
+			desc.MiscFlags = 0;
+			desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+			auto hr = device->CreateTexture2D(&desc, nullptr, &this->staging);
+			if (FAILED(hr)) {
+				qCWarning(logCapture) << "Creating the readback texture failed:" << Qt::hex << hr;
+				this->close();
+				return false;
+			}
+		}
+	}
+
 	ID3D11Device1* device1 = nullptr;
 	auto hr = device->QueryInterface(IID_PPV_ARGS(&device1));
 	if (FAILED(hr)) {
 		qCWarning(logCapture) << "Consumer device is not a D3D11.1 device:" << Qt::hex << hr;
+		this->close();
 		return false;
 	}
 
@@ -168,6 +257,24 @@ bool SharedFrameReader::copyTo(ID3D11DeviceContext* context, ID3D11Texture2D* de
 	auto hr = this->mutex->AcquireSync(KEY_CONSUMER, 0);
 	if (hr != S_OK) hr = this->mutex->AcquireSync(KEY_PRODUCER, 0);
 	if (hr != S_OK) return false;
+
+	if (this->bridge != nullptr) {
+		std::lock_guard guard(this->bridge->mutex);
+		auto* source = this->bridge->context.get();
+		source->CopyResource(this->staging, this->opened);
+		this->mutex->ReleaseSync(KEY_PRODUCER);
+
+		D3D11_MAPPED_SUBRESOURCE mapped {};
+		hr = source->Map(this->staging, 0, D3D11_MAP_READ, 0, &mapped);
+		if (FAILED(hr)) {
+			qCWarning(logCapture) << "Reading back the shared frame failed:" << Qt::hex << hr;
+			return true;
+		}
+
+		context->UpdateSubresource(dest, 0, nullptr, mapped.pData, mapped.RowPitch, 0);
+		source->Unmap(this->staging, 0);
+		return true;
+	}
 
 	context->CopyResource(dest, this->opened);
 	this->mutex->ReleaseSync(KEY_PRODUCER);

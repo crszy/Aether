@@ -15,6 +15,24 @@ Scope {
     // costly looks go (animations, blur, shadows) - gaps and rounding stay, so other windows do not move; the
     // shells drop their own heavy parts (eg. a video wallpaper) while RuntimeState.gameMode is on.
     property bool autoOn: false
+    onAutoOnChanged: if (root.autoAdopted) WinSettings.gmAutoOn = root.autoOn
+
+    // RuntimeState.gameMode outlives a reload of the shell, autoOn did not: a game mode that a game had turned on
+    // then counted as one turned on by hand, and stayed on after the game closed (2026-12-14)
+    property bool autoAdopted: false
+    function adoptAuto(): void {
+        if (root.autoAdopted || !WinSettings.loaded)
+            return;
+        root.autoAdopted = true;
+        if (RuntimeState.gameMode && WinSettings.gmAutoOn) {
+            root.autoOn = true;
+            // the window manager still has game mode's values, so turning it off has something to undo
+            root.applied = true;
+            root.appliedAuto = true;
+        }
+        WinSettings.gmAutoOn = root.autoOn;
+        root.followFullscreen();
+    }
     // what it turns off follows Settings > Windows extras (WinSettings.gm*)
     readonly property var autoOptions: {
         const o = {};
@@ -321,6 +339,7 @@ Scope {
         // Aether: game mode that "Game mode by itself" turned on is saved like a manual one; if Aether stopped while
         // it was on, it came back on with nothing left to turn it off (animations, blur and shadows stayed off for
         // good). With the automatic mode on and nothing fullscreen focused, it starts off.
+        root.adoptAuto();
         root.clearStaleAuto();
         syncState(false);
         root.followFullscreen();
@@ -341,6 +360,7 @@ Scope {
         function onLoadedChanged(): void {
             if (!root.staleChecked && WinSettings.loaded) {
                 root.staleChecked = true;
+                root.adoptAuto();
                 root.clearStaleAuto();
                 if (!RuntimeState.gameMode)
                     root.restoreShells(); // Aether stopped mid-game: put the shells back

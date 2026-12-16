@@ -4,7 +4,8 @@
 // `railStyle`, railStart / railItems / railEnd). Looks:
 // "floating" (Ryoku's rail, a gap all round), "full" (edge to edge), "islands" (DarkShadowShell: a pill per zone),
 // "notch" (a solid dark pill per zone, on a top bar the centre one hangs from the edge with curved ears),
-// "black" (one solid dark pill, the rival side rail) and "minimal" (no background, just the widgets).
+// "black" (one solid dark pill, the rival side rail), "minimal" (no background, just the widgets) and "hypr" (a
+// near-black strip in the wallpaper's hue with bare widgets on it, a Hyprland Waybar; HyprWidget.qml).
 // Right-click an empty part of the bar for its menu (`barMenu`): Task Manager, screenshot, auto-hide, reload, close.
 // With `autoHide` (main bar) it slides away until the mouse touches its edge.
 pragma ComponentBehavior: Bound
@@ -31,6 +32,7 @@ PanelWindow {
     property bool reserveOn: true
     property bool hides: false                       // auto-hide
     property string ns: "aether-bar"
+    property bool moving: false                      // on its way to another edge: out of sight until it is there
 
     readonly property var cfg: AetherBarConfig
     readonly property bool vertical: edge === "left" || edge === "right"
@@ -39,6 +41,10 @@ PanelWindow {
     readonly property bool notch: look === "notch"
     readonly property bool black: look === "black"
     readonly property bool minimal: look === "minimal"
+    readonly property bool hypr: look === "hypr"
+    readonly property color hyprFill: AetherStyle.surface.hslLightness < 0.5
+        ? Qt.hsla(AetherStyle.surface.hslHue, AetherStyle.surface.hslSaturation, Math.min(0.065, AetherStyle.surface.hslLightness), 1) : AetherStyle.surface
+    readonly property real endPad: hypr ? 16 : each ? pad : vertical ? 6 : 4     // from the bar's ends to its first widget
     readonly property bool pills: islands || notch
     // Islands with `islandEach`: every widget is its own island with real space between them (else one per group)
     readonly property bool each: islands && AetherBarConfig.islandEach
@@ -46,9 +52,33 @@ PanelWindow {
     readonly property color notchFill: AetherStyle.surface.hslLightness < 0.5 ? "#000000" : AetherStyle.surface
     readonly property real gap: full ? 0 : barGap
     readonly property real pad: 7                    // an island's room either side of its widget
-    readonly property bool glassOn: WinSettings.glass === "liquid" && !WinSettings.distroMode && !black && !notch
+    // `frost` (the main bar's own switch) or the shell-wide Liquid Glass
+    readonly property bool frost: ns === "aether-bar" && AetherBarConfig.frost
+    readonly property bool glassOn: (frost || (WinSettings.glass === "liquid" && !WinSettings.distroMode && !hypr)) && !black && !notch
+    // the bar's material, which its panels (BarPopout) share so that they look cut from one piece
+    readonly property color fill: hypr ? hyprFill : black || notch ? notchFill : AetherStyle.surface
+    readonly property color glassTint: frost ? Qt.alpha(hypr ? hyprFill : AetherStyle.surface, AetherBarConfig.barOpacity * 0.6)
+        : Qt.alpha(AetherStyle.surface, Math.min(0.55, AetherBarConfig.barOpacity * 0.45))
+    readonly property real glassBlur: frost ? AetherBarConfig.frostBlur : 0.35
+    readonly property real glassRim: frost ? 0.6 : 0.9
+    readonly property real glassBend: frost ? 4 : 8
+    readonly property bool glow: ns === "aether-bar" && AetherBarConfig.barGlow && !notch
+    // `barMotion`: what the pointer is on, along the strip (set by popLook)
+    readonly property bool motion: ns === "aether-bar" && AetherBarConfig.barMotion
+    property bool hovOn: false
+    property real hovAt: 0
+    property real hovLen: 0
+    property Item hovItem: null
+    property point hovPos: Qt.point(0, 0)
+    // the wallpaper this screen shows, which the glass samples
+    readonly property string wallSource: {
+        const m = Hypr.monitorFor(modelData);
+        const ws = m && m.activeWorkspace ? m.activeWorkspace.id : Hypr.activeWsId;
+        const p = String((AetherBarConfig.perScreenWalls ? AetherBarConfig.screenWall(modelData.name, ws) : "") || Wallpapers.current || "");
+        return p !== "" ? "file:///" + p.split("\\").join("/") : "";
+    }
     // the islands' / rail's corner radius (the Notch widget's "Match the bar" colour uses it too)
-    readonly property real pillR: full ? 0 : black ? h / 2 : Math.max(AetherBarConfig.radius, Math.min(h / 2, frameR - gap))
+    readonly property real pillR: full ? 0 : hypr ? Math.min(h / 2, AetherBarConfig.radius) : black ? h / 2 : Math.max(AetherBarConfig.radius, Math.min(h / 2, frameR - gap))
     readonly property real h: thick
     // Caelestia draws a rounded frame round the screen (Settings > Look > border): keep the bar inside it so
     // its corners never cover the frame's rounded corners. Full bars round their outer corners to match.
@@ -57,23 +87,28 @@ PanelWindow {
 
     // slides in from its edge on start, like Ryoku's rails
     property real shown: 0
-    Component.onCompleted: shown = away ? 0 : 1
-    Behavior on shown { NumberAnimation { duration: bar.away ? 320 : 620; easing.type: bar.away ? Easing.InCubic : Easing.OutCubic } }
+    Component.onCompleted: shown = away || moving ? 0 : 1
+    Behavior on shown { NumberAnimation { duration: bar.moving ? 120 : bar.away ? 320 : bar.hypr ? 450 : 620; easing.type: bar.away || bar.moving ? Easing.InCubic : Easing.OutCubic } }
+    onMovingChanged: shown = away || tucked || moving ? 0 : 1
 
     // a fullscreen app has focus: slide away, and back in when it leaves
     readonly property bool away: AetherBarConfig.fsHide && Win.WindowManager.fullscreenApp
-    onAwayChanged: shown = away || tucked ? 0 : 1
+    onAwayChanged: {
+        shown = away || tucked || moving ? 0 : 1;
+        if (away)
+            popName = "";
+    }
 
     // auto-hide: away while the mouse is off the bar (and its menu is shut); touching the edge brings it back
     property bool tucked: false
-    readonly property bool wantTucked: hides && !barHover.hovered && !barMenu.visible
+    readonly property bool wantTucked: hides && !barHover.hovered && !barMenu.visible && popName === ""
     onWantTuckedChanged: {
         if (wantTucked) {
             tuckT.restart();
         } else {
             tuckT.stop();
             tucked = false;
-            shown = away ? 0 : 1;
+            shown = away || moving ? 0 : 1;
         }
     }
     Timer {
@@ -113,7 +148,7 @@ PanelWindow {
         rows: bar.vertical ? -1 : 1
         columns: bar.vertical ? 1 : -1
         // each island reaches `pad` past its widget on both sides, so they need 2 * pad more room between them
-        spacing: bar.each ? AetherBarConfig.islandGap + bar.pad * 2 : 2
+        spacing: bar.each ? AetherBarConfig.islandGap + bar.pad * 2 : bar.hypr ? 16 : 2
         horizontalItemAlignment: Grid.AlignHCenter
         verticalItemAlignment: Grid.AlignVCenter
         Repeater {
@@ -122,6 +157,7 @@ PanelWindow {
                 id: bw
                 required property string modelData
                 wid: modelData
+                visible: !(bar.hypr && item && item.empty === true)    // nothing in it: no double gap
                 screen: bar.modelData
                 barH: bar.h
                 vertical: bar.vertical
@@ -130,7 +166,10 @@ PanelWindow {
                 barEach: bar.each
                 barRadius: bar.pillR
                 barGlass: bar.glassOn
+                pops: bar.popsOn
                 inset: bar.gap + bar.h
+                scale: bar.motion && bar.hovItem === bw ? 1.08 : 1
+                Behavior on scale { NumberAnimation { duration: Tokens.anim.durations.expressiveFastSpatial; easing: Tokens.anim.expressiveFastSpatial } }
                 // its own island, the bar's full thickness (the Notch widget draws its own, in the notch colour)
                 Island {
                     z: -1
@@ -180,36 +219,77 @@ PanelWindow {
                 shadowVerticalOffset: 3
             }
         }
-        // Liquid Glass (windows.json "glass": "liquid", Settings > Appearance): the wallpaper behind the island,
+        // `barGlow`: the outline once more, in the accent and blurred, under the island. It does not move, so it is
+        // drawn once. The bar's window reaches 14 px past the bar: enough for it.
+        Rectangle {
+            z: -2
+            anchors.fill: parent
+            anchors.margins: -2
+            visible: bar.glow && !bar.full
+            radius: parent.radius + 2
+            color: "transparent"
+            border.width: 3
+            border.color: Qt.alpha(AetherStyle.primary, 0.6)
+            layer.enabled: visible
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blur: 0.7
+                blurMax: 16
+            }
+        }
+        // Liquid Glass (windows.json "glass": "liquid", Settings > Appearance) and `frost`: the wallpaper behind the island,
         // lensed and blurred, tinted with the bar colour at the bar's opacity. Drawn over the island's flat fill.
         Loader {
             anchors.fill: parent
             active: isl.glassy
             sourceComponent: LiquidGlass {
+                id: glass
+                Connections {    // the bar slides in from its edge: sample where it lands
+                    target: bar
+                    function onShownChanged() { glass.place(); }
+                }
                 radius: bar.full ? 0 : isl.radius
                 // small islands (one per widget) need a narrower lens edge, or the whole pill is edge
                 bezel: Math.min(10, Math.min(width, height) * 0.32)
-                refraction: 8
-                rim: 0.9
-                source: Wallpapers.current ? "file:///" + Wallpapers.current.split("\\").join("/") : ""
+                refraction: bar.glassBend
+                rim: bar.glassRim
+                blur: bar.glassBlur
+                source: bar.wallSource
                 screenSize: Qt.size(bar.modelData.width, bar.modelData.height)
                 windowOrigin: Qt.point(bar.edge === "right" ? bar.modelData.width - bar.width : 0, 0)
                 // windows.json "barOpacity" has to be the thing you SEE: the glass fades with it, but never so
                 // far that its edge light goes (at 0.4 the glass was there yet looked like a flat fill)
-                opacity: Math.max(0.7, AetherBarConfig.barOpacity)
-                tint: Qt.alpha(AetherStyle.surface, Math.min(0.55, AetherBarConfig.barOpacity * 0.45))
+                opacity: bar.frost ? 1 : Math.max(0.7, AetherBarConfig.barOpacity)
+                tint: bar.glassTint
             }
         }
+    }
+
+    // The hypr look sits the same distance from every edge, like the windows beside it. Something thin (the frame's own
+    // strip) may already hold part of the far edge: that part counts towards the gap. Anything wider is another bar.
+    readonly property real headGap: hypr ? gap : frameT + gap
+    readonly property real tailGap: {
+        if (!hypr)
+            return frameT + gap;
+        const held = vertical ? modelData.height - height : modelData.width - width;
+        return held > 0 && held < gap ? gap - held : gap;
     }
 
     Item {
         id: strip
         readonly property real slide: (1 - bar.shown) * (bar.h + bar.gap + 10)
-        x: !bar.vertical ? bar.frameT + bar.gap : bar.edge === "left" ? bar.gap - slide : bar.width - bar.gap - bar.h + slide
-        y: bar.vertical ? bar.frameT + bar.gap : bar.gap - slide
-        width: bar.vertical ? bar.h : parent.width - (bar.frameT + bar.gap) * 2
-        height: bar.vertical ? parent.height - (bar.frameT + bar.gap) * 2 : bar.h
+        x: !bar.vertical ? bar.headGap : bar.edge === "left" ? bar.gap - slide : bar.width - bar.gap - bar.h + slide
+        y: bar.vertical ? bar.headGap : bar.gap - slide
+        width: bar.vertical ? bar.h : parent.width - bar.headGap - bar.tailGap
+        height: bar.vertical ? parent.height - bar.headGap - bar.tailGap : bar.h
         opacity: bar.shown
+
+        HoverHandler {
+            id: stripHover
+            enabled: bar.popsOn || bar.motion
+            onPointChanged: if (hovered) bar.popLook(point.position)
+            onHoveredChanged: if (!hovered) bar.popLook(null)
+        }
 
         // right-click an empty part of the bar: its menu
         MouseArea {
@@ -226,8 +306,8 @@ PanelWindow {
         Island {
             anchors.fill: parent
             visible: !bar.pills && !bar.minimal
-            color: bar.black ? bar.notchFill : Qt.alpha(AetherStyle.surface, AetherBarConfig.barOpacity)
-            border.width: bar.black || bar.full ? 0 : 1
+            color: bar.black ? bar.notchFill : Qt.alpha(bar.hypr ? bar.hyprFill : AetherStyle.surface, AetherBarConfig.barOpacity)
+            border.width: bar.black || bar.full || (bar.hypr && !bar.frost) ? 0 : 1
         }
         // or a pill behind each zone (islands / notch)
         component ZonePill: Island {
@@ -309,30 +389,168 @@ PanelWindow {
             }
         }
 
+        // `barMotion`: a soft pill under the widget the pointer is on, gliding from one to the next, with a glow at
+        // the pointer inside it. Drawn only while the pointer is on the bar; it moves only when the pointer does.
+        Rectangle {
+            id: hovPill
+            readonly property bool on: bar.motion && bar.hovOn && bar.hovLen > 0
+            x: bar.vertical ? 4 : bar.hovAt - 6
+            y: bar.vertical ? bar.hovAt - 6 : 4
+            width: bar.vertical ? strip.width - 8 : bar.hovLen + 12
+            height: bar.vertical ? bar.hovLen + 12 : strip.height - 8
+            radius: Math.min(width, height) / 2
+            color: Qt.alpha(AetherStyle.textMain, 0.08)
+            opacity: on ? 1 : 0
+            visible: opacity > 0
+            clip: true
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            // it glides only once shown: the first time it appears where the pointer is
+            Behavior on x { enabled: hovPill.visible; NumberAnimation { duration: Tokens.anim.durations.expressiveFastSpatial; easing: Tokens.anim.expressiveFastSpatial } }
+            Behavior on y { enabled: hovPill.visible; NumberAnimation { duration: Tokens.anim.durations.expressiveFastSpatial; easing: Tokens.anim.expressiveFastSpatial } }
+            Behavior on width { enabled: hovPill.visible; NumberAnimation { duration: Tokens.anim.durations.expressiveFastSpatial; easing: Tokens.anim.expressiveFastSpatial } }
+            Behavior on height { enabled: hovPill.visible; NumberAnimation { duration: Tokens.anim.durations.expressiveFastSpatial; easing: Tokens.anim.expressiveFastSpatial } }
+            Shape {
+                readonly property real r: 34
+                x: bar.hovPos.x - hovPill.x - r
+                y: bar.hovPos.y - hovPill.y - r
+                width: r * 2
+                height: r * 2
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillGradient: RadialGradient {
+                        centerX: 34; centerY: 34; centerRadius: 34; focalX: 34; focalY: 34
+                        GradientStop { position: 0; color: Qt.alpha(AetherStyle.primary, 0.28) }
+                        GradientStop { position: 1; color: Qt.alpha(AetherStyle.primary, 0) }
+                    }
+                    PathAngleArc { centerX: 34; centerY: 34; radiusX: 34; radiusY: 34; startAngle: 0; sweepAngle: 360 }
+                }
+            }
+        }
+
         Zone {
             id: startZone
             name: bar.zoneNames[0]
-            x: bar.vertical ? (strip.width - width) / 2 : bar.each ? bar.pad : 4
-            y: bar.vertical ? (bar.each ? bar.pad : 6) : (strip.height - height) / 2
+            x: bar.vertical ? (strip.width - width) / 2 : bar.endPad
+            y: bar.vertical ? bar.endPad : (strip.height - height) / 2
         }
         Zone {
             id: centerZone
             name: bar.zoneNames[1]
-            readonly property real sep: bar.each ? AetherBarConfig.islandGap + bar.pad * 2 : 8
+            readonly property real sep: bar.each ? AetherBarConfig.islandGap + bar.pad * 2 : bar.hypr ? 16 : 8
             x: bar.vertical ? (strip.width - width) / 2 : Math.max(startZone.x + startZone.width + sep, Math.min((strip.width - width) / 2, endZone.x - width - sep))
             y: !bar.vertical ? (strip.height - height) / 2 : Math.max(startZone.y + startZone.height + sep, Math.min((strip.height - height) / 2, endZone.y - height - sep))
         }
         Zone {
             id: endZone
             name: bar.zoneNames[2]
-            x: bar.vertical ? (strip.width - width) / 2 : strip.width - width - (bar.each ? bar.pad : 4)
-            y: bar.vertical ? strip.height - height - (bar.each ? bar.pad : 6) : (strip.height - height) / 2
+            x: bar.vertical ? (strip.width - width) / 2 : strip.width - width - bar.endPad
+            y: bar.vertical ? strip.height - height - bar.endPad : (strip.height - height) / 2
         }
+    }
+
+    // ---- the panel that slides out of the bar (BarPopout.qml) ----
+    // Hovering a widget opens its panel after a moment, moving on to another widget moves the panel there, and leaving
+    // both bar and panel shuts it. A pinned one (a click, or `aetherbar pop`) waits for a click or Escape instead.
+    readonly property bool popsOn: ns === "aether-bar" && (AetherBarConfig.barPopouts || AetherBarConfig.barDash)
+    readonly property bool popPinned: popsOn && AetherBarConfig.popPin !== "" && AetherBarConfig.popScreen === modelData.name
+    property string popName: ""          // the open panel, "" = none
+    property real popAt: 0               // the middle of its widget, along the bar, on the window
+    property string popWant: ""          // what the pointer is over now
+    property real popWantAt: 0
+    readonly property real stripAt: vertical ? strip.y : strip.x
+    readonly property real stripLen: vertical ? strip.height : strip.width
+
+    function popFor(wid) {
+        if (wid === "clock" && AetherBarConfig.barDash)
+            return "dash";
+        if (!AetherBarConfig.barPopouts)
+            return "";
+        return ({ volume: "audio", network: "network", bluetooth: "bluetooth", battery: "battery", powermode: "battery",
+            power: "power", openapps: "windows", cpu: "usage", sysmon: "usage" })[wid] || "";
+    }
+    // every widget with where it is along the strip
+    function popSpots() {
+        const l = [];
+        for (const z of [startZone, centerZone, endZone])
+            for (const c of z.children)
+                if (c.wid !== undefined && c.visible)
+                    l.push({ name: popFor(c.wid), at: vertical ? z.y + c.y : z.x + c.x, len: vertical ? c.height : c.width, item: c });
+        return l;
+    }
+    function popLook(pos) {
+        let want = "";
+        let s = null;
+        if (pos && !barMenu.visible) {
+            const p = vertical ? pos.y : pos.x;
+            s = popSpots().find(c => p >= c.at - 8 && p <= c.at + c.len + 8) || null;
+            const mid = stripLen / 2;
+            hovPos = pos;
+            if (s) {
+                want = s.name;
+                popWantAt = stripAt + s.at + s.len / 2;
+            } else if (AetherBarConfig.barDash && Math.abs(p - mid) < 60) {
+                want = "dash";           // the middle of the bar, whatever is (or is not) there
+                popWantAt = stripAt + mid;
+            }
+        }
+        if (s) {
+            hovAt = s.at;
+            hovLen = s.len;
+        }
+        hovItem = s ? s.item : null;
+        hovOn = s !== null;
+        if (!popsOn)
+            want = "";
+        if (want === popWant)
+            return;
+        popWant = want;
+        if (want !== "" && want !== popName)
+            popDwell.restart();
+        else
+            popDwell.stop();
+    }
+    Timer {
+        id: popDwell
+        interval: bar.popPinned ? 250 : bar.popName !== "" ? 40 : 80
+        onTriggered: {
+            if (bar.popWant === "" || bar.away || barMenu.visible)
+                return;
+            bar.popAt = bar.popWantAt;
+            bar.popName = bar.popWant;
+            if (bar.popPinned)
+                AetherBarConfig.popPin = "";
+        }
+    }
+    Timer {
+        running: bar.popName !== "" && !bar.popPinned && bar.popWant === "" && !(popL.item && (popL.item.hovered || popL.item.busy))
+        interval: 280
+        onTriggered: bar.popName = ""
+    }
+    onPopPinnedChanged: popPinNow()
+    function popPinNow() {
+        if (!popPinned)
+            return;
+        const s = popSpots().find(c => c.name === AetherBarConfig.popPin);
+        popAt = stripAt + (s ? s.at + s.len / 2 : stripLen / 2);
+        popName = AetherBarConfig.popPin;
+    }
+    onPopsOnChanged: if (!popsOn) popName = ""
+    Connections {
+        target: AetherBarConfig
+        function onPopPinChanged() { bar.popPinNow(); }
+        function onPopShut() { bar.popName = ""; }
+    }
+    LazyLoader {
+        id: popL
+        active: bar.popsOn
+        BarPopout { host: bar }
     }
 
     // ---- the bar's own menu (right-click an empty part of it) ----
     PopupWindow {
         id: barMenu
+        onVisibleChanged: if (visible) bar.popName = ""
         property point at: Qt.point(0, 0)
         anchor.window: bar
         anchor.rect.x: !bar.vertical ? Math.max(8, Math.min(at.x - implicitWidth / 2, bar.width - implicitWidth - 8))

@@ -19,6 +19,14 @@ Singleton {
         root.open("helper");
     }
 
+    // a section of the Rice tab to land on ("saves" from >rices); RicePage clears it
+    property string riceSection: ""
+
+    function openRice(section: string): void {
+        root.riceSection = section || "";
+        root.open("rice");
+    }
+
     // the last window is still hiding (400 ms) and being destroyed: opening now put two Settings windows on screen
     property var closingWin: null
     property bool queuedOpen: false

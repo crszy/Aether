@@ -17,6 +17,12 @@ Item {
     readonly property color sub: dark ? Qt.rgba(1, 1, 1, 0.6) : AetherStyle.textSub
     readonly property var apps: {
         const q = search.text.trim().toLowerCase();
+        // ">": Aether's commands, as in every other launcher (>rices, your commands.json)
+        if (q.startsWith(">")) {
+            const logo = "file:///" + Quickshell.shellPath("assets/logo.svg");
+            const own = "aether".startsWith(q.slice(1).trim()) ? [{ name: "Aether Settings", icon: logo, execute: () => WinSettings.ipc("aether", "settings", []) }] : [];
+            return own.concat(UserExt.matching(search.text).map(c => ({ name: c.name, icon: logo, execute: () => UserExt.run(c.name) })));
+        }
         const all = DesktopEntries.applications.values.filter(a => !a.noDisplay);
         const l = q === "" ? all : all.filter(a => (a.name || "").toLowerCase().indexOf(q) >= 0
             || (a.genericName || "").toLowerCase().indexOf(q) >= 0
@@ -121,7 +127,7 @@ Item {
                 IconImage {
                     anchors.horizontalCenter: parent.horizontalCenter
                     implicitSize: 40
-                    source: Quickshell.iconPath(ac.modelData.icon || "application-x-executable", "application-x-executable")
+                    source: String(ac.modelData.icon).startsWith("file:") ? ac.modelData.icon : Quickshell.iconPath(ac.modelData.icon || "application-x-executable", "application-x-executable")
                     asynchronous: true
                 }
                 ATxt {

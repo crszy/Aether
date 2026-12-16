@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import M3Shapes
 import qs.components
 import qs.services
+import qs.modules.lock.faces
 
 Item {
     id: root
@@ -37,6 +38,9 @@ Item {
     readonly property var decel: [0.05, 0.7, 0.1, 1, 1, 1]
     readonly property var accel: [0.3, 0, 0.8, 0.15, 1, 1]
     readonly property bool on: shown && !unlocking
+    // the thin clock below, untouched; any other choice under Settings > Lock > The clock is drawn by LockFaceSlot
+    readonly property bool ownClock: WinSettings.lockFace === "plain" && WinSettings.lockFacePlace === "top"
+        && WinSettings.lockFaceSize === 1 && !WinSettings.lockFaceSeconds && WinSettings.lockFaceDate
 
     onTypedChanged: {
         // Enter hands the text to the check and empties it: keep the shapes while it checks
@@ -96,8 +100,18 @@ Item {
     }
 
     // ---- the clock: big, thin, upper third ----
+    Loader {
+        anchors.fill: parent
+        active: !root.ownClock
+        sourceComponent: LockFaceSlot {
+            on: root.on
+        }
+    }
+
     ColumnLayout {
         id: clock
+
+        visible: root.ownClock
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.17 + (root.on ? 0 : -32)

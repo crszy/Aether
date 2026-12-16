@@ -63,6 +63,11 @@ PanelWindow {
         const q = query.trim().toLowerCase();
         if (!q)
             return [];
+        // ">": Aether's commands, as in every other launcher (>rices, your commands.json)
+        if (q.startsWith(">")) {
+            const own = "aether".startsWith(q.slice(1).trim()) ? builtins.slice(-1) : [];
+            return own.concat(Cae.UserExt.matching(query).map(c => ({ name: c.name, genericName: c.description ?? "", keywords: [], icon: "file:///" + Quickshell.shellPath("assets/logo.svg"), execute: () => Cae.UserExt.run(c.name) }))).slice(0, 18);
+        }
         const score = e => {
             const n = e.name.toLowerCase();
             const s = n.startsWith(q) ? 0 : n.includes(q) ? 1 : (e.genericName ?? "").toLowerCase().includes(q) || (e.keywords ?? []).some(k => k.toLowerCase().includes(q)) ? 2 : 9;

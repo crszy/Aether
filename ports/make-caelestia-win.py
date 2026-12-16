@@ -263,7 +263,7 @@ rep('modules/nexus/Nexus.qml', '''    TapHandler {
         enabled: root.nState.isWindow
         onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
     }''')
-# open Settings on a given page: qs ipc call nexus openPage windows  (Caelestia.exe --settings <page>)
+# open Settings on a given page: qs ipc call nexus openPage windows  (Aether.exe --settings <page>)
 rep('modules/nexus/WindowFactory.qml', '''        FloatingWindow {
             id: win
 ''', '''        FloatingWindow {

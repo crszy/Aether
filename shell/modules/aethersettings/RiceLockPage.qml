@@ -2,6 +2,7 @@
 // each, what it looks like, and the one button that puts it on.
 import QtQuick
 import qs.services as Cae
+import qs.modules.lock.faces
 
 Column {
     id: lock
@@ -30,6 +31,14 @@ Column {
         }
         return out;
     }
+
+    // the clock styles AetherLock can draw (modules/lock/faces)
+    readonly property bool aetherOn: lock.now === "user:AetherLock"
+    readonly property var faces: [
+        { id: "plain", name: "Thin" }, { id: "flip", name: "Flip" }, { id: "vintage", name: "Station" },
+        { id: "vertical", name: "Stacked" }, { id: "mac", name: "Mac" }, { id: "tall", name: "Tall" },
+        { id: "pixel", name: "Dots" }, { id: "cyber", name: "Cyber" }, { id: "terminal", name: "Terminal" }
+    ]
 
     width: parent ? parent.width : 900
     spacing: 16
@@ -112,6 +121,101 @@ Column {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    RiceSect {
+        title: "THE CLOCK"
+        sub: lock.aetherOn ? "How AetherLock draws the time. The colours follow your wallpaper."
+            : "How AetherLock draws the time. Another design is in use now: pick AetherLock above to see these when you lock."
+
+        Grid {
+            id: tiles
+            width: parent.width
+            columns: 3
+            spacing: 8
+
+            Repeater {
+                model: lock.faces
+
+                Rectangle {
+                    id: tile
+                    required property var modelData
+                    readonly property bool on: Cae.WinSettings.lockFace === tile.modelData.id
+                    width: (tiles.width - 2 * tiles.spacing) / 3
+                    height: 150
+                    radius: M3.rM
+                    color: tHover.hovered && !tile.on ? M3.surfaceHigh : M3.surfaceC
+                    border.width: tile.on ? 2 : 0
+                    border.color: M3.primary
+                    Behavior on color { ColorAnimation { duration: 140 } }
+                    HoverHandler { id: tHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: Cae.WinSettings.lockFace = tile.modelData.id }
+
+                    Item {
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        anchors.bottomMargin: 34
+
+                        LockFace {
+                            anchors.centerIn: parent
+                            face: tile.modelData.id
+                            u: 0.5
+                            seconds: false
+                            scale: Math.min(parent.width / Math.max(1, implicitWidth), parent.height / Math.max(1, implicitHeight))
+                        }
+                    }
+                    T {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 10
+                        text: tile.modelData.name
+                        font.pixelSize: 12
+                        font.weight: tile.on ? Font.DemiBold : Font.Normal
+                        color: tile.on ? M3.primary : M3.inkDim
+                    }
+                }
+            }
+        }
+
+        SegRow {
+            label: "Where it sits"
+            desc: "At a side it shrinks to stay clear of the password box."
+            options: [{ value: "top", label: "Top" }, { value: "center", label: "Lower" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }]
+            current: Cae.WinSettings.lockFacePlace
+            onChosen: function(v) { Cae.WinSettings.lockFacePlace = v }
+        }
+        SliderRow {
+            label: "Clock size"
+            desc: "1 is the normal size. It never grows over the password box."
+            from: 0.5; to: 1.6; step: 0.05; decimals: 2
+            value: Number(Cae.WinSettings.lockFaceSize)
+            onCommitted: function(v) { Cae.WinSettings.lockFaceSize = v }
+        }
+        ToggleRow {
+            label: "Show seconds"
+            desc: "Stacked, Mac and Tall stay without them."
+            checked: Cae.WinSettings.lockFaceSeconds === true
+            onToggled: function(v) { Cae.WinSettings.lockFaceSeconds = v }
+        }
+        ToggleRow {
+            label: "Show the date"
+            desc: "The line with the day and month."
+            checked: Cae.WinSettings.lockFaceDate === true
+            onToggled: function(v) { Cae.WinSettings.lockFaceDate = v }
+        }
+        SettingRow {
+            label: "See it full size"
+            desc: "Shows AetherLock over your desktop without locking. Esc closes it."
+            Btn {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Preview"
+                sym: "visibility"
+                variant: "outlined"
+                onClicked: Cae.WinSettings.ipc("lockpreview", "open", ["AetherLock"])
             }
         }
     }

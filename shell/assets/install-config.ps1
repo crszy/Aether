@@ -1,14 +1,14 @@
 # Installs a Quickshell config from a link into ~/.config/quickshell/<name> - how rices are shared on Linux
 # (a git repo you clone into ~/.config/quickshell) - and updates it later without losing your edits.
 # Used by Aether Settings > Quickshell configs.
-#   install-config.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Caelestia.exe>]
-#   install-config.ps1 -Update -Name <folder name> [-Launcher <Caelestia.exe>]
+#   install-config.ps1 -Url <git repo | GitHub page | .zip link> [-Name <folder name>] [-Launcher <Aether.exe>]
+#   install-config.ps1 -Update -Name <folder name> [-Launcher <Aether.exe>]
 #   install-config.ps1 -HyprOnly -Name <folder name>   (only fetch the repo's Hyprland config into .aether\hypr)
 # Getting it: git clone when git is installed; otherwise GitHub repos and .zip links are downloaded with Windows' own
 # curl + tar. The folder holding the shallowest shell.qml is the config (many rice repos keep it in a sub-folder).
 # Two kinds of install, remembered in <config>\.aether\source.json:
 #   "git"      the repo root IS the config: it stays a git clone; update = git pull (your changes kept: --autostash)
-#   "download" anything else: copied in through Caelestia.exe --sync-from, which remembers what it delivered
+#   "download" anything else: copied in through Aether.exe --sync-from, which remembers what it delivered
 #              (.aether\base.tsv); update = fetch again + the same merge as Aether's own config (your edits kept,
 #              both changed -> <file>.aether-new)
 # Prints "OK <name>" or "ERROR <what went wrong>" as its last line.
@@ -130,7 +130,7 @@ function Fetch([string]$Url, [string]$tmp, [bool]$allowGit) {
 
 # copy a fetched folder into ~/.config/quickshell/<name> through the launcher's merge (keeps your edits)
 function Merge-In([string]$from, [string]$name) {
-    if (-not $Launcher -or -not (Test-Path $Launcher)) { Fail "Caelestia.exe not found - start Aether from Caelestia.exe" }
+    if (-not $Launcher -or -not (Test-Path $Launcher)) { Fail "Aether.exe not found - start Aether from Aether.exe" }
     $gitDir = Join-Path $from '.git'
     if (Test-Path $gitDir) { Remove-Item -Recurse -Force $gitDir }   # a sub-folder install is not a clone of its own
     $p = Start-Process -FilePath $Launcher -ArgumentList @('--sync-from', "`"$from`"", $name) -Wait -PassThru -WindowStyle Hidden

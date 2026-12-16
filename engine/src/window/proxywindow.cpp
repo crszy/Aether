@@ -31,6 +31,7 @@
 #include "../core/region.hpp"
 #include "../core/reload.hpp"
 #include "../debug/lint.hpp"
+#include "screen_adapter.hpp"
 #include "windowinterface.hpp"
 
 ProxyWindowBase::ProxyWindowBase(QObject* parent)
@@ -301,6 +302,14 @@ void ProxyWindowBase::releaseHiddenGraphics() {
 	this->window->setPersistentSceneGraph(true);
 	this->window->setPersistentGraphics(true);
 }
+
+void ProxyWindowBase::matchScreenAdapter() {
+	if (this->window->isVisible() || qs::window::adapterMatchesScreen(this->window)) return;
+
+	// Qt only looks at the device choice when it creates the window's renderer.
+	this->releaseHiddenGraphics();
+	qs::window::useScreenAdapter(this->window);
+}
 #endif
 
 QQuickWindow* ProxyWindowBase::backingWindow() const { return this->window; }
@@ -327,6 +336,9 @@ void ProxyWindowBase::setVisibleDirect(bool visible) {
 			if (visible == this->isVisibleDirect()) return;
 			this->createWindow();
 			this->polishItems();
+#ifdef _WIN32
+			this->matchScreenAdapter();
+#endif
 			this->window->setVisible(true);
 			this->bBackerVisibility = true;
 		} else {
@@ -341,6 +353,9 @@ void ProxyWindowBase::setVisibleDirect(bool visible) {
 
 		if (this->window != nullptr) {
 			if (visible) this->polishItems();
+#ifdef _WIN32
+			if (visible) this->matchScreenAdapter();
+#endif
 			this->window->setVisible(visible);
 			this->bBackerVisibility = visible;
 		}

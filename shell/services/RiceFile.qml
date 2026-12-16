@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 //
 // Written to be edited by hand - or by an AI - and shared like a Hyprland conf or a YASB config: one line per
 // option, `key = value`, and a line starting with # is a comment. Save the file and the desktop changes at once;
-// the Settings > Rice page (and `Caelestia.exe --settings`) edits the same file.
+// the Settings > Rice page (and `Aether.exe --settings`) edits the same file.
 //
 // The prefixes say where a key belongs, so nobody has to know which of the ~15 config files holds what:
 //   bar.*  dock.*  dash.*       the Aether bar / dock / dashboard   (aether-bar.json)

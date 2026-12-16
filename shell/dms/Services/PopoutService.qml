@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.dms.Common
 import qs.dms.Services
+import qs.services as Cae
 
 Singleton {
     id: root
@@ -767,7 +768,7 @@ Singleton {
     property bool _dankLauncherV2EdgeHoverManaged: false
 
     function _setDankLauncherV2TriggerUsesOverlayLayer(value) {
-        _dankLauncherV2TriggerUsesOverlayLayer = value === true;
+        _dankLauncherV2TriggerUsesOverlayLayer = value === true || Cae.Hypr.fullscreenUp; // Aether: over a game, or it opens behind it
         // Disable edge-hover by default on every open/toggle path unless explicitly enabled.
         _setDankLauncherV2EdgeHoverManaged(false);
         if (dankLauncherV2Modal)

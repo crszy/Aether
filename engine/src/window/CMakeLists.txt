@@ -4,6 +4,7 @@ qt_add_library(quickshell-window STATIC
 	panelinterface.cpp
 	floatingwindow.cpp
 	popupwindow.cpp
+	screen_adapter.cpp
 )
 
 qt_add_qml_module(quickshell-window
@@ -21,6 +22,10 @@ add_library(quickshell-window-init OBJECT init.cpp)
 target_link_libraries(quickshell-window PRIVATE
 	Qt::Core Qt::Gui Qt::Quick Qt6::QuickPrivate
 )
+
+if (WIN32)
+	target_link_libraries(quickshell-window PRIVATE dxgi)
+endif()
 
 qs_add_link_dependencies(quickshell-window quickshell-debug)
 

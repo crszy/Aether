@@ -153,7 +153,7 @@ PageScroll {
     }
     ActionRow {
         label: "Add one by hand"
-        desc: "Put its folder (with a shell.qml) in ~/.config/quickshell, then press Run. Copy aether to a new name to make your own Aether. Running another config stops Aether; run Caelestia.exe to come back"
+        desc: "Put its folder (with a shell.qml) in ~/.config/quickshell, then press Run. Copy aether to a new name to make your own Aether. Running another config stops Aether; run Aether.exe to come back"
         Btn {
             variant: "text"
             sym: "folder_open"

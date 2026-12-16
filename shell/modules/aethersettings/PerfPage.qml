@@ -567,6 +567,6 @@ PageScroll {
         wrapMode: Text.WordWrap
         font.pixelSize: 12
         color: M3.inkDim
-        text: "The desktop restarts on Lite and this window closes with it. Lite's taskbar has an Aether button that starts this shell again (from a terminal: Caelestia.exe --config aether)."
+        text: "The desktop restarts on Lite and this window closes with it. Lite's taskbar has an Aether button that starts this shell again (from a terminal: Aether.exe --config aether)."
     }
 }

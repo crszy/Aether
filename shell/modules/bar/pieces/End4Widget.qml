@@ -1,6 +1,5 @@
-// Mix & match bar piece: an end-4 bar widget that works in a vertical bar ("end4:<Widget>" in bar.json
-// entries), drawn in end-4's own pill group. Only widgets end-4 itself uses in its vertical bar are listed;
-// its other bar widgets are horizontal-only.
+// Mix & match bar piece: an end-4 bar widget ("end4:<Widget>"), drawn in end-4's own pill group. Listed are the
+// widgets end-4 has for both a side bar and a top bar; `vertical` picks which of the two files is used.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -12,8 +11,8 @@ E4Bar.BarGroup {
     property ShellScreen screen
     property string widgetId: ""
 
-    // name in bar.json -> file under end4/modules/ii, and whether it has a "vertical" switch
-    readonly property var widgets: ({
+    // name -> file under end4/modules/ii, and whether it has a "vertical" switch
+    readonly property var widgets: vertical ? ({
         Workspaces: ["bar/Workspaces", true],
         SysTray: ["bar/SysTray", true],
         HyprlandXkbIndicator: ["bar/HyprlandXkbIndicator", true],
@@ -22,6 +21,15 @@ E4Bar.BarGroup {
         Media: ["verticalBar/VerticalMedia", false],
         Clock: ["verticalBar/VerticalClockWidget", false],
         BatteryIndicator: ["verticalBar/BatteryIndicator", false]
+    }) : ({
+        Workspaces: ["bar/Workspaces", true],
+        SysTray: ["bar/SysTray", true],
+        HyprlandXkbIndicator: ["bar/HyprlandXkbIndicator", true],
+        LeftSidebarButton: ["bar/LeftSidebarButton", false],
+        Resources: ["bar/Resources", false],
+        Media: ["bar/Media", false],
+        Clock: ["bar/ClockWidget", false],
+        BatteryIndicator: ["bar/BatteryIndicator", false]
     })
     readonly property var entry: widgets[widgetId] ?? null
 
@@ -32,7 +40,7 @@ E4Bar.BarGroup {
     // "vertical" is handed over at creation, so the widget never lays itself out horizontally first
     onEntryChanged: {
         if (entry)
-            widget.setSource(Qt.resolvedUrl(`../../../end4/modules/ii/${entry[0]}.qml`), entry[1] ? { vertical: true } : {});
+            widget.setSource(Qt.resolvedUrl(`../../../end4/modules/ii/${entry[0]}.qml`), entry[1] ? { vertical: root.vertical } : {});
         else
             widget.source = "";
     }
@@ -40,6 +48,6 @@ E4Bar.BarGroup {
     Loader {
         id: widget
 
-        Layout.alignment: Qt.AlignHCenter
+        Layout.alignment: Qt.AlignCenter
     }
 }

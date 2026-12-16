@@ -306,12 +306,12 @@ function Invoke-Reload {
     }
     if ($hyprctl) { & $hyprctl reload *> $null }
     $qsw = Get-Process qsw -ErrorAction SilentlyContinue | Where-Object Path | Select-Object -First 1
-    $launcher = if ($qsw) { Join-Path (Split-Path (Split-Path $qsw.Path)) 'Caelestia.exe' }
+    $launcher = if ($qsw) { Join-Path (Split-Path (Split-Path $qsw.Path)) 'Aether.exe' }
     if ($launcher -and (Test-Path $launcher)) {
         # through WMI: the shell must not belong to this console (it would end with it)
         Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$launcher`" --restart"; CurrentDirectory = (Split-Path $launcher) } | Out-Null
         'restarting the shell...'
-    } else { 'restart the shell to see everything (Settings > reload, or Caelestia.exe --restart)' }
+    } else { 'restart the shell to see everything (Settings > reload, or Aether.exe --restart)' }
 }
 
 function Get-Active { Read-JsonObject $ActiveFile }

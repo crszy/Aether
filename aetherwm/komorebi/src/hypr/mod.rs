@@ -266,6 +266,11 @@ mod tests {
         assert!(is_game("UnrealWindow", "C:/x.exe"));
         assert!(!is_game("Chrome_WidgetWin_1", "C:/Program Files/Discord/Discord.exe"));
         assert!(!is_game("Qt5QWindowIcon", r"C:\Program Files (x86)\Battle.net\Battle.net.exe"));
+        // an SDL game is one, Steam's own window (the same class) is not; nor are launchers in a game folder
+        assert!(is_game("SDL_app", r"D:\Games\thing\thing.exe"));
+        assert!(!is_game("SDL_app", r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe"));
+        assert!(!is_game("UnrealWindow", r"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
+        assert!(!is_game("Any", r"D:\SteamLibrary\steamapps\common\wallpaper_engine\bin\ui32.exe"));
     }
 
     #[test]
@@ -722,6 +727,24 @@ pub fn is_splash(hwnd: isize) -> bool {
 
 /// A game window (engine window class, or an exe in a game library folder): AetherWM never tiles these.
 pub fn is_game(class: &str, path: &str) -> bool {
+    let p = path.to_ascii_lowercase().replace('/', "\\");
+    let exe = p.rsplit('\\').next().unwrap_or("");
+    // Launchers and apps that look like a game but are not one: Steam's own window is an SDL_app, Epic's and
+    // Riot's launchers sit in the same folder as their games. Taken for a game, an open Steam window kept game
+    // mode on for good: no animations, no gaps (2026-12-14).
+    const NOT_GAMES: [&str; 8] = [
+        "steam.exe",
+        "steamwebhelper.exe",
+        "epicgameslauncher.exe",
+        "epicwebhelper.exe",
+        "riotclientservices.exe",
+        "riotclientux.exe",
+        "riotclientuxrender.exe",
+        "riot client.exe",
+    ];
+    if NOT_GAMES.contains(&exe) || p.contains("\\steamapps\\common\\wallpaper_engine\\") {
+        return false;
+    }
     const CLASSES: [&str; 8] = [
         "TankWindowClass",   // Blizzard (Overwatch, Diablo, WoW)
         "UnrealWindow",      // Unreal Engine (Fortnite, Valorant, ...)
@@ -735,7 +758,6 @@ pub fn is_game(class: &str, path: &str) -> bool {
     if CLASSES.contains(&class) {
         return true;
     }
-    let p = path.to_ascii_lowercase().replace('/', "\\");
     const FOLDERS: [&str; 7] = [
         "\\steamapps\\common\\",
         "\\epic games\\",
@@ -749,7 +771,6 @@ pub fn is_game(class: &str, path: &str) -> bool {
         return true;
     }
     const EXES: [&str; 2] = ["robloxplayerbeta.exe", "minecraft.exe"];
-    let exe = p.rsplit('\\').next().unwrap_or("");
     EXES.contains(&exe)
 }
 

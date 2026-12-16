@@ -20,7 +20,7 @@ PageBase {
     title: Tr.tr("Windows")
 
     readonly property string pkg: WinSettings.packageDir
-    readonly property string launcher: pkg ? `${pkg}/Caelestia.exe` : ""
+    readonly property string launcher: pkg ? `${pkg}/Aether.exe` : ""
     readonly property string qsExe: pkg ? `${pkg}/qs/qs.exe` : ""
     readonly property string localAppData: (Quickshell.env("LOCALAPPDATA") || "").replace(/\\/g, "/")
     readonly property list<MenuItem> backdropItems: [
@@ -51,7 +51,7 @@ PageBase {
     }
 
     // (PageBase's children go into its scroll area, which only takes Items - helpers live in properties)
-    // ---- start with Windows: a Run entry that starts Caelestia.exe ----
+    // ---- start with Windows: a Run entry that starts Aether.exe ----
     readonly property Process runQuery: Process {
         running: true
         command: ["reg.exe", "query", root.runKey, "/v", "Caelestia"]
@@ -137,7 +137,7 @@ PageBase {
             first: true
             last: true
             text: Tr.tr("Start Caelestia when you sign in")
-            subtext: root.launcher ? root.win(root.launcher) : Tr.tr("Start Caelestia with Caelestia.exe to use this")
+            subtext: root.launcher ? root.win(root.launcher) : Tr.tr("Start Caelestia with Aether.exe to use this")
             enabled: root.launcher.length > 0
             checked: root.startsWithWindows
             onToggled: root.runSet.exec(checked
@@ -417,7 +417,7 @@ PageBase {
             last: true
             icon: "power_settings_new"
             text: Tr.tr("Quit Caelestia")
-            subtext: Tr.tr("Start it again from Caelestia.exe or the Start menu")
+            subtext: Tr.tr("Start it again from Aether.exe or the Start menu")
             disabled: root.launcher.length === 0
             onClicked: Quickshell.execDetached([root.launcher, "--stop"])
         }

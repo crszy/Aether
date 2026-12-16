@@ -19,7 +19,7 @@ var shells = [
 ];
 
 var pieces = {
-    bar: { name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", from: ["aether", "caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp", "dss"],
+    bar: { name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", user: "bars", from: ["aether", "caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp", "dss"],
         options: [{ shell: "caelestia", file: "windows.json", include: "^barPieces$", title: "Widgets from the other shells", multiChoices: { barPieces: Pieces.barWidgets } },
             { shell: "caelestia", file: "bar.json" }, { shell: "caelestia", file: "taskbar.json", title: "Caelestia · running apps" }, { shell: "noctalia", section: "bar" }] },
     // every option the bar files hold, generated: its own tab so it is one click away instead of 7000 px down
@@ -39,7 +39,7 @@ var pieces = {
     osd: { name: "OSD", icon: "tune", desc: "The volume and brightness pop-up", mix: "mixOsd", user: "osd", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
         options: [{ shell: "caelestia", file: "osd.json" }, { shell: "noctalia", section: "osd" }] },
     lock: { name: "Lock screen", icon: "lock", desc: "What locking shows, and its features", mix: "mixLock", user: "lock", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku"],
-        options: [{ shell: "caelestia", file: "lock.json" }, { shell: "caelestia", file: "windows.json", include: "^lock", title: "Pieces from other shells, live monitors, blur, style", choices: { lockClock: Pieces.lockPieces, lockMedia: Pieces.lockPieces, lockWallpaper: Pieces.lockWallpaper } }, { shell: "noctalia", section: "general", include: "lock", title: "Noctalia · lock screen" }] },
+        options: [{ shell: "caelestia", file: "lock.json" }, { shell: "caelestia", file: "windows.json", include: "^lock", title: "Pieces from other shells, live monitors, blur, style", choices: { lockClock: Pieces.lockPieces, lockFace: Pieces.lockFaces, lockFacePlace: Pieces.lockFacePlaces, lockMedia: Pieces.lockPieces, lockWallpaper: Pieces.lockWallpaper } }, { shell: "noctalia", section: "general", include: "lock", title: "Noctalia · lock screen" }] },
     launcher: { name: "Launcher", icon: "apps", desc: "What the launcher key opens", mix: "mixLauncher", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
         options: [{ shell: "caelestia", file: "launcher.json" }, { shell: "noctalia", section: "appLauncher" }] },
     control: { name: "Control centre", icon: "toggle_on", desc: "Quick toggles and sliders",
@@ -65,7 +65,7 @@ var pieces = {
 var groups = [
     { id: "home", name: "Home", icon: "home", tabs: [{ id: "home", name: "Home", icon: "home", page: "home" }] },
     // one plain-text file for the whole look, the way a Hyprland conf or a YASB config works: edit, save, live
-    { id: "rice", name: "Rice", icon: "palette", tabs: [{ id: "rice", name: "Rice file", icon: "description", page: "rice" }] },
+    { id: "rice", name: "Rice", icon: "palette", tabs: [{ id: "rice", name: "Rice file", icon: "description", page: "rice", words: "save restore backup saved rices look" }] },
     // type what you want (or >aether <words> in a launcher): live preview, undo, export for an AI, import packs
     { id: "helper", name: "Helper", icon: "support_agent", tabs: [{ id: "helper", name: "Helper", icon: "support_agent", page: "helper" }] },
     { id: "shells", name: "Shells", icon: "auto_awesome", tabs: [{ id: "looks", name: "Looks", icon: "palette", page: "looks" }, { id: "mix", name: "Mix & match", icon: "join_inner", page: "mix" }] },

@@ -12,7 +12,8 @@ Variants {
     model: Screens.screens
 
     AetherBarWindow {
-        edge: AetherBarConfig.position
+        edge: AetherBarConfig.edgeNow
+        moving: AetherBarConfig.moving
         look: AetherBarConfig.style
         thick: AetherBarConfig.barHeight
         barGap: AetherBarConfig.gap

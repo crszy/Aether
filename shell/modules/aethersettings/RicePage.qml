@@ -17,7 +17,7 @@ Item {
 
     property var win: null                                   // the settings window (it owns the full-screen morph)
     readonly property bool studio: page.win ? page.win.studio === true : false
-    // Which section the rail has picked: "" is the whole page, "preview" / "wall" / "bardock" / "lockpage" / "recipes"
+    // Which section the rail has picked: "" is the whole page, "preview" / "wall" / "bardock" / "lockpage" / "recipes" / "saves"
     // the one block about it, "all" the option wall, and a part id just that part.
     property string section: ""
     // the option wall opens showing everything: a page of closed headers told nobody what the shell can do. The
@@ -91,6 +91,7 @@ Item {
                 { key: "dash", name: "Dashboard", icon: "space_dashboard" },
                 { key: "lockpage", name: "Lock screen", icon: "lock" },
                 { key: "keys", name: "Keyboard", icon: "keyboard" },
+                { key: "saves", name: "Saved rices", icon: "bookmarks" },
                 { key: "recipes", name: "Recipes", icon: "auto_awesome" }
             ];
             // Simple mode (Prefs.expert off, the default) stops here: the pages above cover what a new ricer
@@ -305,7 +306,7 @@ Item {
     readonly property string headTitle: {
         const map = { "": "Overview", all: "All options", preview: "How it looks", wall: "Wallpaper",
                       bardock: "Bar and dock", dash: "Dashboard", lockpage: "Lock screen", keys: "Keyboard",
-                      recipes: "Recipes" };
+                      recipes: "Recipes", saves: "Saved rices" };
         if (map[tab.section] !== undefined)
             return map[tab.section];
         for (const p of page.gallery)
@@ -325,6 +326,7 @@ Item {
         case "lockpage": return "Which design draws the lock screen, what it shows, and its picture.";
         case "keys": return "Your own keyboard shortcuts: press the keys, pick what they open.";
         case "recipes": return "Whole looks in one click - each one writes the lines it needs.";
+        case "saves": return "Keep this look under a name, and put it back whenever you want.";
         }
         for (const p of page.gallery)
             if (p.id === tab.section)
@@ -335,7 +337,7 @@ Item {
     readonly property bool wallShown: page.query !== "" || tab.section === "all"
         || (tab.section !== "" && tab.section !== "preview" && tab.section !== "wall"
             && tab.section !== "bardock" && tab.section !== "dash" && tab.section !== "lockpage"
-            && tab.section !== "keys" && tab.section !== "recipes")
+            && tab.section !== "keys" && tab.section !== "recipes" && tab.section !== "saves")
     property var partMap: ({})        // part id -> its block, so a jump chip can scroll to it
     function regPart(id: string, it: var): void {
         if (!page.partMap[id])
@@ -1546,6 +1548,10 @@ Item {
         visible: tab.section === "keys"
         width: parent.width
     }
+    RiceSavesPage {
+        visible: tab.section === "saves"
+        width: parent.width
+    }
 
     // ═══════════════════════════════════════════════════════════ wallpaper
     T {
@@ -2100,6 +2106,18 @@ Item {
         page.loadApps();
         if (page.win && page.win.riceKey)
             page.revealKey(page.win.riceKey);
+        page.takeSection();
+    }
+    // >rices: straight to the saved rices
+    function takeSection(): void {
+        if (AetherSettings.riceSection === "")
+            return;
+        tab.goSection(AetherSettings.riceSection);
+        AetherSettings.riceSection = "";
+    }
+    Connections {
+        target: AetherSettings
+        function onRiceSectionChanged(): void { page.takeSection(); }
     }
 
     // the desktop files load a moment after the shell starts: read them again until they are there

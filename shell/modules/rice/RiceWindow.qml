@@ -13,6 +13,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 import Quickshell.Windows as Win
+import qs.modules.aetherbar
 import Caelestia.Config
 import Caelestia.Multimedia
 import qs.components
@@ -59,7 +60,7 @@ FloatingWindow {
     // the pieces. mix = the WinSettings choice; from = which shells can draw it; options = config sources
     readonly property var tabs: [
         { id: "overview", name: "Overview", icon: "dashboard", desc: "Your rice at a glance" },
-        { id: "bar", name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp", "dss"],
+        { id: "bar", name: "Bar", icon: "toolbar", desc: "The bar along the screen edge", mix: "mixBar", user: "bars", from: ["aether", "caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "debian", "serp", "dss"],
           options: [{ shell: "caelestia", file: "windows.json", include: "^barPieces$", title: "Widgets from the other shells (in the end-4, Noctalia, DMS and Zenith bars)", multiChoices: { barPieces: Pieces.barWidgets } },
               { shell: "caelestia", file: "bar.json" }, { shell: "caelestia", file: "taskbar.json", title: "Caelestia · running apps" }, { shell: "noctalia", section: "bar" }] },
         { id: "notifs", name: "Notifications", icon: "notifications", desc: "Pop-ups and history", mix: "mixNotifs", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
@@ -69,7 +70,7 @@ FloatingWindow {
         { id: "launcher", name: "Launcher", icon: "apps", desc: "What the launcher key opens", mix: "mixLauncher", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku", "serp", "dss"],
           options: [{ shell: "caelestia", file: "launcher.json" }, { shell: "noctalia", section: "appLauncher" }] },
         { id: "lock", name: "Lock screen", icon: "lock", desc: "What locking shows - and its features", mix: "mixLock", user: "lock", from: ["caelestia", "noctalia", "zenith", "dms", "end4", "ryoku"],
-          options: [{ shell: "caelestia", file: "lock.json" }, { shell: "caelestia", file: "windows.json", include: "^lock", title: "Caelestia · pieces from other shells, live monitors, blur, style", choices: { lockClock: Pieces.lockPieces, lockMedia: Pieces.lockPieces, lockWallpaper: Pieces.lockWallpaper } }, { shell: "noctalia", section: "general", include: "lock", title: "Noctalia · lock screen" }] },
+          options: [{ shell: "caelestia", file: "lock.json" }, { shell: "caelestia", file: "windows.json", include: "^lock", title: "Caelestia · pieces from other shells, live monitors, blur, style", choices: { lockClock: Pieces.lockPieces, lockFace: Pieces.lockFaces, lockFacePlace: Pieces.lockFacePlaces, lockMedia: Pieces.lockPieces, lockWallpaper: Pieces.lockWallpaper } }, { shell: "noctalia", section: "general", include: "lock", title: "Noctalia · lock screen" }] },
         { id: "wallpaper", name: "Wallpaper & desktop", icon: "wallpaper", desc: "Wallpaper, desktop clock", mix: "mixWallpaper", from: ["caelestia", "noctalia", "dms", "end4", "ryoku", "serp"],
           options: [{ shell: "caelestia", file: "background.json" }, { shell: "noctalia", section: "wallpaper" }] },
         { id: "dock", name: "Dock", icon: "dock_to_bottom", desc: "A dock of your apps", mix: "mixDock", from: ["noctalia", "dms", "end4", "ryoku", "serp", "dss"],
@@ -110,6 +111,7 @@ FloatingWindow {
         { kind: "mods", title: "Mods", icon: "extension", how: "toggle" },
         { kind: "panels", title: "Panels", icon: "web_asset", how: "open" },
         { kind: "lock", title: "Lock screens", icon: "lock", how: "use", key: "mixLock" },
+        { kind: "bars", title: "Whole bars", icon: "toolbar", how: "use", key: "mixBar" },
         { kind: "osd", title: "Volume / brightness pop-ups", icon: "tune", how: "use", key: "mixOsd" },
         { kind: "skins", title: "Skins (themes for this window)", icon: "palette", how: "skin" }
     ]
@@ -141,7 +143,7 @@ FloatingWindow {
     }
     // which bar takes your widgets: Caelestia's (bar.json entries), Ryoku's (the strip Aether lays over it) or the
     // end-4 / Noctalia / DMS / Zenith bars (barPieces)
-    readonly property string pieceBar: WinSettings.mixBar === "caelestia" ? "caelestia" : WinSettings.mixBar === "ryoku" ? "ryoku" : "other"
+    readonly property string pieceBar: WinSettings.mixBar === "aether" ? "aether" : WinSettings.mixBar === "caelestia" ? "caelestia" : WinSettings.mixBar === "ryoku" ? "ryoku" : "other"
     function barEntryIndex(id: string): int {
         const v = GlobalConfig.bar.entries.values;
         for (let i = 0; i < v.length; i++)
@@ -152,6 +154,8 @@ FloatingWindow {
     function onBar(name: string): bool {
         piecesTick;
         const id = `user:${name}`;
+        if (pieceBar === "aether")
+            return AetherBarConfig.hasAny(id);
         if (pieceBar === "caelestia") {
             const i = barEntryIndex(id);
             return i >= 0 && GlobalConfig.bar.entries.values[i].enabled;
@@ -160,7 +164,13 @@ FloatingWindow {
     }
     function setOnBar(name: string, on: bool): void {
         const id = `user:${name}`;
-        if (pieceBar === "caelestia") {
+        if (pieceBar === "aether") {
+            for (const z of ["start", "center", "end", "railStart", "railItems", "railEnd"])
+                if (!on && AetherBarConfig.zone(z).indexOf(id) >= 0)
+                    AetherBarConfig.setZone(z, AetherBarConfig.zone(z).filter(x => x !== id));
+            if (on && !AetherBarConfig.hasAny(id))
+                AetherBarConfig.addWidget(id, "end");
+        } else if (pieceBar === "caelestia") {
             const i = barEntryIndex(id);
             if (i >= 0)
                 GlobalConfig.bar.entries.at(i).enabled = on;
@@ -174,7 +184,7 @@ FloatingWindow {
         piecesTick++;
     }
     readonly property var ryokuEdges: ["top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left"]
-    // ---- Quickshell configs: ~/.config/quickshell/<name>/shell.qml, like Linux (Caelestia.exe makes aether + ryoku)
+    // ---- Quickshell configs: ~/.config/quickshell/<name>/shell.qml, like Linux (Aether.exe makes aether + ryoku)
     readonly property string qsConfigDir: `${Paths.home}/.config/quickshell`
     property int configsTick: 0   // bump to list the folder again
     readonly property var qsConfigs: {
@@ -528,7 +538,7 @@ FloatingWindow {
     }
 
     // ---- start with Windows (the same Run entry as Settings > Windows)
-    readonly property string launcher: WinSettings.packageDir ? `${WinSettings.packageDir}/Caelestia.exe` : ""
+    readonly property string launcher: WinSettings.packageDir ? `${WinSettings.packageDir}/Aether.exe` : ""
     readonly property string runKey: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
     property bool startsWithWindows: false
     Process {
@@ -1448,7 +1458,7 @@ FloatingWindow {
                                 }
                                 property bool confirmReset: false
 
-                                FileView {   // the last update's report (Caelestia.exe merge)
+                                FileView {   // the last update's report (Aether.exe merge)
                                     // git clones have none (git pull is their update); configsTick re-checks
                                     path: { win.configsTick; const p = `${win.qsConfigDir}/${cfgRow.modelData}/.aether/last-update.txt`; return Win.FsUtils.classify(p) === "file" ? p : ""; }
                                     watchChanges: true
@@ -1594,7 +1604,7 @@ FloatingWindow {
                         visible: win.tab === "configs"
                         Layout.fillWidth: true
                         Layout.topMargin: 8
-                        text: "Edits reload live. Updates never overwrite them: files you didn't touch get the new version, files you changed stay yours, and when both changed, the new version lands next to yours as <file>.aether-new. Running another config stops Aether; run Caelestia.exe to come back."
+                        text: "Edits reload live. Updates never overwrite them: files you didn't touch get the new version, files you changed stay yours, and when both changed, the new version lands next to yours as <file>.aether-new. Running another config stops Aether; run Aether.exe to come back."
                         color: win.fgSub
                         font: Tokens.font.label.medium
                         wrapMode: Text.WordWrap
@@ -2057,7 +2067,7 @@ FloatingWindow {
                             PanelRow {
                                 first: true
                                 label: "Start with Windows"
-                                hint: win.launcher ? "Aether starts when you sign in" : "Start Aether from Caelestia.exe to use this"
+                                hint: win.launcher ? "Aether starts when you sign in" : "Start Aether from Aether.exe to use this"
                                 GlassSwitch {
                                     checked: win.startsWithWindows
                                     onToggled: v => win.setStartup(v)
@@ -2495,7 +2505,7 @@ FloatingWindow {
         Repeater {
             // the shells, Off, then your own files for this piece (user/lock, user/osd)
             model: sp.tabData?.mix ? (sp.tabData.choices ?? win.shells.concat([{ id: "off", name: "Off", colour: "#8a8f98", ported: true, blurb: "Not shown" }])
-                .concat((sp.tabData.user === "lock" ? UserExt.lockNames : sp.tabData.user === "osd" ? UserExt.osdNames : [])
+                .concat((sp.tabData.user === "lock" ? UserExt.lockNames : sp.tabData.user === "osd" ? UserExt.osdNames : sp.tabData.user === "bars" ? UserExt.barNames : [])
                     .map(n => ({ id: `user:${n}`, name: n, colour: "#D0BCFF", ported: true, yours: true, blurb: `Yours · user/${sp.tabData.user}/${n}.qml` })))) : []
 
             Rectangle {
@@ -2602,7 +2612,7 @@ FloatingWindow {
         }
         PanelRow {
             label: "Start with Windows"
-            hint: win.launcher ? "Aether starts when you sign in" : "Start Aether from Caelestia.exe to use this"
+            hint: win.launcher ? "Aether starts when you sign in" : "Start Aether from Aether.exe to use this"
             GlassSwitch {
                 checked: win.startsWithWindows
                 onToggled: v => win.setStartup(v)

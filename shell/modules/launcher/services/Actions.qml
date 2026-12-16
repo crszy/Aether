@@ -47,6 +47,33 @@ Searcher {
         Action {}
     }
 
+    // Aether: one action per saved rice. Not in `list`: they only show after >rices
+    Variants {
+        id: riceVariants
+
+        model: UserExt.riceLoads.map(c => ({ name: c.name, description: c.description, icon: c.icon, command: ["user-command", c.name] }))
+
+        Action {}
+    }
+
+    // >rices save <name>: the name is whatever is typed by the time you press Enter
+    Action {
+        id: riceSaveAction
+
+        modelData: ({ name: "Save this rice", description: "Keep the look you have now under the name you typed", icon: "bookmark_add", command: ["rice-save"] })
+    }
+
+    function isRices(search: string): bool {
+        return /^\s*rices?(\s|$)/i.test(transformSearch(search));
+    }
+    function ricesFor(search: string): var {
+        const typed = `>${transformSearch(search)}`;
+        if (/^>\s*rices?\s+save\s+\S/i.test(typed))
+            return [riceSaveAction];
+        const pool = [...userVariants.instances, ...riceVariants.instances];
+        return UserExt.matching(typed).map(c => pool.find(a => a.modelData.name === c.name)).filter(a => !!a);
+    }
+
     // Aether: >aether opens Aether Settings (every shell in one window); always offered
     Action {
         id: aetherAction
@@ -72,6 +99,10 @@ Searcher {
             } else if (command[0] === "user-command" && command.length > 1) {
                 list.screenState.launcher = false;
                 UserExt.run(command[1]);
+            } else if (command[0] === "rice-save") {
+                const name = list.search.text.slice(GlobalConfig.launcher.actionPrefix.length).replace(/^\s*rices?\s+save\s+/i, "").trim();
+                list.screenState.launcher = false;
+                UserExt.run(`rices save ${name}`);
             } else if (command[0] === "aether-settings") {
                 list.screenState.launcher = false;
                 const t = list.search.text.replace(/^\S*aether\S*\s*/i, "").trim(); // >aether <words> asks the Helper

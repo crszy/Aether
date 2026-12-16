@@ -99,7 +99,7 @@ namespace AetherSetup
             splash.NoUpdateCheck = noCheck;
             Application.Run(splash);
             if (splash.Fallback)
-                Application.Run(new SetupForm());
+                Application.Run(new SetupForm(splash.Why));
 #endif
         }
     }
@@ -738,6 +738,7 @@ namespace AetherSetup
     partial class SplashForm : AtlasWindow
     {
         public bool Fallback;
+        public string Why;        // why the plain setup is used instead of the setup window
         public bool NoUpdateCheck; // --no-update-check: this setup was handed over to, so it is the newest
         public string Error;      // update mode: why it failed (null = it worked)
         readonly string updateDir; // update mode: the install to replace (no setup window)
@@ -848,6 +849,35 @@ namespace AetherSetup
             catch (Exception) { return false; }
         }
 
+        // Install, and when it fails: say why and offer another go. Never the plain setup - the choices are made already
+        void Carry(string plan)
+        {
+            string target = null;
+            while (true)
+            {
+                try
+                {
+                    target = PlanTarget(plan);
+                    Install(plan);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Paths.Log("install: " + ex);
+                    bool again = temp != null && File.Exists(plan); // the unpacked files are still here
+                    DialogResult r = MessageBox.Show("Aether could not be installed:\n" + ex.Message +
+                        (again ? "\n\nClose what is using it and press Retry." : "\n\nRun AetherSetup.exe again to repair it."),
+                        "Aether Setup", again ? MessageBoxButtons.RetryCancel : MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    if (again && r == DialogResult.Retry)
+                        continue;
+                    // the Aether that was there was stopped for this: bring it back
+                    if (target != null && Paths.IsAetherInstall(target))
+                        try { Process.Start(new ProcessStartInfo(Paths.Launcher(target)) { WorkingDirectory = target, UseShellExecute = false }); } catch (Exception) { }
+                    return;
+                }
+            }
+        }
+
         void Work()
         {
             try
@@ -899,26 +929,42 @@ namespace AetherSetup
                 psi.EnvironmentVariables["QML_IMPORT_PATH"] = Path.Combine(qsDir, "qml_modules") + ";" + Path.Combine(qsDir, "shims") + ";" + Path.Combine(temp, "caelestia", "qml") + ";" + Path.Combine(qsDir, "qml");
                 psi.EnvironmentVariables["QT_PLUGIN_PATH"] = Path.Combine(qsDir, "plugins");
                 psi.EnvironmentVariables["AETHER_SRC"] = temp;
-                Process p = Process.Start(psi);
-                DateTime started = DateTime.Now;
-                Thread.Sleep(1500);
-                BeginInvoke((MethodInvoker)delegate { Fold(null); }); // folds away; the setup window takes over
-                p.WaitForExit();
-                // it could not even start: fall back to the plain setup
-                if (p.ExitCode != 0 && (DateTime.Now - started).TotalSeconds < 4)
-                    Fallback = true;
+                string plan = Path.Combine(temp, "install-plan.json");
+                // a setup window that cannot start (a graphics driver, usually) gets a second go drawn by the
+                // processor; only then is it the plain setup
+                for (int go = 0; go < 2; go++)
+                {
+                    if (go == 1)
+                    {
+                        Say("Starting setup another way");
+                        psi.EnvironmentVariables["QSG_RHI_PREFER_SOFTWARE_RENDERER"] = "1";
+                    }
+                    Process p = Process.Start(psi);
+                    DateTime started = DateTime.Now;
+                    if (!p.WaitForExit(1500))
+                        BeginInvoke((MethodInvoker)delegate { Fold(null); }); // folds away; the setup window takes over
+                    p.WaitForExit();
+                    Fallback = p.ExitCode != 0 && !File.Exists(plan) && (DateTime.Now - started).TotalSeconds < 20;
+                    if (!Fallback)
+                        break;
+                    Why = "error 0x" + p.ExitCode.ToString("X8");
+                    Paths.Log("the setup window ended after " + (int)(DateTime.Now - started).TotalSeconds + " s, " + Why + (go == 1 ? " (software drawing)" : ""));
+                }
 
                 // "Install" in the setup window wrote its choices here; carry them out
-                string plan = Path.Combine(temp, "install-plan.json");
                 if (File.Exists(plan))
-                    Install(plan);
+                    Carry(plan);
             }
             catch (Exception ex)
             {
+                Paths.Log(ex.ToString());
                 if (updateDir != null)
                     Error = ex.Message;
                 else
+                {
                     Fallback = true;
+                    Why = ex.Message;
+                }
             }
             finally
             {
@@ -985,6 +1031,12 @@ namespace AetherSetup
 
         // moves the unpacked files into place (a rename on the same drive: no second copy for Defender to scan),
         // writes the settings, makes the shortcuts and starts Aether
+        static string PlanTarget(string planPath)
+        {
+            System.Collections.Generic.Dictionary<string, object> plan = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string, object>>(File.ReadAllText(planPath));
+            return Path.GetFullPath((string)plan["target"]);
+        }
+
         void Install(string planPath)
         {
             System.Web.Script.Serialization.JavaScriptSerializer js = new System.Web.Script.Serialization.JavaScriptSerializer();
@@ -994,6 +1046,7 @@ namespace AetherSetup
             Say("Installing");
 
             string old = MoveIntoPlace(target);
+            try { File.Delete(Path.Combine(target, "install-plan.json")); } catch (Exception) { } // came along with the temp copy
 
             string settings = plan.ContainsKey("settingsJson") ? plan["settingsJson"] as string : null;
             if (!string.IsNullOrEmpty(settings))
@@ -1029,7 +1082,7 @@ namespace AetherSetup
             if (!silent)
             {
                 Say("Starting Aether");
-                Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
+                Process.Start(new ProcessStartInfo(Paths.Launcher(target)) { WorkingDirectory = target, UseShellExecute = false });
             }
 
             // the previous install (only if it really was one) goes once Aether is running from the new one
@@ -1051,7 +1104,7 @@ namespace AetherSetup
                 if (!Paths.IsAetherInstall(target))
                     throw new Exception(target + " already holds another program - pick an empty folder.");
                 old = target + ".old-" + DateTime.Now.Ticks;
-                // Aether's watcher (Caelestia.exe --watch) leaves a moment after the shell: give it time
+                // Aether's watcher (Aether.exe --watch) leaves a moment after the shell: give it time
                 Exception last = null;
                 for (int i = 0; i < 40; i++)
                 {
@@ -1111,15 +1164,16 @@ namespace AetherSetup
             {
                 // Aether was stopped for the update: bring the old one back before reporting
                 if (Paths.IsAetherInstall(target))
-                    try { Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false }); } catch (Exception) { }
+                    try { Process.Start(new ProcessStartInfo(Paths.Launcher(target)) { WorkingDirectory = target, UseShellExecute = false }); } catch (Exception) { }
                 throw;
             }
 
             Paths.WriteAppsEntry(target);
+            Paths.RenameLauncher(target);
             Paths.Terminal(target, false);
 
             Say("Starting Aether " + Paths.Version);
-            Process.Start(new ProcessStartInfo(Path.Combine(target, "Caelestia.exe")) { WorkingDirectory = target, UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(Paths.Launcher(target)) { WorkingDirectory = target, UseShellExecute = false });
             if (old != null && Paths.IsAetherInstall(old))
                 try { Directory.Delete(old, true); } catch (Exception) { }
             Thread.Sleep(1500);
@@ -1180,13 +1234,49 @@ namespace AetherSetup
         public const string AppName = "Aether Shell"; // not "Aether": another program uses that name
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AetherShell"; // not "Aether": another program uses it
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public const string Version = "2.4.9";        // this build; releases are tagged v<Version> on GitHub
+        public const string Version = "2.5.0";        // this build; releases are tagged v<Version> on GitHub
         public const string Repo = "crszy/Aether";    // where AetherUpdate.exe looks for new releases
 
         // a folder that really is an Aether install (the only kind setup replaces or uninstall removes)
         public static bool IsAetherInstall(string dir)
         {
-            return File.Exists(Path.Combine(dir, "Caelestia.exe")) && File.Exists(Path.Combine(dir, "qs", "qs.exe"));
+            return File.Exists(Launcher(dir)) && File.Exists(Path.Combine(dir, "qs", "qs.exe"));
+        }
+
+        // Aether's launcher: Aether.exe; installs up to 2.4.9 only have it under its old name, Caelestia.exe (which
+        // still ships, and hands over to Aether.exe, for shortcuts and sign-in settings made back then)
+        public static string Launcher(string dir)
+        {
+            string exe = Path.Combine(dir, "Aether.exe"), was = Path.Combine(dir, "Caelestia.exe");
+            return !File.Exists(exe) && File.Exists(was) ? was : exe;
+        }
+
+        // what went wrong in setup, for a bug report: %TEMP%\AetherSetup.log
+        public static void Log(string text)
+        {
+            try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "AetherSetup.log"), DateTime.Now.ToString("s") + " " + Version + " " + text + Environment.NewLine); }
+            catch (Exception) { }
+        }
+
+        // after an update from the Caelestia.exe days: the shortcuts and the start-with-Windows entry that exist name Aether.exe
+        public static void RenameLauncher(string dir)
+        {
+            string exe = Path.Combine(dir, "Aether.exe"), was = Path.Combine(dir, "Caelestia.exe");
+            if (!File.Exists(exe)) return;
+            try
+            {
+                using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    string v = run == null ? null : run.GetValue("Caelestia") as string;
+                    if (v != null && string.Equals(v.Trim().Trim('"'), was, StringComparison.OrdinalIgnoreCase))
+                        run.SetValue("Caelestia", "\"" + exe + "\"");
+                }
+                string main = Path.Combine(StartMenuDir(), "Aether Shell.lnk"), set = Path.Combine(StartMenuDir(), "Aether Shell settings.lnk");
+                if (File.Exists(main)) Shortcut(main, exe, "", exe, "Aether Shell - Linux shells on Windows");
+                if (File.Exists(set)) Shortcut(set, exe, "--settings", exe, "Aether Shell settings");
+                if (File.Exists(DesktopLink())) Shortcut(DesktopLink(), exe, "", exe, "Aether Shell - Linux shells on Windows");
+            }
+            catch (Exception) { }
         }
 
         // aether's Linux tools from any terminal (bin\install-path.ps1): bin on the user PATH, Hyprland's environment,
@@ -1207,7 +1297,7 @@ namespace AetherSetup
         // the Settings > Apps entry (keeps what is there, sets the version and location)
         public static void WriteAppsEntry(string dir)
         {
-            string exe = Path.Combine(dir, "Caelestia.exe");
+            string exe = Launcher(dir);
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
                 k.SetValue("DisplayName", "Aether Shell");
@@ -1252,15 +1342,32 @@ namespace AetherSetup
             st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
         }
 
-        // asks a running Aether in that folder to quit (its files are in use while it runs)
+        // does anything of Aether run from that folder (the shell, or the watcher that would start it again)?
+        static bool RunsFrom(string dir)
+        {
+            string root = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+            bool found = false;
+            foreach (string name in new string[] { "qsw", "Aether", "Caelestia" })
+                foreach (Process p in Process.GetProcessesByName(name))
+                {
+                    try { found = found || p.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase); }
+                    catch (System.ComponentModel.Win32Exception) { found = true; } // runs as administrator, cannot be read: ask
+                    catch (Exception) { }                                          // gone already
+                    finally { p.Dispose(); }
+                }
+            return found;
+        }
+
+        // asks a running Aether in that folder to quit (its files are in use while it runs). Only then: "--stop" stops
+        // the one shell that runs, also when that is another copy
         public static void StopRunning(string dir)
         {
-            string launcher = Path.Combine(dir, "Caelestia.exe");
+            string launcher = Launcher(dir);
             if (!File.Exists(launcher))
                 return;
             try
             {
-                Process p = Process.Start(new ProcessStartInfo(launcher, "--stop") { UseShellExecute = false, CreateNoWindow = true });
+                Process p = !RunsFrom(dir) ? null : Process.Start(new ProcessStartInfo(launcher, "--stop") { UseShellExecute = false, CreateNoWindow = true });
                 if (p != null)
                     p.WaitForExit(15000);
             }
@@ -1336,7 +1443,10 @@ namespace AetherSetup
         Button install, browse, open;
         string installedDir;
 
-        public SetupForm() : base("Aether", "Linux desktop shells on Windows - Caelestia, end-4, DankMaterial, Noctalia, Zenith, Ryoku, serpantinum, DarkShadowShell and Debian GNOME.\nAfter installing you pick your look, your bars and your title bars.")
+        public SetupForm() : this(null) { }
+
+        // why = the setup window could not start: say so, rather than just looking like an old installer
+        public SetupForm(string why) : base("Aether", (why == null ? "" : "The full setup window could not start here (" + why + "), so this is the plain one. It installs the same Aether.\n") + "Linux desktop shells on Windows - Caelestia, end-4, DankMaterial, Noctalia, Zenith, Ryoku, serpantinum, DarkShadowShell and Debian GNOME.\nAfter installing you pick your look, your bars and your title bars.")
         {
             Label where = Theme.MakeLabel("Install to", 10f, Theme.Sub, false);
             where.Location = new Point(0, 0);
@@ -1403,7 +1513,7 @@ namespace AetherSetup
             open.Visible = false;
             open.Click += delegate
             {
-                try { Process.Start(new ProcessStartInfo(Path.Combine(installedDir, "Caelestia.exe")) { WorkingDirectory = installedDir }); } catch (Exception) { }
+                try { Process.Start(new ProcessStartInfo(Paths.Launcher(installedDir)) { WorkingDirectory = installedDir }); } catch (Exception) { }
                 Close();
             };
             Body.Controls.Add(open);
@@ -1473,7 +1583,7 @@ namespace AetherSetup
                 Unpack(dir, this);
 
                 Say("Shortcuts…", 92);
-                string exe = Path.Combine(dir, "Caelestia.exe");
+                string exe = Paths.Launcher(dir);
                 if (sm)
                 {
                     Directory.CreateDirectory(Paths.StartMenuDir());
@@ -1505,7 +1615,7 @@ namespace AetherSetup
                 if (!File.Exists(wj))
                 {
                     string video = Path.Combine(dir, "media", "aether-background.mp4");
-                    File.WriteAllText(wj, "{\n    \"setupPending\": true,\n    \"settingsStyle\": \"rice\",\n    \"riceBackground\": " +
+                    File.WriteAllText(wj, "{\n    \"setupPending\": true,\n    \"settingsStyle\": \"aether\",\n    \"riceBackground\": " +
                         (File.Exists(video) ? Paths.Json(video) : "\"\"") + ",\n    \"riceDim\": 0.35\n}\n");
                 }
 
@@ -1578,8 +1688,8 @@ namespace AetherSetup
             catch (Exception) { }
 
             // the install folder goes once this window has closed (this exe lives in it); only a folder that
-            // really is an Aether install (Caelestia.exe + qs\qs.exe inside) is removed
-            if (File.Exists(Path.Combine(dir, "Caelestia.exe")) && File.Exists(Path.Combine(dir, "qs", "qs.exe")))
+            // really is an Aether install (Aether.exe + qs\qs.exe inside) is removed
+            if (Paths.IsAetherInstall(dir))
             {
                 ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + dir + "\"");
                 psi.CreateNoWindow = true;
@@ -1594,7 +1704,7 @@ namespace AetherSetup
 #endif
 
 #if !UPDATER
-    // Aether as the whole desktop, like Hyprland on Linux: no Explorer (Winlogon Shell = "Caelestia.exe --session",
+    // Aether as the whole desktop, like Hyprland on Linux: no Explorer (Winlogon Shell = "Aether.exe --session",
     // config\assets\aether-session.ps1), and - when you also want it - no Windows sign-in page: Windows signs you in by
     // itself (autologon) and Aether's own lock screen comes up at once, checking your Windows password.
     // Autologon is machine-wide and needs administrator, so only AetherSignIn.exe asks for it; the password you type
@@ -1649,9 +1759,21 @@ namespace AetherSetup
 
         public static bool LockAtSignIn() { return File.Exists(LockMark()); }
 
+        // do you sign in to a copy of Aether in another folder? Then the sign-in is that copy's, not this one's
+        static bool SignInIsAnotherCopy(string dir)
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"))
+            {
+                string shell = (k == null ? null : k.GetValue("Shell") as string) ?? "";
+                return shell.EndsWith("--session", StringComparison.OrdinalIgnoreCase) &&
+                    !shell.TrimStart('"').StartsWith(Path.GetFullPath(dir).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         // uninstall / back to Explorer: everything the full desktop changed goes back
         public static void Undo(string dir)
         {
+            if (SignInIsAnotherCopy(dir)) return;
             if (LockAtSignIn() && !AutoLogon(dir, false))
                 MessageBox.Show("Windows still signs you in by itself (autologon), and Aether is no longer there to lock the screen.\n\n" +
                     "Turn it off: run netplwiz and tick \"Users must enter a user name and password\", or run AetherSignIn.exe --off as administrator before removing Aether.",
@@ -1915,7 +2037,7 @@ namespace AetherSetup
 #endif
 
 #if UPDATER
-    // AetherUpdate.exe (next to Caelestia.exe): looks at the latest GitHub release and, when it is newer than this
+    // AetherUpdate.exe (next to Aether.exe): looks at the latest GitHub release and, when it is newer than this
     // build, asks in an Atlas card - "Hey! A new Aether is out", Download / Not right now. Download fetches that
     // release's AetherSetup.exe (size and SHA-256 checked) and runs it with --update <this folder>.
     //   AetherUpdate.exe --check   the update watcher, which Aether's launcher starts with Aether: stays in the
@@ -2008,16 +2130,22 @@ namespace AetherSetup
 
         static bool AetherRunning()
         {
-            string want = Path.GetFullPath(Path.Combine(Dir, "Caelestia.exe"));
-            foreach (Process p in Process.GetProcessesByName("Caelestia"))
+            // Aether.exe, or Caelestia.exe in an install from before the rename
+            foreach (string name in new string[] { "Aether", "Caelestia" })
             {
-                try
+                string want = Path.GetFullPath(Path.Combine(Dir, name + ".exe"));
+                if (!File.Exists(want))
+                    continue;
+                foreach (Process p in Process.GetProcessesByName(name))
                 {
-                    if (string.Equals(p.MainModule.FileName, want, StringComparison.OrdinalIgnoreCase))
-                        return true;
+                    try
+                    {
+                        if (string.Equals(p.MainModule.FileName, want, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch (Exception) { return true; } // cannot tell: assume it is ours
+                    finally { p.Dispose(); }
                 }
-                catch (Exception) { return true; } // cannot tell: assume it is ours
-                finally { p.Dispose(); }
             }
             return false;
         }
@@ -2071,7 +2199,7 @@ namespace AetherSetup
             if (exe != null)
             {
                 string name = Path.GetFileName(exe).ToLowerInvariant();
-                if (name == "qs.exe" || name == "qsw.exe" || name == "caelestia.exe")
+                if (name == "qs.exe" || name == "qsw.exe" || name == "aether.exe" || name == "caelestia.exe")
                     return false; // Aether's own windows (its wallpaper and overlays cover the screen)
                 if (InGameList(exe))
                     return true;
@@ -2270,7 +2398,7 @@ namespace AetherSetup
 
         void Download()
         {
-            // only an installed Aether (this exe next to Caelestia.exe) can be updated in place
+            // only an installed Aether (this exe next to Aether.exe) can be updated in place
             if (!Paths.IsAetherInstall(dir))
             {
                 if (release.Page != null)

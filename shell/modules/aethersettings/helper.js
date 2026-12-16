@@ -55,6 +55,12 @@ function score(query, hay) {
     return n;
 }
 
+// "DMS:cpumonitor" -> "dms:CpuMonitor" ("" = no shell has it)
+function pieceId(ctx, id) {
+    var l = String(id).toLowerCase();
+    return (ctx.abar && ctx.abar.pieces || []).filter(function (p) { return p.toLowerCase() === l; })[0] || "";
+}
+
 function shellName(ctx, id) {
     if (id === "off")
         return "Off";
@@ -486,6 +492,7 @@ function bindPlan(ctx, keys, what) {
 
 // ---- your files in ~/.config/caelestia/user
 var kindWords = [
+    { re: /^(whole ?)?bars?$/, k: "bars", use: "Use it with: bar user:NAME. Back to the Aether bar: bar aether." },
     { re: /^(bar ?)?widgets?$/, k: "widgets", use: "Put it on the Aether bar with: bar add user:NAME left. On the Noctalia, DMS, end-4, Zenith or Ryoku bar: noctalia bar add user:NAME (and so on)." },
     { re: /^panels?$/, k: "panels", use: "Open it with: panel NAME, or a command: command add NAME = panel NAME." },
     { re: /^(lock ?screens?|locks?)$/, k: "lock", use: "See it safely with: lock preview NAME (nothing locks). Make it your lock screen design with: lock user:NAME (that only picks the design - it doesn't lock the PC)." },
@@ -639,12 +646,16 @@ function plan(text, ctx) {
     }
 
     // ---- your widget on another shell's bar: "noctalia bar add user:Clock" (barPieces / ryokuPieces)
-    if ((m = raw.match(/^(noctalia|dms|dank|end-?4|ii|zenith|ryoku|caelestia)(?:'s)?\s+bar\s+(add|remove|take off)\s+(?:user:)?([A-Za-z0-9][\w-]*)$/i))) {
+    if ((m = raw.match(/^(noctalia|dms|dank|end-?4|ii|zenith|ryoku|caelestia)(?:'s)?\s+bar\s+(add|remove|take off)\s+(?:user:)?((?:(?:dms|noctalia|zenith|end4|aether):)?[A-Za-z0-9][\w-]*)$/i))) {
         var bsh = m[1].toLowerCase().replace(/^dank$/, "dms").replace(/^(end-?4|ii)$/, "end4"), badd = m[2].toLowerCase() === "add";
         var bw = (ctx.user && ctx.user.widgets || []).filter(function (f) { return f.name.toLowerCase() === m[3].toLowerCase(); })[0];
-        if (badd && !bw)
+        // any shell's widget: "noctalia bar add dms:CpuMonitor"
+        var bp = m[3].indexOf(":") > 0 ? pieceId(ctx, m[3]) : "";
+        if (badd && m[3].indexOf(":") > 0 && !bp)
+            return { kind: "answer", title: "No widget " + m[3], text: "There are: " + ctx.abar.pieces.join(", "), hits: [] };
+        if (badd && !bw && !bp)
             return { kind: "answer", title: "No widget " + m[3], text: "Make it first: new widget " + cap(m[3]) + ". Yours: " + ((ctx.user && ctx.user.widgets || []).map(function (f) { return f.name; }).join(", ") || "(none)"), hits: [] };
-        var bid = "user:" + (bw ? bw.name : m[3]);
+        var bid = bp || (m[3].indexOf(":") > 0 ? m[3] : "user:" + (bw ? bw.name : m[3]));
         if (bsh === "caelestia")
             return { kind: "answer", title: "Caelestia's bar", hits: [], canAsk: false,
                      text: "Caelestia's bar keeps its own list: Settings > Panels > Bar (or its shell.json, bar > entries: { \"id\": \"" + bid + "\", \"enabled\": true }). The Aether, Noctalia, DMS, end-4, Zenith and Ryoku bars take it from here: bar add " + bid + " · noctalia bar add " + bid };
@@ -707,15 +718,21 @@ function plan(text, ctx) {
         return bindPlan(ctx, m[1], m[2]);
 
     // a widget on the Aether bar (yours or Aether's own): bar add user:Clock [left|middle|right] · bar remove clock
-    if ((m = raw.match(/^bar\s+(add|remove|take off)\s+(user:[A-Za-z0-9][\w-]*|[a-z]+)(?:\s+(?:on\s+|to\s+|at\s+)?(?:the\s+)?(left|middle|center|right|start|end))?$/i)) && ctx.abar) {
+    if ((m = raw.match(/^bar\s+(add|remove|take off)\s+((?:user|dms|noctalia|zenith|end4|aether):[A-Za-z0-9][\w-]*|[a-z]+)(?:\s+(?:on\s+|to\s+|at\s+)?(?:the\s+)?(left|middle|center|right|start|end))?$/i)) && ctx.abar) {
         var addW = m[1].toLowerCase() === "add", wid = m[2], zn = ({ left: "start", start: "start", middle: "center", center: "center" })[String(m[3] || "").toLowerCase()] || "end";
-        if (/^user:/i.test(wid)) {
+        wid = wid.replace(/^aether:/i, "");
+        if (/^(dms|noctalia|zenith|end4):/i.test(wid)) {
+            var gp = pieceId(ctx, wid);
+            if (addW && !gp)
+                return { kind: "answer", title: "No widget " + wid, text: "There are: " + ctx.abar.pieces.filter(function (p) { return p.indexOf(wid.split(":")[0].toLowerCase() + ":") === 0; }).join(", "), hits: [] };
+            wid = gp || wid;
+        } else if (/^user:/i.test(wid)) {
             var uw = (ctx.user && ctx.user.widgets || []).filter(function (f) { return f.name.toLowerCase() === wid.slice(5).toLowerCase(); });
             if (addW && !uw.length)
                 return { kind: "answer", title: "No widget " + wid.slice(5), text: "Make it first: new widget " + wid.slice(5) + ". Yours: " + ((ctx.user && ctx.user.widgets || []).map(function (f) { return f.name; }).join(", ") || "(none)"), hits: [] };
             wid = "user:" + (uw.length ? uw[0].name : wid.slice(5));
         } else if (ctx.abar.ids.indexOf(wid.toLowerCase()) < 0)
-            return { kind: "answer", title: "No bar widget " + wid, text: "The Aether bar has: " + ctx.abar.ids.join(", ") + ", and yours as user:<Name>.", hits: [] };
+            return { kind: "answer", title: "No bar widget " + wid, text: "The Aether bar has: " + ctx.abar.ids.join(", ") + ", yours as user:<Name>, and every other shell's: " + ctx.abar.pieces.filter(function (p) { return p.indexOf("aether:") !== 0; }).join(", "), hits: [] };
         else
             wid = wid.toLowerCase();
         var rows = { start: "left", center: "middle", end: "right" }, inZ = ["start", "center", "end"].filter(function (z) { return ctx.abar[z].indexOf(wid) >= 0; });

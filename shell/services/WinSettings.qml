@@ -17,7 +17,7 @@ Singleton {
 
     readonly property string path: `${Paths.config}/windows.json`
     readonly property string packageDir: (Quickshell.env("CAELESTIA_PACKAGE_DIR") || "").replace(/\\/g, "/")
-    // Ryoku's shell: your own copy ~/.config/quickshell/ryoku (Caelestia.exe makes and updates it), else the package's
+    // Ryoku's shell: your own copy ~/.config/quickshell/ryoku (Aether.exe makes and updates it), else the package's
     readonly property string ryokuUserShell: `${String(Quickshell.env("USERPROFILE") || "").replace(/\\/g, "/")}/.config/quickshell/ryoku/shell.qml`
     readonly property string ryokuShell: Win.FsUtils.classify(ryokuUserShell) === "file" ? ryokuUserShell : packageDir ? `${packageDir}/ryoku/shell/shell.qml` : ""
 
@@ -39,6 +39,12 @@ Singleton {
     property alias lockWallpaper: adapter.lockWallpaper
     // Mix & match pieces on Caelestia's lock: whose clock it shows - "caelestia" | "dms" | "end4" | "noctalia"
     property alias lockClock: adapter.lockClock
+    // the clock on AetherLock (modules/lock/faces): its style, where it sits, size 0.5..1.6, seconds, the date
+    property alias lockFace: adapter.lockFace                // plain flip vintage vertical mac tall pixel cyber terminal
+    property alias lockFacePlace: adapter.lockFacePlace      // top | center | left | right
+    property alias lockFaceSize: adapter.lockFaceSize
+    property alias lockFaceSeconds: adapter.lockFaceSeconds
+    property alias lockFaceDate: adapter.lockFaceDate
     property alias lockMedia: adapter.lockMedia              // whose media card: "caelestia" | "dms" | "end4" | "noctalia"
     // Mix & match bar pieces in the end-4, Noctalia and Zenith bars (at the start of their right side): ids like
     // "dms:CpuMonitor", "noctalia:Tray", "zenith:Resources" (Caelestia's own bar takes them in bar.json entries)
@@ -483,7 +489,7 @@ Singleton {
     property alias modsOff: adapter.modsOff
     // the wallpaper picker: "" = Aether's strip; "user:<Name>" = your panels/<Name>.qml (example: AetherCoverflow)
     property alias wallpaperPicker: adapter.wallpaperPicker
-    // which Quickshell config Caelestia.exe runs: ~/.config/quickshell/<name>/shell.qml ("aether" = Aether's own,
+    // which Quickshell config Aether.exe runs: ~/.config/quickshell/<name>/shell.qml ("aether" = Aether's own,
     // copied there on first start and yours to edit; any other folder there = another Quickshell config). Restart to apply.
     property alias shellConfig: adapter.shellConfig
     property alias splashMs: adapter.splashMs
@@ -499,7 +505,7 @@ Singleton {
     property alias randomTransition: adapter.randomTransition   // a different transition every time
     // Hyprland mode: run Windows from ~/.config/hypr/hyprland.conf (tiling, borders, binds) - see HyprConf.qml
     property alias hyprland: adapter.hyprland
-    // run the shell as administrator (read by Caelestia.exe at start) so it can control admin windows
+    // run the shell as administrator (read by Aether.exe at start) so it can control admin windows
     property alias runAsAdmin: adapter.runAsAdmin
     // the name every shell shows for you ($USER for the Linux shells); empty = the Windows account. Read by
     // quickshell-windows at start (launch.cpp), so it applies after Aether restarts
@@ -536,6 +542,7 @@ Singleton {
     property alias gmShell: adapter.gmShell
     // what each part was before game mode switched it (JSON) - put back when it ends, also after a crash
     property alias gmSavedMix: adapter.gmSavedMix
+    property alias gmAutoOn: adapter.gmAutoOn
     readonly property bool gameLiteShells: CaeState.RuntimeState.gameMode && adapter.gmShells
     readonly property bool gameStopVisualizer: CaeState.RuntimeState.gameMode && adapter.gmVisualizer
     readonly property bool gamePauseWallpaper: CaeState.RuntimeState.gameMode && adapter.gmWallpaper
@@ -705,6 +712,11 @@ Singleton {
             property string lockScreen: ""
             property string lockWallpaper: "auto"
             property string lockClock: "caelestia"
+            property string lockFace: "plain"
+            property string lockFacePlace: "top"
+            property real lockFaceSize: 1
+            property bool lockFaceSeconds: false
+            property bool lockFaceDate: true
             property string lockMedia: "caelestia"
             property var barPieces: []
             property bool nexusTopmost: true
@@ -816,6 +828,7 @@ Singleton {
             property string gmGames: ""         // one per line: "FortniteClient-Win64-Shipping.exe" or "x.exe = dms"
             property string gmShell: ""         // "" = keep the shells, "off" = no bar/popups, or a shell id
             property string gmSavedMix: ""      // filled only while game mode has switched the shells
+            property bool gmAutoOn: false       // game mode is on because of a game, not by hand (kept over a reload)
             onHyprlandAltChanged: root.apply()
             property bool hyprlandWm: false
             onHyprlandWmChanged: {

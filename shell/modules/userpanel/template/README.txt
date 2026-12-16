@@ -23,13 +23,25 @@ Your own Aether parts - no dev build, no compiling. Save a file and it is live.
                        command that opens and closes it, then the file opens for you to fill)
 
   widgets/<Name>.qml   a bar widget. Add "user:<Name>" to a bar:
+                         the Aether bar   -> Aether Settings > Bar > Add a widget, or in the Helper: bar add user:Profile
                          Caelestia's bar  -> bar.json entries: { "id": "user:Profile", "enabled": true }
                          end-4, Noctalia, DMS, Zenith bars -> windows.json "barPieces": ["user:Profile"]
                        It gets `vertical` (true in a side bar) and `screen` if it declares them.
 
+  Any widget on any bar: the same places take every shell's widgets, not just yours -
+                         dms:CpuMonitor  noctalia:Tray  end4:Workspaces  zenith:Resources  aether:rings
+                       (on the Aether bar its own widgets have no prefix: rings, clock, tray ...)
+
+  bars/<Name>.qml      a whole bar of your own: windows.json "mixBar": "user:<Name>"           (example: MyBar)
+                       One per monitor. It may set `position` (top, bottom, left, right), `thickness`, `margin` and
+                       `reserve` (false = windows go under it), and gets `screen` and `vertical`. Any shell's widget
+                       goes on it with BarPiece { piece: "dms:CpuMonitor" } (import qs.modules.userpanel.kit).
+
   lock/<Name>.qml      a whole lock screen:            windows.json "mixLock": "user:<Name>"   (example: AetherLock)
                        or just the clock / media card: "lockClock" / "lockMedia": "user:<Name>" (example: BigClock)
                        Typing goes to the password check by itself; the file shows pam.buffer, pam.lockMessage.
+                       Aether's clock styles work in your file too: import qs.modules.lock.faces, then
+                       LockFaceSlot { anchors.fill: parent }  (style: Aether Settings > Rice > Lock > The clock).
 
   osd/<Name>.qml       the volume / brightness pop-up: windows.json "mixOsd": "user:<Name>"     (example: AetherPill)
                        It gets osd.kind ("volume" | "mic" | "brightness") and osd.volume / .brightness (0..1),

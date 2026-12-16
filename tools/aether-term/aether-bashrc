@@ -56,7 +56,7 @@ qs() {
 			echo "qs: no config $2 in ~/.config/quickshell" >&2; return 1
 		fi
 		if ! __aether_ported "$2"; then __aether_port -Name "$2" || return $?; fi
-		"$AETHER_PKG/Caelestia.exe" --config "$2"
+		"$AETHER_PKG/Aether.exe" --config "$2"
 		return $?
 	fi
 	"$AETHER_PKG/qs/qs.exe" "$@"

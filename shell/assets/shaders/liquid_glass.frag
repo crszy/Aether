@@ -19,12 +19,30 @@ layout(std140, binding = 0) uniform buf {
     float blur;       // 0..1
     float rim;        // rim light strength 0..1
     vec4 tint;        // rgb + amount
+    vec4 shape;       // the slab inside this item: x, y, width, height, px
+    vec4 attach;      // a bar it grows out of: the bar's normal (x, y), where its edge is, and the ear's radius (0 = none)
+    float shadow;     // 0..1, a soft shadow in the room left round the slab
 };
 layout(binding = 1) uniform sampler2D wall;
 
 float box(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+// the slab, joined to the bar's edge by two concave corners (a round union of the box and the bar's half plane)
+float slab(vec2 q) {
+    vec2 half_ = shape.zw * 0.5;
+    float a = box(q - shape.xy - half_, half_, min(radius, min(half_.x, half_.y)));
+    float k = attach.w;
+    if (k <= 0.0)
+        return a;
+    float b = dot(attach.xy, q) - attach.z;
+    vec2 along = abs(attach.yx);
+    float past = abs(dot(along, q - shape.xy - half_)) - dot(along, half_) - k;
+    if (past > 0.0)                             // past the ears the bar is on its own
+        return max(a, past);
+    return max(k, min(a, b)) - length(max(vec2(k - a, k - b), 0.0));
 }
 
 vec3 sampleBlur(vec2 uv, float spread) {
@@ -44,19 +62,22 @@ vec3 sampleBlur(vec2 uv, float spread) {
 
 void main() {
     vec2 px = qt_TexCoord0 * size;
-    vec2 half_ = size * 0.5;
-    vec2 p = px - half_;
-    float r = min(radius, min(half_.x, half_.y));
-    float d = box(p, half_, r);                 // < 0 inside, 0 on the edge
+    float d = slab(px);                         // < 0 inside, 0 on the edge
     float alpha = clamp(0.5 - d, 0.0, 1.0);    // anti-aliased shape
+    float dark = 0.0;
+    if (shadow > 0.0) {
+        vec2 h = shape.zw * 0.5;
+        float s = max(box(px - vec2(0.0, 3.0) - shape.xy - h, h, min(radius, min(h.x, h.y))), 0.0);
+        dark = shadow * exp(-s * s / 90.0);
+    }
     if (alpha <= 0.0) {
-        fragColor = vec4(0.0);
+        fragColor = vec4(0.0, 0.0, 0.0, dark) * qt_Opacity;
         return;
     }
 
     // outward normal of the rounded box
     vec2 e = vec2(0.5, 0.0);
-    vec2 n = vec2(box(p + e.xy, half_, r) - box(p - e.xy, half_, r), box(p + e.yx, half_, r) - box(p - e.yx, half_, r));
+    vec2 n = vec2(slab(px + e.xy) - slab(px - e.xy), slab(px + e.yx) - slab(px - e.yx));
     n = n / max(length(n), 1e-4);
 
     // lens: strongest at the edge, gone after `bezel` px (a squircle-like falloff)
@@ -85,5 +106,5 @@ void main() {
     col += vec3(1.0) * edge * rim * (0.25 + 0.75 * pow(facing, 3.0));
     col += vec3(1.0) * lens * rim * 0.06;
 
-    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0) * alpha * qt_Opacity;
+    fragColor = vec4(clamp(col, 0.0, 1.0) * alpha, alpha + dark * (1.0 - alpha)) * qt_Opacity;
 }

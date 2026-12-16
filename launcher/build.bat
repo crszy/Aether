@@ -1,5 +1,6 @@
 @echo off
-rem Builds Caelestia.exe (the launcher, with the Caelestia logo as its icon) and caelestia.exe (the CLI shim).
+rem Builds Aether.exe (the launcher, with its icon), Caelestia.exe (the same file under its old name: it hands over to
+rem Aether.exe) and caelestia.exe (the CLI shim).
 setlocal
 set QT=C:\Qt\6.11.2\msvc2022_64
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1 || exit /b 1
@@ -15,11 +16,11 @@ set QT_PLUGIN_PATH=%QT%\plugins
 set QT_QPA_PLATFORM=offscreen
 out\mkicon.exe "%~dp0..\shell\assets\logo.svg" out\caelestia.ico "#1e1e2e" || exit /b 1
 
-rem 2. Caelestia.exe (launcher) with the icon
-> out\launcher.rc echo 1 ICON "caelestia.ico"
-rc /nologo /fo out\launcher.res out\launcher.rc || exit /b 1
-cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE CaelestiaShell.cpp out\launcher.res /Fo"out\\" /Fe"out\Caelestia.exe" ^
-   /link /SUBSYSTEM:WINDOWS shell32.lib user32.lib advapi32.lib ole32.lib >out\launcher.log || (type out\launcher.log & exit /b 1)
+rem 2. Aether.exe (launcher) with the icon, and its copy under the old name
+rc /nologo /fo out\launcher.res aether.rc || exit /b 1
+cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE CaelestiaShell.cpp out\launcher.res /Fo"out\\" /Fe"out\Aether.exe" ^
+   /link /SUBSYSTEM:WINDOWS shell32.lib user32.lib advapi32.lib ole32.lib gdi32.lib gdiplus.lib >out\launcher.log || (type out\launcher.log & exit /b 1)
+copy /y out\Aether.exe out\Caelestia.exe >nul
 
 rem 3. caelestia.exe (CLI shim used by the shell's QML)
 cl /nologo /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE caelestia.cpp /Fo"out\cli\\" /Fe"out\cli\caelestia.exe" ^

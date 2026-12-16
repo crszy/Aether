@@ -84,6 +84,67 @@ function transform(rel, t) {
             throw new Error("ryoku-port: Packages.qml query() changed upstream - update the >aether row");
         t = L.addImport(t, "import AetherCompat");
     }
+    // ">rices" (saved rices) and your commands in the launchers that search apps by themselves
+    {
+        const before = t;
+        const edit = (a, b) => {
+            if (t.split(a).length !== 2) throw new Error("ryoku-port: " + rel + " changed upstream - update the >rices rows: " + a.trim().slice(0, 60));
+            t = t.replace(a, () => b);
+        };
+        // ">" runs a shell command here: that stays first, except for ">rices"
+        const python = { "shell/modules/launcher/variants/python/LauncherSurface.qml": "",
+            "shell/modules/bar/barstyles/python/launcher/Launcher.qml": ' isSearch: false, searchUrl: "",' };
+        if (rel in python) {
+            edit("        if (rawTrimmed.startsWith(\">\")) {\n            let cmd = rawTrimmed.substring(1).trim();\n",
+                "        // Aether: \">rices\" (saved rices) and your commands\n" +
+                "        const aetherRices = AetherUser.riceList(rawTrimmed);\n" +
+                "        if (rawTrimmed.startsWith(\">\")) {\n" +
+                "            AetherUser.list(rawTrimmed).forEach((e, i) => filtered.push({\n" +
+                "                name: e.name, description: e.description, desktop_id: \"\", icon: \"\", fontIcon: \"󰃀\",\n" +
+                "                score: 9999999 - i, isCommand: true, command: \"aether:\" + JSON.stringify(e.argv),\n" +
+                "                isCalc: false, calcResult: \"\"," + python[rel] + " isWidget: false, widgetTarget: \"\", isFile: false, filePath: \"\", isDir: false\n" +
+                "            }));\n" +
+                "        }\n\n" +
+                "        if (rawTrimmed.startsWith(\">\") && !aetherRices) {\n            let cmd = rawTrimmed.substring(1).trim();\n");
+            edit("        if (item.isCommand) {\n",
+                "        if (item.isCommand && item.command.startsWith(\"aether:\")) { // Aether: a saved rice or your command\n" +
+                "            const argv = JSON.parse(item.command.slice(7));\n" +
+                "            closeLauncher();\n            Spawn.run(argv);\n            return;\n        }\n\n        if (item.isCommand) {\n");
+        }
+        if (rel === "shell/modules/launcher/variants/okshell/Main.qml" || rel === "shell/modules/launcher/variants/kairos/Main.qml") {
+            edit("        const q = root.query.trim().toLowerCase();\n",
+                "        const q = root.query.trim().toLowerCase();\n" +
+                "        if (q.startsWith(\">\")) // Aether: \">rices\" (saved rices) and your commands\n" +
+                "            return AetherUser.list(root.query);\n");
+            edit("        AppLaunch.run(e, null);\n", "        if (e.argv)\n            Spawn.run(e.argv);\n        else\n            AppLaunch.run(e, null);\n");
+        }
+        if (rel === "inir/services/deferred/LauncherSearch.qml")
+            edit("        // Clipboard search\n        if (q.startsWith(clipboardPrefix)) {\n",
+                "        // Aether: \">rices\" (saved rices)\n" +
+                "        const aetherRices = AetherUser.riceList(q)\n" +
+                "        if (aetherRices) return aetherRices.map(e => ({\n" +
+                "            name: e.name,\n            comment: e.description,\n            verb: Translation.tr(\"Open\"),\n            type: \"Aether\",\n" +
+                "            iconName: \"bookmarks\",\n            iconType: LauncherSearchResult.IconType.Material,\n" +
+                "            execute: () => Spawn.run(e.argv)\n        }))\n\n" +
+                "        // Clipboard search\n        if (q.startsWith(clipboardPrefix)) {\n");
+        if (rel === "shell/modules/bar/barstyles/nomarchy/plugins/menu/Menu.qml") {
+            edit("    var command = String(action || \"\")\n    if (!command) return\n",
+                "    var command = String(action || \"\")\n    if (!command) return\n" +
+                "    if (command.indexOf(\"aether:\") === 0) { // Aether: a saved rice or your command\n" +
+                "      Spawn.run(JSON.parse(command.slice(7)))\n      return\n    }\n");
+            edit("      rows = currentRows.concat(drilldownRows)\n",
+                "      rows = currentRows.concat(drilldownRows)\n" +
+                "      if (query.charAt(0) === \">\") // Aether: \">rices\" (saved rices) and your commands\n" +
+                "        rows = AetherUser.list(query).map(function(e, i) {\n" +
+                "          return { itemId: e.id, disabled: false, kind: \"action\", icon: \"󰃀\", iconFont: \"\", appIcon: \"\", appId: \"\",\n" +
+                "            label: e.name, target: \"\", detail: e.description, path: \"\", childCount: 0,\n" +
+                "            action: \"aether:\" + JSON.stringify(e.argv), provider: \"\", score: i, section: \"\" }\n" +
+                "        }).concat(rows)\n");
+            t = L.addImport(t, "import Ryoku.Ui.Singletons");
+        }
+        if (t !== before)
+            t = L.addImport(t, "import AetherCompat");
+    }
     // FileView { path: Qt.resolvedUrl("x.json") } reached Quickshell as "file:C:/..." on Windows and never loaded
     // (the launcher's catalog.json among them: no launcher). A plain C:/... path instead.
     t = t.replace(/\bpath:\s*Qt\.resolvedUrl\(([^()]*(?:\([^()]*\))?[^()]*)\)/g,

@@ -33,8 +33,8 @@ var groups = [
         name: "The bar you see",
         sub: "aether-bar.json - the Aether bar (default look)",
         keys: [
-            { k: "bar.style", about: "floating rail, full-width bar, one island per zone, a notch, or no background",
-              values: ["floating", "full", "islands", "notch", "minimal"] },
+            { k: "bar.style", about: "floating rail, full-width bar, one island per zone, a notch, no background, or a Hyprland Waybar",
+              values: ["floating", "full", "islands", "notch", "minimal", "hypr"] },
             { k: "bar.position", about: "which screen edge the bar sits on", values: ["top", "left", "right"] },
             { k: "bar.barHeight", about: "how tall the bar is, in pixels" },
             { k: "bar.barOpacity", about: "how solid its background is: 0.4 see-through to 1 solid" },
@@ -59,7 +59,16 @@ var groups = [
             { k: "bar.end", about: "widgets at the bar's end, in order, comma separated" },
             { k: "bar.workspaces", about: "how many workspace dots to show at least" },
             { k: "bar.wsNumbers", about: "workspace numbers instead of dots" },
-            { k: "bar.trayCompact", about: "show only a tray arrow; the icons open in a small panel" }
+            { k: "bar.trayCompact", about: "show only a tray arrow; the icons open in a small panel" },
+            { k: "bar.frost", about: "a frosted bar: the wallpaper blurred through it" },
+            { k: "bar.frostBlur", about: "how blurred, 0 to 1" },
+            { k: "bar.barGlow", about: "a soft accent glow round the bar's outline" },
+            { k: "bar.logoColor", about: "the Aether logo in its own colours" },
+            { k: "bar.barMotion", about: "livelier motion: a pill follows the pointer, panels spring out" },
+            { k: "bar.barPopouts", about: "hovering a widget slides its panel out of the bar" },
+            { k: "bar.barDash", about: "hovering the middle of the bar slides out a dashboard" },
+            { k: "bar.barDashParts", about: "its parts: profile, usage, lyrics, audio, terminal, and nova (NovaAPO next to the sound, if you have it)" },
+            { k: "bar.resetVolume", about: "what its Reset volumes button sets the main volume to" }
         ]
     },
     {
@@ -100,6 +109,10 @@ var groups = [
             { k: "windows.lockStyle", about: "the lock screen: this shell's, or Windows' own",
               values: ["caelestia", "windows"] },
             { k: "windows.lockBlur", about: "blur of the desktop behind the lock screen, 0 to 1" },
+            { k: "windows.lockFace", about: "the clock on AetherLock",
+              values: ["plain", "flip", "vintage", "vertical", "mac", "tall", "pixel", "cyber", "terminal"] },
+            { k: "windows.lockFacePlace", about: "where that clock sits", values: ["top", "center", "left", "right"] },
+            { k: "windows.lockFaceSize", about: "how big that clock is, 0.5 to 1.6" },
             { k: "windows.pickerStyle", about: "the wallpaper picker (Super+W): thumbnails, Caelestia's, or a strip",
               values: ["aether", "caelestia", "strip"] },
             { k: "windows.distro", about: "a whole Linux desktop instead of a mix: debian, mint, fedora ... (\"\" = off)" }
@@ -244,6 +257,8 @@ var templates = [
 var numbers = {
     "bar.barHeight": [20, 80, 1, "px"],
     "bar.barOpacity": [0.3, 1, 0.01, ""],
+    "bar.frostBlur": [0, 1, 0.05, ""],
+    "bar.resetVolume": [10, 100, 5, " %"],
     "bar.gap": [0, 40, 1, "px"],
     "bar.radius": [0, 40, 1, "px"],
     "bar.islandGap": [0, 30, 1, "px"],
@@ -252,6 +267,7 @@ var numbers = {
     "dock.dockIcon": [24, 80, 1, "px"],
     "windows.nexusOpacity": [0.2, 1, 0.01, ""],
     "windows.lockBlur": [0, 1, 0.01, ""],
+    "windows.lockFaceSize": [0.5, 1.6, 0.05, "x"],
     "caelestia.appearance.font.scale": [0.7, 1.6, 0.01, "x"],
     "caelestia.appearance.rounding.scale": [0, 2, 0.05, "x"],
     "caelestia.appearance.spacing.scale": [0.5, 2, 0.05, "x"],
@@ -288,7 +304,12 @@ var widgets = [
     { id: "apps", name: "Apps panel", icon: "apps" },
     { id: "forecast", name: "Weather panel", icon: "partly_cloudy_day" },
     { id: "stats", name: "System panel", icon: "monitoring" },
-    { id: "today", name: "Today panel", icon: "calendar_month" }
+    { id: "today", name: "Today panel", icon: "calendar_month" },
+    { id: "cpu", name: "CPU", icon: "settings" },
+    { id: "bluetooth", name: "Bluetooth", icon: "bluetooth" },
+    { id: "layout", name: "Layout button", icon: "view_column_2" },
+    { id: "openapps", name: "Open apps", icon: "apps" },
+    { id: "powermode", name: "Power mode", icon: "balance" }
 ];
 
 // A slider's range, for the keys nobody wrote a range for (there are 500 of them, most never in riceKeys):
@@ -312,7 +333,9 @@ function widgetName(id) {
     for (var i = 0; i < widgets.length; i++)
         if (widgets[i].id === id)
             return widgets[i].name;
-    return id;
+    // another shell's widget ("dms:CpuMonitor") or yours ("user:Profile")
+    var m = /^(dms|noctalia|zenith|end4|user):(.+)$/.exec(String(id));
+    return m ? m[2].replace(/([a-z0-9])([A-Z])/g, "$1 $2") + (m[1] === "user" ? "" : " (" + m[1] + ")") : id;
 }
 
 function widgetIcon(id) {

@@ -1,5 +1,5 @@
 // Mix & match bar piece: a Zenith bar widget ("zenith:<Widget>"). Zenith's widgets are made for a horizontal
-// top bar only, so in a vertical bar this hides itself.
+// top bar only, so in a side bar they are turned on their side.
 import QtQuick
 import Quickshell
 
@@ -16,15 +16,18 @@ Item {
     })
     readonly property string file: widgets[widgetId] ?? ""
 
-    visible: !vertical && file !== ""
-    implicitWidth: widget.item?.implicitWidth ?? 0
-    implicitHeight: widget.item?.implicitHeight ?? 0
+    visible: file !== ""
+    readonly property real pw: widget.item?.implicitWidth ?? 0
+    readonly property real ph: widget.item?.implicitHeight ?? 0
+    implicitWidth: vertical ? ph : pw
+    implicitHeight: vertical ? pw : ph
 
     Loader {
         id: widget
 
         anchors.centerIn: parent
-        active: root.visible
+        rotation: root.vertical ? -90 : 0
+        active: root.file !== ""
         source: active ? Qt.resolvedUrl(`../../../zenith/bar/${root.file}.qml`) : ""
     }
 }

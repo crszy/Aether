@@ -46,6 +46,8 @@ struct SharedFrame {
 	IDXGIKeyedMutex* mutex = nullptr;
 };
 
+struct AdapterBridge;
+
 class SharedFrameReader {
 public:
 	SharedFrameReader() = default;
@@ -63,6 +65,9 @@ private:
 	std::shared_ptr<SharedFrame> mFrame;
 	ID3D11Texture2D* opened = nullptr;
 	IDXGIKeyedMutex* mutex = nullptr;
+	// Only set if the consumer draws with another adapter, which can't open the shared texture.
+	std::shared_ptr<AdapterBridge> bridge;
+	ID3D11Texture2D* staging = nullptr;
 };
 
 class CaptureHandle: public QObject {

@@ -25,7 +25,10 @@ Item {
   property color customIconColor: "transparent"
   property color customTextColor: "transparent"
 
-  readonly property string barPosition: Settings.getBarPositionForScreen(screen?.name)
+  // Windows: Mix & match - "v" / "h" when the widget sits in another shell's side / top bar (NoctaliaWidget.qml). That
+  // host takes its size from the pill, so the pill can't take its size from the host.
+  property string aetherHost: ""
+  readonly property string barPosition: aetherHost === "v" ? "left" : aetherHost === "h" ? "top" : Settings.getBarPositionForScreen(screen?.name)
   readonly property bool isVerticalBar: barPosition === "left" || barPosition === "right"
 
   signal shown
@@ -40,8 +43,8 @@ Item {
   // Size based on content for the content dimension, fill parent for the extended dimension
   // Horizontal bars: width = content, height = fill parent (for extended click area)
   // Vertical bars: width = fill parent, height = content
-  width: isVerticalBar ? parent.width : (pillLoader.item ? pillLoader.item.implicitWidth : 0)
-  height: isVerticalBar ? (pillLoader.item ? pillLoader.item.implicitHeight : 0) : parent.height
+  width: isVerticalBar && aetherHost === "" ? parent.width : (pillLoader.item ? pillLoader.item.implicitWidth : 0)
+  height: isVerticalBar || aetherHost !== "" ? (pillLoader.item ? pillLoader.item.implicitHeight : 0) : parent.height
   implicitWidth: pillLoader.item ? pillLoader.item.implicitWidth : 0
   implicitHeight: pillLoader.item ? pillLoader.item.implicitHeight : 0
 
