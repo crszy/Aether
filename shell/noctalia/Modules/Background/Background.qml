@@ -55,6 +55,9 @@ Variants {
       property string futureWallpaper: ""
       // Track the original wallpaper path being transitioned to (before caching)
       property string transitioningToOriginalPath: ""
+      // Aether: the last wallpaper asked for. transitioningToOriginalPath is cleared when a transition ends, so a picture
+      // still being prepared at that moment was taken for an old one and dropped (a new PC stayed on Noctalia's own)
+      property string aetherWanted: ""
 
       // Fillmode default is "crop"
       property real fillMode: WallpaperService.getFillModeUniform()
@@ -533,6 +536,11 @@ Variants {
         const targetHeight = Math.round(modelData.height * compositorScale);
 
         ImageCacheService.getLarge(wallpaperPath, targetWidth, targetHeight, function (cachedPath, success) {
+          // Aether: another wallpaper was asked for while the first one was prepared: that one shows, not this
+          if (aetherWanted !== "" && aetherWanted !== wallpaperPath) {
+            isStartupTransition = false;
+            return;
+          }
           if (success) {
             futureWallpaper = cachedPath;
           } else {
@@ -554,6 +562,7 @@ Variants {
 
         // Store the original path we're working towards
         transitioningToOriginalPath = originalPath;
+        aetherWanted = originalPath;
 
         // Handle solid color paths - no preprocessing needed
         if (WallpaperService.isSolidColorPath(originalPath)) {
@@ -569,7 +578,7 @@ Variants {
 
         ImageCacheService.getLarge(originalPath, targetWidth, targetHeight, function (cachedPath, success) {
           // Ignore stale callback if we've moved on to a different wallpaper
-          if (originalPath !== transitioningToOriginalPath) {
+          if (originalPath !== aetherWanted) {
             return;
           }
           if (success) {

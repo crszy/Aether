@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 
-// Shown once, the first time Caelestia starts: where every config file is, with buttons to open them.
+// Shown once, the first time Aether starts: where every config file is, with buttons to open them.
 // The per-part files (bar.json, lock.json ...) are written by ConfigParts before this appears.
-// Settings -> Windows -> "Config files" lists the same files later; WinSettings.configIntroShown keeps it closed.
+// Settings > Home ("Your config files" window) brings it back; WinSettings.configIntroShown keeps it closed.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -22,7 +22,7 @@ LazyLoader {
     FloatingWindow {
         id: win
 
-        title: "Caelestia - your config files"
+        title: "Aether - your config files"
         color: Qt.alpha(Colours.palette.m3surface, WinSettings.nexusOpacity)
         surfaceFormat.opaque: false
         implicitWidth: 720
@@ -86,7 +86,7 @@ LazyLoader {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: Colours.palette.m3onSurfaceVariant
-                text: "Everything in Caelestia can be changed from these files - edit them yourself, or send one to an AI and save what it gives back. Saving applies the change right away. A file you delete is written again with every option."
+                text: "Everything in Aether can be changed from these files - edit them yourself, or send one to an AI and save what it gives back. Saving applies the change right away. A file you delete is written again with every option."
             }
 
             Repeater {
@@ -162,7 +162,7 @@ LazyLoader {
                     wrapMode: Text.WordWrap
                     color: Colours.palette.m3outline
                     font: Tokens.font.label.small
-                    text: "You can find this list again in Settings > Windows > Config files."
+                    text: "You can bring this list back in Settings > Home."
                 }
 
                 IconTextButton {

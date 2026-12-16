@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import shutil
 import subprocess
 from argparse import Namespace
 from pathlib import Path
@@ -264,6 +265,28 @@ def set_wallpaper(wall: Path, no_smart: bool) -> None:
             },
             stderr=subprocess.DEVNULL,
         )
+
+
+def import_picture(candidates: list[str]) -> Path | None:
+    """Keep our own copy of the first candidate that really is a picture (Windows deletes its slideshow/Spotlight files,
+    and its converted copy has no extension). None when there is none."""
+    keep = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+
+    for candidate in candidates:
+        try:
+            with Image.open(candidate) as img:
+                img.load()
+                dest = wallpaper_path_path.parent / f"windows{keep.get(img.format, '.png')}"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if img.format in keep:
+                    shutil.copyfile(candidate, dest)
+                else:
+                    img.convert("RGB").save(dest, "PNG")
+            return dest
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            continue
+
+    return None
 
 
 def set_random(args: Namespace) -> None:

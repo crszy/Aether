@@ -440,6 +440,23 @@ Singleton {
     }
   }
 
+  // Aether: calls back once with the exit code. A program that is not on this PC never "exits" (the engine only says it
+  // is not running), and waiting for that left the wallpaper blank for good: it counts as exit code 127, like in sh.
+  function whenFinished(processObj, callback) {
+    let done = false;
+    const finish = function (exitCode) {
+      if (done)
+        return;
+      done = true;
+      callback(exitCode);
+    };
+    processObj.exited.connect(finish);
+    processObj.runningChanged.connect(function () {
+      if (!done && !processObj.running)
+        finish(127);
+    });
+  }
+
   // Actually run an ImageMagick process
   function runImageMagickProcess(request) {
     runningImageMagickProcesses++;
@@ -458,7 +475,7 @@ Singleton {
       const processObj = Qt.createQmlObject(processString, root, "ImageProcess_" + request.cacheKey);
       processObj.command = ["sh", "-c", request.command];
 
-      processObj.exited.connect(function (exitCode) {
+      whenFinished(processObj, function (exitCode) {
         processObj.destroy();
         runningImageMagickProcesses--;
         request.onComplete(exitCode, processObj);
@@ -604,7 +621,7 @@ Singleton {
     try {
       const processObj = Qt.createQmlObject(request.processString, root, request.name);
 
-      processObj.exited.connect(function (exitCode) {
+      whenFinished(processObj, function (exitCode) {
         processObj.destroy();
         runningUtilityProcesses--;
         request.onComplete(exitCode, processObj);
@@ -675,7 +692,7 @@ Singleton {
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["identify", "-ping", "-format", "%w %h", "${pathEsc}[0]"]
+        command: ["magick", "identify", "-ping", "-format", "%w %h", "${pathEsc}[0]"]
         stdout: StdioCollector {}
         stderr: StdioCollector {}
       }
@@ -772,6 +789,13 @@ Singleton {
     stdout: StdioCollector {}
     stderr: StdioCollector {}
 
+    // Aether: no `sh` on this PC (no Git): it never exits, see whenFinished
+    onRunningChanged: {
+      if (!running && !root.initialized) {
+        root.initialized = true;
+        Logger.w("ImageCache", "No sh to look for ImageMagick with, using Qt fallback");
+      }
+    }
     onExited: function (exitCode) {
       root.imageMagickAvailable = (exitCode === 0);
       root.initialized = true;

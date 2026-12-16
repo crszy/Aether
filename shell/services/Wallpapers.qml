@@ -17,6 +17,32 @@ Searcher {
     readonly property list<string> smartArg: GlobalConfig.services.smartScheme ? [] : ["--no-smart"]
     readonly property string fallback: Quickshell.shellPath("assets/wallpaper.webp")
 
+    // Aether: the picture this PC's Windows desktop had, for the first start (a new install keeps the wallpaper the
+    // person already chose). Empty when Windows shows a plain colour.
+    function windowsPictures(): list<string> {
+        const src = String(Win.Wallpaper.currentWallpaper() || "");
+        if (!src)
+            return [];
+        // Windows' own converted copy: still there when the original was deleted, moved or is in a format we can't draw
+        const copy = `${Quickshell.env("APPDATA")}/Microsoft/Windows/Themes/TranscodedWallpaper`;
+        return [src, copy].filter(p => Win.FsUtils.classify(p) === "file");
+    }
+
+    property bool stoodIn: false
+
+    // No usable saved wallpaper: a black desktop is never what someone means. Show the Windows picture (or the bundled
+    // one) now. `save` = first start, so the CLI also keeps a copy of it and works out the colours; a saved wallpaper that
+    // is only missing right now (a drive that mounts late) stays the saved one.
+    function standIn(save: bool): void {
+        if (root.stoodIn)
+            return;
+        root.stoodIn = true;
+        const pics = root.windowsPictures();
+        root.actualCurrent = pics.find(p => /(\.(jpe?g|png|webp|bmp)|TranscodedWallpaper)$/i.test(p)) ?? root.fallback;
+        if (save)
+            Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...pics.map(p => `--prefer=${p}`), ...root.smartArg]);
+    }
+
     function ensureWalls(dir: string): string {
         const def = `${Paths.pictures}/Wallpapers`;
         if (dir && dir.toLowerCase() === def.toLowerCase() && Win.FsUtils.classify(dir) !== "dir")
@@ -268,16 +294,14 @@ Searcher {
         printErrors: false
         onFileChanged: reload()
         onLoaded: {
-            let wall = text().trim();
-            // Aether: the saved wallpaper is not on this PC (deleted, moved, or path.txt came from another machine -
-            // common on a fresh install): a black desktop is never what someone means, so show the bundled picture
-            if (wall && typeof Win.FsUtils.statPath === "function" && !Win.FsUtils.statPath(wall)) {
-                wall = root.fallback;
-                Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
-            }
-            if (!wall) {
-                wall = root.fallback;
-                Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
+            const wall = text().trim();
+            // Aether: the saved wallpaper is not on this PC (deleted, moved, or path.txt came from another machine)
+            if (!wall || Win.FsUtils.classify(wall.replace(/^file:\/+/, "")) !== "file") {
+                // empty while something already shows = read in the middle of a write; the finished write is read next
+                if (!root.actualCurrent)
+                    root.standIn(!wall);
+                root.previewColourLock = false;
+                return;
             }
             // Aether: a file written by an earlier (slower) set must not undo a newer pick (rapid key presses)
             if (Date.now() - root.lastSetAt < 3000 && wall.split(String.fromCharCode(92)).join("/").toLowerCase() !== String(root.actualCurrent).split(String.fromCharCode(92)).join("/").toLowerCase()) {
@@ -288,9 +312,9 @@ Searcher {
             root.previewColourLock = false;
         }
         onLoadFailed: {
-            root.actualCurrent = root.fallback;
+            if (!root.actualCurrent)
+                root.standIn(Win.FsUtils.classify(root.currentNamePath) !== "file");
             root.previewColourLock = false;
-            Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
         }
     }
 

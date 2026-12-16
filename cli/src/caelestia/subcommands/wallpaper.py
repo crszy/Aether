@@ -1,7 +1,7 @@
 import json
 from argparse import Namespace
 
-from caelestia.utils.wallpaper import get_colours_for_wall, get_wallpaper, set_random, set_wallpaper
+from caelestia.utils.wallpaper import get_colours_for_wall, get_wallpaper, import_picture, set_random, set_wallpaper
 
 
 class Command:
@@ -14,7 +14,7 @@ class Command:
         if self.args.print:
             print(json.dumps(get_colours_for_wall(self.args.print, self.args.no_smart)))
         elif self.args.file:
-            set_wallpaper(self.args.file, self.args.no_smart)
+            set_wallpaper(import_picture(self.args.prefer) or self.args.file, self.args.no_smart)
         elif self.args.random:
             set_random(self.args)
         else:

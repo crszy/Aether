@@ -2,8 +2,8 @@
 1 ICON "out\\caelestia.ico"
 
 1 VERSIONINFO
-FILEVERSION 2,5,0,0
-PRODUCTVERSION 2,5,0,0
+FILEVERSION 2,5,1,0
+PRODUCTVERSION 2,5,1,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -12,9 +12,9 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "Aether"
-            VALUE "FileVersion", "2.5.0"
+            VALUE "FileVersion", "2.5.1"
             VALUE "ProductName", "Aether"
-            VALUE "ProductVersion", "2.5.0"
+            VALUE "ProductVersion", "2.5.1"
             VALUE "InternalName", "Aether"
             VALUE "OriginalFilename", "Aether.exe"
         END
