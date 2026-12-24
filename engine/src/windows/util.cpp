@@ -339,10 +339,17 @@ TrayHookYield::TrayHookYield() {
 	auto* first = FindWindowW(L"Shell_TrayWnd", nullptr);
 	if (!isTrayHookWindow(first)) return;
 
-	auto* explorer = explorerTaskbarWindow();
-	if (explorer == nullptr) return;
+	if (explorerTaskbarWindow() == nullptr) return;
 
-	SetWindowPos(first, explorer, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+	SetWindowPos(
+	    first,
+	    HWND_BOTTOM,
+	    0,
+	    0,
+	    0,
+	    0,
+	    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
+	);
 }
 
 TrayHookYield::~TrayHookYield() { gTrayHookYields.fetch_sub(1); }

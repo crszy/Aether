@@ -46,7 +46,7 @@ constexpr ULONGLONG ALERT_MS = 10000;
 constexpr ULONGLONG PROPS_SYNC_MS = 1000;
 constexpr ULONGLONG IDLE_PROPS_SYNC_MS = 5000;
 constexpr UINT ANNOUNCE_DELAY_MS = 1500;
-constexpr UINT FORWARD_TIMEOUT_MS = 4000;
+constexpr UINT FORWARD_TIMEOUT_MS = 500;
 constexpr ULONGLONG READD_GRACE_MS = 30000;
 constexpr ULONGLONG BRIEF_FRONT_MS = 8000;
 
@@ -431,7 +431,10 @@ LRESULT HookWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam) {
 	}
 
 	if (msg == WM_COMMAND || msg >= WM_USER) {
-		return this->forward(msg, wParam, lParam).value_or(0);
+		if (auto* target = this->explorerWindow(); target != nullptr) {
+			SendNotifyMessageW(target, msg, wParam, lParam);
+		}
+		return 0;
 	}
 
 	return DefWindowProcW(this->hwnd, msg, wParam, lParam);
@@ -585,7 +588,7 @@ void HookWindow::stepBack(HWND first) {
 	    0,
 	    0,
 	    0,
-	    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+	    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
 	);
 }
 

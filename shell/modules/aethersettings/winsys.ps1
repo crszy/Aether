@@ -112,10 +112,21 @@ $classic = @{
 if ($Action -eq "open") {
     if (-not $classic.ContainsKey($Key)) { [ordered]@{ ok = $false; error = "not a page Aether opens: $Key" } | ConvertTo-Json -Compress; exit }
     # the Settings app needs a desktop shell (Explorer); with none registered its start fails only after ~60 s
-    Add-Type -Name Shell -Namespace AetherWin -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow();'
-    if ([AetherWin.Shell]::GetShellWindow() -ne [IntPtr]::Zero) {
-        try { Start-Process $Key -ErrorAction Stop; [ordered]@{ ok = $true; opened = $Key } | ConvertTo-Json -Compress; exit } catch { }
-    }
+    # Launch through Explorer: it owns the COM classes the Settings app needs, so this works even while
+    # Aether is the shell (a bare Start-Process of ms-settings: shows "Class not registered" then).
+    try {
+        $p = Start-Process "explorer.exe" -ArgumentList $Key -PassThru -ErrorAction Stop
+        $shown = $false
+        for ($i = 0; $i -lt 25 -and -not $shown -and -not $p.HasExited; $i++) {
+            Start-Sleep -Milliseconds 200
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne 0) { $shown = $true }
+        }
+        if ($shown -or -not $p.HasExited) {
+            [ordered]@{ ok = $true; opened = $Key } | ConvertTo-Json -Compress; exit
+        }
+    } catch { }
+    # fall back to the classic panel below (if there is one)
     $c = $classic[$Key]
     $noShell = "Windows' Settings app and its classic panels can't open while Aether is your desktop shell (they need Explorer). Use the tabs here."
     if (-not $c) { [ordered]@{ ok = $false; error = $noShell } | ConvertTo-Json -Compress; exit }

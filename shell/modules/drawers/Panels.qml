@@ -49,7 +49,7 @@ Item {
 
         implicitWidth: osd.implicitWidth * (1 - osd.offsetScale)
         implicitHeight: osd.implicitHeight
-        visible: WinSettings.alertsOn(root.screen) // Aether: popups on the main monitor unless all monitors is on
+        visible: WinSettings.alertsOn(root.screen) && WinSettings.mixOsd === "caelestia" // Aether: popups on the main monitor unless all monitors is on
 
         Osd.Wrapper {
             id: osd
@@ -66,7 +66,7 @@ Item {
     Notifications.Wrapper {
         id: notifications
 
-        visible: WinSettings.alertsOn(root.screen)
+        visible: WinSettings.alertsOn(root.screen) && WinSettings.mixNotifs === "caelestia"
 
         screenState: root.screenState
         sidebarPanel: sidebar
@@ -141,7 +141,7 @@ Item {
     Toasts.Toasts {
         id: toasts
 
-        visible: WinSettings.alertsOn(root.screen)
+        visible: WinSettings.alertsOn(root.screen) && WinSettings.mixNotifs === "caelestia"
 
         anchors.bottom: sidebar.visible ? parent.bottom : utilities.top
         anchors.right: sidebar.left

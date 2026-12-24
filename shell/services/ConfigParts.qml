@@ -150,7 +150,7 @@ Singleton {
             "  windows.json            Windows-only options (taskbar, lock style, PIN, Settings window, notifications)",
             "  taskbar.json            the running-apps list on the bar (icons, badges, grouping, clicks)",
             "",
-            `Main store (${w(root.appConfig)}):`,
+            `Store and add-ons (${w(root.appConfig)}):`,
             "  shell.json              the options you changed (the files above are written into it)",
             "  shell-tokens.json       sizes, roundings, animation curves and durations",
             "  keybinds.json           keyboard shortcuts",

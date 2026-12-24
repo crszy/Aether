@@ -117,12 +117,38 @@ bool masksNeedEvaluation(POINT cursor) {
 		}
 
 		RECT rect {};
-		if (!GetWindowRect(window.hwnd, &rect) || !PtInRect(&rect, cursor)) continue;
+		auto inside = GetWindowRect(window.hwnd, &rect) && PtInRect(&rect, cursor);
+		auto through = !inside || !window.region.contains(localPoint(cursor, rect, window.dpr));
 
-		if (window.region.contains(localPoint(cursor, rect, window.dpr)) == transparent) return true;
+		if (through != transparent) return true;
 	}
 
 	return false;
+}
+
+// Keep WS_EX_TRANSPARENT in step with the cursor at once, on the hook thread, so a click that follows a move
+// off an Aether surface is not eaten by the full-screen window underneath it. Only the cursor position and a
+// snapshot of the masks are read here - no Qt object or GUI-thread state.
+void applyMaskAtCursor(POINT cursor) {
+	auto masks = gMasks.load(std::memory_order_acquire);
+	if (masks == nullptr) return;
+
+	for (const auto& window: *masks) {
+		if (!IsWindowVisible(window.hwnd)) continue;
+
+		auto through = true;
+		if (!window.region.isEmpty()) {
+			RECT rect {};
+			if (GetWindowRect(window.hwnd, &rect) && PtInRect(&rect, cursor)) {
+				through = !window.region.contains(localPoint(cursor, rect, window.dpr));
+			}
+		}
+
+		auto style = GetWindowLongPtrW(window.hwnd, GWL_EXSTYLE);
+		if (((style & WS_EX_TRANSPARENT) != 0) != through) {
+			setExStyleBits(window.hwnd, WS_EX_TRANSPARENT, through);
+		}
+	}
 }
 
 bool cursorWakeDue() {
@@ -417,20 +443,18 @@ void InputMaskTracker::evaluate(POINT cursor) {
 			continue;
 		}
 
-		if (it->region.isEmpty()) {
-			setExStyleBits(hwnd, WS_EX_TRANSPARENT, true);
-			++it;
-			continue;
-		}
-
+		// Every tracked window, not only the one under the cursor: a window on another monitor (or one created
+		// while the cursor was elsewhere) must stay click-through until the cursor is actually on its mask.
+		auto through = true;
 		RECT rect {};
-		if (GetWindowRect(hwnd, &rect) && PtInRect(&rect, cursor)) {
+		if (!it->region.isEmpty() && GetWindowRect(hwnd, &rect) && PtInRect(&rect, cursor)) {
 			auto local = localPoint(cursor, rect, window->devicePixelRatio());
-			auto through = !it->region.contains(local);
+			through = !it->region.contains(local);
 			qCDebug(logInputMask) << "Cursor" << cursor.x << cursor.y << "local" << local << "in" << window
 			                      << (through ? "passes through" : "hits the mask");
-			setExStyleBits(hwnd, WS_EX_TRANSPARENT, through);
 		}
+
+		setExStyleBits(hwnd, WS_EX_TRANSPARENT, through);
 
 		++it;
 	}
@@ -545,6 +569,7 @@ LRESULT CALLBACK InputMaskTracker::mouseHookProc(int code, WPARAM wParam, LPARAM
 		noteHookDelay(false, info->time);
 		cursorX.store(info->pt.x);
 		cursorY.store(info->pt.y);
+		applyMaskAtCursor(info->pt);
 
 		if (monitorWatched.load(std::memory_order_relaxed)) noteCursorMonitor(info->pt);
 

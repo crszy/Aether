@@ -1,10 +1,26 @@
 pragma ComponentBehavior: Bound
-// About: credits and licences.
+// About: credits, licences and Aether's version.
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import qs.services as Cae
 
 PageScroll {
     id: page
+
+    // Aether's own version comes from the launcher exe (Aether.exe, or Caelestia.exe on older installs): it is set
+    // from the same release version as the installer, so it always names the build that is running.
+    property string version: ""
+    readonly property string pkgDir: Cae.WinSettings.packageDir
+    Process {
+        running: page.pkgDir !== ""
+        command: ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            "foreach ($n in 'Aether.exe','Caelestia.exe') { $p = Join-Path $env:AETHER_PKG $n; if (Test-Path -LiteralPath $p) { $v = (Get-Item -LiteralPath $p).VersionInfo.ProductVersion; if ($v) { [Console]::Out.Write($v); break } } }"]
+        environment: ({ "AETHER_PKG": page.pkgDir })
+        stdout: StdioCollector {
+            onStreamFinished: page.version = String(text || "").trim()
+        }
+    }
 
     readonly property var credits: [
         { name: "Aether", by: "crszy", lic: "AGPL-3.0-or-later", text: "The shell host, the store and the shells around it.", url: "" },
@@ -49,6 +65,21 @@ PageScroll {
                             text: card.modelData.lic
                             font.pixelSize: 11
                             color: M3.inkSecondaryC
+                        }
+                    }
+                    Rectangle {
+                        visible: card.modelData.name === "Aether" && page.version !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: ver.implicitWidth + 16
+                        height: 22
+                        radius: 11
+                        color: M3.primaryContainer
+                        T {
+                            id: ver
+                            anchors.centerIn: parent
+                            text: "v" + page.version
+                            font.pixelSize: 11
+                            color: M3.inkPrimaryC
                         }
                     }
                 }

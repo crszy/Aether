@@ -698,7 +698,7 @@ ShellRoot {
                                 first: true
                                 last: !win.fullDesktop
                                 text: "Use Aether as my whole desktop"
-                                subtext: "Like Hyprland on Linux: no Explorer from your next sign-in - Aether starts your startup apps, and Explorer comes back by itself if Aether ever fails to start. Removing Aether puts Explorer back"
+                                subtext: "Like Hyprland on Linux: no Explorer from your next sign-in - Aether starts your startup apps, and Explorer comes back by itself if Aether ever fails to start. Removing Aether puts Explorer back. Open Settings any time with Super+Comma, or by running Aether.exe again"
                                 checked: win.fullDesktop
                                 onToggled: win.fullDesktop = checked
                             }
